@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>EchoVault | Voice Assistant</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "surface-container-low": "#1b1b20",
+            "primary-fixed-dim": "#6bd8cb",
+            "on-secondary-container": "#95bdb6",
+            "surface": "#131318",
+            "on-tertiary": "#591c02",
+            "on-background": "#e4e1e9",
+            "primary": "#6bd8cb",
+            "on-surface-variant": "#bcc9c6",
+            "secondary-fixed": "#c2ebe3",
+            "tertiary": "#ffb59a",
+            "surface-container-high": "#2a292f",
+            "secondary": "#a6cfc8",
+            "on-tertiary-fixed": "#370e00",
+            "on-error": "#690005",
+            "inverse-on-surface": "#303035",
+            "tertiary-container": "#d27956",
+            "outline-variant": "#3d4947",
+            "tertiary-fixed-dim": "#ffb59a",
+            "on-primary-fixed": "#00201d",
+            "secondary-container": "#274d48",
+            "on-tertiary-fixed-variant": "#773215",
+            "on-secondary-fixed-variant": "#274d48",
+            "background": "#131318",
+            "surface-tint": "#6bd8cb",
+            "surface-dim": "#131318",
+            "surface-bright": "#39393e",
+            "surface-container": "#1f1f24",
+            "on-tertiary-container": "#4f1700",
+            "on-primary-container": "#00302b",
+            "inverse-primary": "#006a61",
+            "error-container": "#93000a",
+            "primary-container": "#29a195",
+            "inverse-surface": "#e4e1e9",
+            "tertiary-fixed": "#ffdbce",
+            "on-secondary": "#0e3632",
+            "on-primary-fixed-variant": "#005049",
+            "surface-variant": "#35343a",
+            "surface-container-highest": "#35343a",
+            "on-surface": "#e4e1e9",
+            "on-secondary-fixed": "#00201d",
+            "primary-fixed": "#89f5e7",
+            "secondary-fixed-dim": "#a6cfc8",
+            "on-error-container": "#ffdad6",
+            "surface-container-lowest": "#0e0e13",
+            "error": "#ffb4ab",
+            "on-primary": "#003732",
+            "outline": "#879391"
+          },
+          fontFamily: {
+            "headline": ["Plus Jakarta Sans"],
+            "body": ["Inter"],
+            "label": ["Inter"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+    }
+    .waveform-bar {
+      width: 4px;
+      border-radius: 2px;
+      background: #6bd8cb;
+    }
+    .glass-morphism {
+      background: rgba(107, 216, 203, 0.1);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+    }
+    .audio-shadow {
+      box-shadow: 0 24px 48px rgba(107, 216, 203, 0.08);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased overflow-hidden">
+<!-- SideNavBar Anchor -->
+<aside class="h-screen w-64 fixed left-0 top-0 bg-[#131318] flex flex-col py-8 px-4 font-['Plus_Jakarta_Sans'] tracking-[-2%] leading-tight shadow-[24px_0_48px_rgba(0,0,0,0.4)] z-50">
+<div class="mb-12 px-4">
+<h1 class="text-2xl font-bold tracking-tight text-[#6BD8CB]">EchoVault</h1>
+<p class="text-[10px] uppercase tracking-[0.2em] text-[#8E8E93] mt-1">Private Banking</p>
+</div>
+<nav class="flex-1 space-y-2">
+<a class="flex items-center gap-4 py-3 px-4 rounded-xl text-[#8E8E93] hover:text-white hover:bg-[#1F1F24] transition-all duration-300" href="#">
+<span class="material-symbols-outlined" data-icon="home">home</span>
+<span class="text-sm font-medium">Home</span>
+</a>
+<!-- Active State Logic: Mapping to Assistant -->
+<a class="flex items-center gap-4 py-3 px-4 rounded-xl text-[#6BD8CB] border-r-2 border-[#6BD8CB] bg-gradient-to-r from-[#1B1B20] to-transparent transition-all duration-300 scale-[0.98]" href="#">
+<span class="material-symbols-outlined" data-icon="settings_voice" style="font-variation-settings: 'FILL' 1;">settings_voice</span>
+<span class="text-sm font-semibold">Assistant</span>
+</a>
+<a class="flex items-center gap-4 py-3 px-4 rounded-xl text-[#8E8E93] hover:text-white hover:bg-[#1F1F24] transition-all duration-300" href="#">
+<span class="material-symbols-outlined" data-icon="history">history</span>
+<span class="text-sm font-medium">History</span>
+</a>
+<a class="flex items-center gap-4 py-3 px-4 rounded-xl text-[#8E8E93] hover:text-white hover:bg-[#1F1F24] transition-all duration-300" href="#">
+<span class="material-symbols-outlined" data-icon="query_stats">query_stats</span>
+<span class="text-sm font-medium">Analytics</span>
+</a>
+</nav>
+<div class="mt-auto px-4">
+<div class="bg-surface-container-low p-4 rounded-2xl flex items-center gap-3">
+<div class="w-10 h-10 rounded-full bg-primary-container/20 flex items-center justify-center">
+<span class="material-symbols-outlined text-primary" data-icon="shield">shield</span>
+</div>
+<div>
+<p class="text-xs font-bold text-white">Secure Link</p>
+<p class="text-[10px] text-[#8E8E93]">Vault Active</p>
+</div>
+</div>
+</div>
+</aside>
+<!-- Main Canvas -->
+<main class="ml-64 min-h-screen relative overflow-hidden">
+<!-- TopNavBar Anchor -->
+<header class="fixed top-0 right-0 w-[calc(100%-16rem)] h-16 bg-[#131318]/80 backdrop-blur-xl border-b border-white/5 flex items-center justify-between px-10 z-40 font-['Inter'] text-sm tracking-wide">
+<div>
+<span class="text-on-surface-variant font-medium">Vault Dashboard</span>
+</div>
+<div class="flex items-center gap-6">
+<button class="text-[#8E8E93] hover:opacity-80 transition-opacity flex items-center gap-2">
+<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+</button>
+<button class="text-[#8E8E93] hover:opacity-80 transition-opacity flex items-center gap-2">
+<span class="material-symbols-outlined" data-icon="help">help</span>
+</button>
+<div class="h-8 w-[1px] bg-white/10 mx-2"></div>
+<div class="flex items-center gap-3 hover:translate-y-[-1px] transition-transform cursor-pointer">
+<div class="text-right">
+<p class="text-xs font-semibold text-white">Alexander Vault</p>
+<p class="text-[10px] text-primary">Private Client</p>
+</div>
+<div class="w-10 h-10 rounded-full overflow-hidden border border-primary/20">
+<img alt="User Profile Avatar" class="w-full h-full object-cover" data-alt="Close up portrait of a professional man with a confident expression, soft dramatic studio lighting, dark background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBi593twt3y-dwZWPAUkuJ1hfEwpuVit6rQJTx_JA3DdyaKyAdTqmgznMLtP34VebgZN_xEGqW2DTVUs01eNKyn2wXRdTVM1_aXu-SRlWMe1Ng0SZhmO-UgK1pIqpjLgkgC4cGyaFgFZUYe6VLYGuTIYAP98zXXkH3eLBWajJ_EZ-jZGw7OfLBK46NrCyeCS9OrpJ0k5xR-snzMGQVlqCZ3jUMlLyd6SfrZ3BPHesdj1SaqHIgG5ZIcwY36TXtjauIbVs6j83G7mJSw"/>
+</div>
+</div>
+</div>
+</header>
+<!-- Content Background (Simulated behind modal) -->
+<div class="pt-24 px-10 space-y-8 blur-sm opacity-20 pointer-events-none">
+<div class="grid grid-cols-3 gap-8">
+<div class="col-span-2 bg-surface-container-low h-96 rounded-3xl p-8">
+<h2 class="font-headline text-2xl font-bold mb-6">Wealth Overview</h2>
+<div class="h-48 w-full bg-surface-container rounded-2xl flex items-end gap-2 p-4">
+<div class="flex-1 bg-primary/20 h-[40%] rounded-lg"></div>
+<div class="flex-1 bg-primary/40 h-[60%] rounded-lg"></div>
+<div class="flex-1 bg-primary/30 h-[50%] rounded-lg"></div>
+<div class="flex-1 bg-primary/60 h-[80%] rounded-lg"></div>
+<div class="flex-1 bg-primary/50 h-[70%] rounded-lg"></div>
+</div>
+</div>
+<div class="bg-surface-container-low h-96 rounded-3xl"></div>
+</div>
+</div>
+<!-- Voice Input Overlay -->
+<div class="fixed inset-0 z-50 flex items-center justify-center p-10 bg-[#0E0E13]/90 backdrop-blur-md">
+<div class="max-w-4xl w-full flex flex-col items-center">
+<!-- Animated Waveform Section -->
+<div class="w-full h-64 flex flex-col items-center justify-center mb-12">
+<p class="text-white font-headline text-3xl font-extrabold tracking-tight mb-16">Listening...</p>
+<div class="flex items-center justify-center gap-2 h-24">
+<!-- Asymmetric Waveform Bars -->
+<div class="waveform-bar h-8 opacity-40"></div>
+<div class="waveform-bar h-12 opacity-60"></div>
+<div class="waveform-bar h-20 opacity-80 shadow-[0_0_15px_rgba(107,216,203,0.5)]"></div>
+<div class="waveform-bar h-14 opacity-70"></div>
+<div class="waveform-bar h-24 bg-primary shadow-[0_0_20px_rgba(107,216,203,0.6)]"></div>
+<div class="waveform-bar h-16 opacity-75"></div>
+<div class="waveform-bar h-28 bg-primary shadow-[0_0_25px_rgba(107,216,203,0.7)]"></div>
+<div class="waveform-bar h-12 opacity-60"></div>
+<div class="waveform-bar h-20 opacity-80 shadow-[0_0_15px_rgba(107,216,203,0.5)]"></div>
+<div class="waveform-bar h-10 opacity-50"></div>
+<div class="waveform-bar h-6 opacity-30"></div>
+</div>
+</div>
+<!-- Transcription Text -->
+<div class="text-center max-w-2xl px-8 mb-24">
+<p class="font-body text-xl md:text-2xl text-on-surface leading-relaxed font-medium">
+            "Remind me to check the <span class="text-primary">vault tomorrow morning</span> at 9 AM..."
+          </p>
+</div>
+<!-- Orbital Voice Button -->
+<div class="relative group cursor-pointer">
+<!-- Outer Ring Glow -->
+<div class="absolute inset-0 rounded-full bg-primary/20 blur-2xl group-hover:bg-primary/30 transition-all duration-700"></div>
+<!-- Inner Ring -->
+<div class="absolute inset-[-12px] border-2 border-primary/20 rounded-full scale-110"></div>
+<!-- Main Button -->
+<button class="relative w-24 h-24 rounded-full bg-gradient-to-br from-[#6BD8CB] to-[#29A195] flex items-center justify-center shadow-[0_24px_48px_rgba(107,216,203,0.3)] active:scale-[0.96] transition-transform duration-300">
+<span class="material-symbols-outlined text-on-primary-container text-4xl" data-icon="settings_voice" style="font-variation-settings: 'FILL' 1;">settings_voice</span>
+</button>
+<!-- Label -->
+<div class="absolute top-full mt-8 left-1/2 -translate-x-1/2 w-max">
+<span class="font-label text-[10px] font-bold tracking-[0.2em] text-primary uppercase">TAP TO FINISH</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Decorative Audio Grain Texture -->
+<div class="fixed inset-0 pointer-events-none opacity-[0.02] mix-blend-overlay">
+<div class="w-full h-full" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuB_FK_n6E_ZH2o-SJQjokgT_O9DgxpWBoaCu_lvBne6w2SychDnyDWi8B-Uuv6S00iDB4ktACUL4wdBAymUsTFfgyGfzEcwF9Oy41mAyQ8FQmPH2S_0FsTgBpraHJU597xT3Ww5Iu6ZtLJOXTJVFOzCgMc6_xsCPNr3wqvObGXbOODHfDhttVYfHWgmf2rE2DJkc_tWCeUIa4oiJv4mabLjWzKns9PeyBUObaZQWmiIpAoBbd0HTLFoAgCHSQa40A1WKxJfdF54WTn4');"></div>
+</div>
+</main>
+</body></html>

@@ -1,0 +1,240 @@
+<!DOCTYPE html><html class="dark" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>EchoVault Dashboard</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "surface-tint": "#6bd8cb",
+                        "error-container": "#93000a",
+                        "surface-container-high": "#2a292f",
+                        "tertiary": "#ffb59a",
+                        "secondary-fixed-dim": "#a6cfc8",
+                        "on-secondary-fixed-variant": "#274d48",
+                        "primary-fixed": "#89f5e7",
+                        "on-background": "#e4e1e9",
+                        "on-primary": "#003732",
+                        "on-error-container": "#ffdad6",
+                        "inverse-primary": "#006a61",
+                        "outline-variant": "#3d4947",
+                        "on-primary-container": "#00302b",
+                        "error": "#ffb4ab",
+                        "surface-container-low": "#1b1b20",
+                        "secondary-fixed": "#c2ebe3",
+                        "primary": "#6bd8cb",
+                        "outline": "#879391",
+                        "surface-container-highest": "#35343a",
+                        "surface-container": "#1f1f24",
+                        "background": "#131318",
+                        "tertiary-fixed-dim": "#ffb59a",
+                        "on-tertiary-fixed-variant": "#773215",
+                        "on-tertiary-container": "#4f1700",
+                        "tertiary-container": "#d27956",
+                        "on-tertiary": "#591c02",
+                        "on-surface": "#e4e1e9",
+                        "surface-bright": "#39393e",
+                        "on-secondary-fixed": "#00201d",
+                        "on-surface-variant": "#bcc9c6",
+                        "inverse-surface": "#e4e1e9",
+                        "inverse-on-surface": "#303035",
+                        "primary-container": "#29a195",
+                        "surface-dim": "#131318",
+                        "secondary": "#a6cfc8",
+                        "on-tertiary-fixed": "#370e00",
+                        "on-primary-fixed": "#00201d",
+                        "on-error": "#690005",
+                        "tertiary-fixed": "#ffdbce",
+                        "secondary-container": "#274d48",
+                        "on-primary-fixed-variant": "#005049",
+                        "surface-variant": "#35343a",
+                        "surface": "#131318",
+                        "primary-fixed-dim": "#6bd8cb",
+                        "on-secondary-container": "#95bdb6",
+                        "surface-container-lowest": "#0e0e13",
+                        "on-secondary": "#0e3632"
+                    },
+                    fontFamily: {
+                        "headline": ["Plus Jakarta Sans"],
+                        "body": ["Inter"],
+                        "label": ["Inter"]
+                    },
+                    borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "1.5rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+        }
+        .glass-card {
+            background: rgba(31, 31, 36, 0.6);
+            backdrop-filter: blur(12px);
+        }
+        body {
+            background-color: #131318;
+            color: #e4e1e9;
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen pb-24">
+<!-- TopAppBar -->
+<header class="fixed top-0 w-full z-50 flex justify-between items-center px-6 h-16 w-full bg-[#131318] dark:bg-[#131318] transition-all duration-300 ease-in-out">
+<div class="flex items-center gap-3">
+<h1 class="font-headline text-lg font-bold tracking-tight text-primary" style="">&nbsp;</h1>
+</div>
+<div class="flex items-center gap-4">
+<button class="p-2 rounded-full hover:bg-teal-900/20 text-gray-500 transition-colors" style="">
+<span class="material-symbols-outlined" style="">settings</span>
+</button>
+<div class="w-10 h-10 rounded-full overflow-hidden border border-outline-variant/30">
+<img alt="Profile" class="w-full h-full object-cover" data-alt="Close-up portrait of a professional man with a friendly expression in soft studio lighting against a dark neutral background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBZcoE_I4vcJg1phueJXo6SVZAkrG7TM92eBfKPeSkrpwP4Gc-ROBKJlHGRGWdNVXfaIpUr_xW0ctMCvI01QOA_L78sQ8qJ86Ya15WYS7FGjrJIoe40HU79xszLTt1bX8jH3aRaWF0cNvr4UsHvvYPyaRoPcpICT_UWhtl35-doJSlV000sz2642jUdN8NIgOXYGsOJC9la5tmcv-cKY79b047HJycOK61MpqRvS088rgFsdxWnd2F6LI6mbbKBj2QZlFccNVLF6dJ5" style="">
+</div>
+</div>
+</header>
+<main class="pt-24 px-6 max-w-2xl mx-auto space-y-10">
+<!-- Hero Section: Total Balance -->
+<section class="space-y-4">
+<div class="flex flex-col gap-1">
+<span class="font-label text-on-surface-variant text-[10px] uppercase tracking-[0.2em]" style="">Current Net Worth</span>
+<div class="flex items-baseline gap-1">
+<span class="font-headline text-[3.5rem] font-bold tracking-tight text-on-surface" style="">₹1,84,500</span>
+<span class="font-headline text-2xl font-medium text-on-surface-variant" style="">.00</span>
+</div>
+</div>
+<!-- Sparkline Chart Placeholder Area -->
+<div class="h-24 w-full relative overflow-hidden rounded-xl bg-surface-container-low p-4">
+<div class="absolute inset-0 opacity-20 pointer-events-none">
+<svg class="w-full h-full preserve-3d" viewBox="0 0 400 100">
+<path d="M0,80 Q50,70 100,85 T200,40 T300,60 T400,20" fill="none" stroke="#6bd8cb" stroke-linecap="round" stroke-width="3"></path>
+<path d="M0,80 Q50,70 100,85 T200,40 T300,60 T400,20 V100 H0 Z" fill="url(#gradient-teal)" opacity="0.3"></path>
+<defs>
+<linearGradient id="gradient-teal" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" style="stop-color:#6bd8cb;stop-opacity:1"></stop>
+<stop offset="100%" style="stop-color:#6bd8cb;stop-opacity:0"></stop>
+</linearGradient>
+</defs>
+</svg>
+</div>
+<div class="relative z-10 flex justify-between items-end h-full">
+<span class="text-primary text-[10px] font-bold" style="">+12.5% this month</span>
+</div>
+</div>
+</section>
+<!-- Income vs Expenses Bento -->
+<section class="grid grid-cols-2 gap-4">
+<div class="bg-surface-container rounded-xl p-5 space-y-3">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-full bg-primary-container/20 flex items-center justify-center">
+<span class="material-symbols-outlined text-primary text-sm" style="">arrow_downward</span>
+</div>
+<span class="font-label text-[10px] text-on-surface-variant uppercase tracking-widest" style="">Income</span>
+</div>
+<div>
+<span class="font-headline text-xl font-bold text-on-surface" style="">₹45,200</span>
+</div>
+</div>
+<div class="bg-surface-container rounded-xl p-5 space-y-3">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-full bg-error-container/20 flex items-center justify-center">
+<span class="material-symbols-outlined text-error text-sm" style="">arrow_upward</span>
+</div>
+<span class="font-label text-[10px] text-on-surface-variant uppercase tracking-widest" style="">Expenses</span>
+</div>
+<div>
+<span class="font-headline text-xl font-bold text-on-surface" style="">₹12,480</span>
+</div>
+</div>
+</section>
+<!-- Recent Activity -->
+<section class="space-y-6">
+<div class="flex justify-between items-end">
+<h2 class="font-headline text-xl font-semibold tracking-tight" style="">Recent Activity</h2>
+<span class="font-label text-[10px] text-primary uppercase tracking-widest cursor-pointer hover:underline" style="">View All</span>
+</div>
+<div class="space-y-4">
+<!-- Transaction Item -->
+<div class="flex items-center justify-between p-4 bg-surface-container-low rounded-xl transition-all hover:bg-surface-container">
+<div class="flex items-center gap-4">
+<div class="w-12 h-12 rounded-full bg-surface-container flex items-center justify-center">
+<span class="material-symbols-outlined text-on-surface-variant" style="">shopping_cart</span>
+</div>
+<div>
+<p class="font-body font-semibold text-on-surface" style="">Whole Foods</p>
+<p class="font-label text-[10px] text-on-surface-variant uppercase tracking-wider" style="">Groceries • Today</p>
+</div>
+</div>
+<span class="font-headline font-bold text-on-surface" style="">-₹3,240</span>
+</div>
+<!-- Transaction Item -->
+<div class="flex items-center justify-between p-4 bg-surface-container-low rounded-xl transition-all hover:bg-surface-container">
+<div class="flex items-center gap-4">
+<div class="w-12 h-12 rounded-full bg-primary-container/20 flex items-center justify-center">
+<span class="material-symbols-outlined text-primary" style="">payments</span>
+</div>
+<div>
+<p class="font-body font-semibold text-on-surface" style="">Salary Deposit</p>
+<p class="font-label text-[10px] text-on-surface-variant uppercase tracking-wider" style="">Income • Yesterday</p>
+</div>
+</div>
+<span class="font-headline font-bold text-primary" style="">+₹45,200</span>
+</div>
+<!-- Transaction Item -->
+<div class="flex items-center justify-between p-4 bg-surface-container-low rounded-xl transition-all hover:bg-surface-container">
+<div class="flex items-center gap-4">
+<div class="w-12 h-12 rounded-full bg-surface-container flex items-center justify-center">
+<span class="material-symbols-outlined text-on-surface-variant" style="">coffee</span>
+</div>
+<div>
+<p class="font-body font-semibold text-on-surface" style="">Blue Bottle Coffee</p>
+<p class="font-label text-[10px] text-on-surface-variant uppercase tracking-wider" style="">Lifestyle • 2 days ago</p>
+</div>
+</div>
+<span class="font-headline font-bold text-on-surface" style="">-₹850</span>
+</div>
+</div>
+</section>
+</main>
+<!-- Bottom Navigation Shell -->
+<nav class="fixed bottom-0 left-0 w-full flex justify-around items-center px-4 pb-4 bg-[#131318]/90 backdrop-blur-xl dark:bg-[#131318]/90 z-50 h-20 rounded-t-[24px] shadow-[0_-8px_24px_rgba(0,0,0,0.4)]">
+<!-- Home -->
+<div class="flex flex-col items-center justify-center text-[#6BD8CB] drop-shadow-[0_0_8px_rgba(107,216,203,0.4)]">
+<span class="material-symbols-outlined" style="">home</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase mt-1" style="">Home</span>
+</div>
+<!-- Assistant -->
+<div class="flex flex-col items-center justify-center text-gray-500 hover:text-teal-300 transition-colors">
+<span class="material-symbols-outlined" style="">chat_bubble</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase mt-1" style="">Assistant</span>
+</div>
+<!-- Voice Action Button (FAB) -->
+<div class="relative -top-6">
+<div class="w-16 h-16 rounded-full bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg shadow-teal-500/20 active:scale-95 transition-transform duration-200">
+<span class="material-symbols-outlined text-on-primary text-3xl" style="font-variation-settings: &quot;FILL&quot; 1;">mic</span>
+</div>
+</div>
+<!-- History -->
+<div class="flex flex-col items-center justify-center text-gray-500 hover:text-teal-300 transition-colors">
+<span class="material-symbols-outlined" style="">history</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase mt-1" style="">History</span>
+</div>
+<!-- Analytics -->
+<div class="flex flex-col items-center justify-center text-gray-500 hover:text-teal-300 transition-colors">
+<span class="material-symbols-outlined" style="">insert_chart</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase mt-1" style="">Analytics</span>
+</div>
+</nav>
+</body></html>

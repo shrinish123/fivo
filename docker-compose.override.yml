@@ -1,0 +1,25 @@
+# Auto-loaded by `docker compose up` — gives hot reload for web and api.
+# For a prod-style run (next build + next start), skip this file:
+#   docker compose -f docker-compose.yml up --build
+
+services:
+  web:
+    build:
+      target: dev
+    command: pnpm exec next dev -H 0.0.0.0 -p 3000
+    # Bind-mount only source + config. node_modules stays baked into the image
+    # so pnpm's workspace symlinks aren't clobbered.
+    volumes:
+      - ./apps/web/src:/app/apps/web/src
+      - ./apps/web/public:/app/apps/web/public
+      - ./apps/web/next.config.ts:/app/apps/web/next.config.ts
+      - ./apps/web/tsconfig.json:/app/apps/web/tsconfig.json
+      - ./apps/web/postcss.config.mjs:/app/apps/web/postcss.config.mjs
+      - ./apps/web/eslint.config.mjs:/app/apps/web/eslint.config.mjs
+      - ./packages/api/src:/app/packages/api/src
+      - ./packages/store/src:/app/packages/store/src
+      - ./packages/ui/src:/app/packages/ui/src
+    environment:
+      # File watching on Docker Desktop (macOS/Windows) can miss native events.
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"

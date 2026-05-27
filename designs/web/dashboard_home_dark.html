@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>EchoVault Dashboard | Premium Auditory Sanctuary</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Inter:wght@300;400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary-fixed-dim": "#6bd8cb",
+                        "surface-container-low": "#1b1b20",
+                        "surface-bright": "#39393e",
+                        "on-primary": "#003732",
+                        "on-secondary-container": "#95bdb6",
+                        "error-container": "#93000a",
+                        "primary-fixed": "#89f5e7",
+                        "on-tertiary-container": "#4f1700",
+                        "secondary": "#a6cfc8",
+                        "on-surface-variant": "#bcc9c6",
+                        "on-surface": "#e4e1e9",
+                        "on-primary-container": "#00302b",
+                        "primary": "#6bd8cb",
+                        "on-secondary-fixed": "#00201d",
+                        "error": "#ffb4ab",
+                        "surface": "#131318",
+                        "primary-container": "#29a195",
+                        "tertiary": "#ffb59a",
+                        "on-primary-fixed": "#00201d",
+                        "inverse-primary": "#006a61",
+                        "surface-container-high": "#2a292f",
+                        "inverse-surface": "#e4e1e9",
+                        "secondary-fixed": "#c2ebe3",
+                        "on-error": "#690005",
+                        "secondary-fixed-dim": "#a6cfc8",
+                        "on-secondary": "#0e3632",
+                        "surface-tint": "#6bd8cb",
+                        "background": "#131318",
+                        "surface-container-highest": "#35343a",
+                        "secondary-container": "#274d48",
+                        "inverse-on-surface": "#303035",
+                        "tertiary-container": "#d27956",
+                        "outline": "#879391",
+                        "on-tertiary-fixed": "#370e00",
+                        "on-tertiary-fixed-variant": "#773215",
+                        "on-primary-fixed-variant": "#005049",
+                        "on-error-container": "#ffdad6",
+                        "on-secondary-fixed-variant": "#274d48",
+                        "surface-variant": "#35343a",
+                        "tertiary-fixed-dim": "#ffb59a",
+                        "outline-variant": "#3d4947",
+                        "surface-dim": "#131318",
+                        "surface-container": "#1f1f24",
+                        "tertiary-fixed": "#ffdbce",
+                        "on-tertiary": "#591c02",
+                        "surface-container-lowest": "#0e0e13",
+                        "on-background": "#e4e1e9"
+                    },
+                    fontFamily: {
+                        "headline": ["Plus Jakarta Sans"],
+                        "body": ["Inter"],
+                        "label": ["Inter"]
+                    },
+                    borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "1.5rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+            vertical-align: middle;
+        }
+        .glass-primary {
+            background: rgba(107, 216, 203, 0.15);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+        .text-gradient-primary {
+            background: linear-gradient(135deg, #6BD8CB 0%, #29A195 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .bg-gradient-primary {
+            background: linear-gradient(135deg, #6BD8CB 0%, #29A195 100%);
+        }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0E0E13; }
+        ::-webkit-scrollbar-thumb { background: #1F1F24; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+<!-- SideNavBar Section -->
+<aside class="fixed left-0 top-0 h-screen w-64 flex flex-col p-6 z-40 bg-[#0E0E13] shadow-[4px_0_24px_rgba(0,0,0,0.4)]">
+<div class="text-xl font-black text-[#6BD8CB] mb-8 font-headline tracking-tighter">EchoVault</div>
+<nav class="flex-1 space-y-2">
+<!-- Active State: Home -->
+<a class="flex items-center space-x-4 text-[#6BD8CB] bg-[#1F1F24] rounded-lg px-4 py-3 border-r-4 border-[#6BD8CB] transition-all ripple-effect duration-500" href="#">
+<span class="material-symbols-outlined" data-icon="home">home</span>
+<span class="font-label text-sm tracking-wide uppercase">Home</span>
+</a>
+<a class="flex items-center space-x-4 text-[#94A3B8] px-4 py-3 hover:bg-[#1B1B20] hover:text-white transition-all ripple-effect duration-500" href="#">
+<span class="material-symbols-outlined" data-icon="mic">mic</span>
+<span class="font-label text-sm tracking-wide uppercase">AI Assistant</span>
+</a>
+<a class="flex items-center space-x-4 text-[#94A3B8] px-4 py-3 hover:bg-[#1B1B20] hover:text-white transition-all ripple-effect duration-500" href="#">
+<span class="material-symbols-outlined" data-icon="swap_horiz">swap_horiz</span>
+<span class="font-label text-sm tracking-wide uppercase">Transactions</span>
+</a>
+<a class="flex items-center space-x-4 text-[#94A3B8] px-4 py-3 hover:bg-[#1B1B20] hover:text-white transition-all ripple-effect duration-500" href="#">
+<span class="material-symbols-outlined" data-icon="insert_chart">insert_chart</span>
+<span class="font-label text-sm tracking-wide uppercase">Analytics</span>
+</a>
+</nav>
+<div class="mt-auto pt-6 border-t border-outline-variant/15 space-y-2">
+<div class="flex items-center space-x-3 mb-6 px-2">
+<div class="w-10 h-10 rounded-full bg-surface-container overflow-hidden border border-outline-variant/20">
+<img alt="User Profile" class="w-full h-full object-cover" data-alt="Close-up portrait of a professional man with a minimalist aesthetic, soft studio lighting on a dark grey background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBoALIUiGB2vHqCKWyv-eySr95HVS9ULb6qd3f-kbpV_uH_UFq-AGdeZeHx0JmR8ItouE4dFB6i9thn1VE8IqALKoLFbhjadtKDrWtxzcn36Rc-iZ5SODmfsVLGi3IH_kyqFh7XFhJrOLxztWn6qghErz54pHKUs18t1yvFEcb1OpQDs5QJMu8ai6Udi8r7C-Fan-iOgNg2X22kY3Bm52BBkp7LfCokjVR_4eXZS0T6xPCAS5mQxhbf0BBehEx71nSPI4Q7J3qFTaVW"/>
+</div>
+<div>
+<p class="text-sm font-semibold text-on-surface">Alex Chen</p>
+<p class="text-[10px] text-on-surface-variant tracking-wider uppercase">Premium Sanctuary</p>
+</div>
+</div>
+<a class="flex items-center space-x-4 text-[#94A3B8] px-4 py-3 hover:bg-[#1B1B20] hover:text-white transition-all" href="#">
+<span class="material-symbols-outlined" data-icon="shield">shield</span>
+<span class="font-label text-sm tracking-wide uppercase">Security</span>
+</a>
+<a class="flex items-center space-x-4 text-[#94A3B8] px-4 py-3 hover:bg-[#1B1B20] hover:text-white transition-all" href="#">
+<span class="material-symbols-outlined" data-icon="logout">logout</span>
+<span class="font-label text-sm tracking-wide uppercase">Logout</span>
+</a>
+</div>
+</aside>
+<!-- Main Content Area -->
+<main class="ml-64 min-h-screen p-10 bg-surface-container-lowest">
+<!-- Top Section: Voice Input Hero Bar -->
+<section class="max-w-6xl mx-auto mb-12">
+<div class="relative group">
+<div class="absolute -inset-1 bg-gradient-primary rounded-full blur opacity-20 group-hover:opacity-40 transition duration-1000"></div>
+<div class="relative flex items-center bg-surface-container rounded-full px-8 py-6 shadow-2xl border border-outline-variant/10">
+<span class="material-symbols-outlined text-primary text-3xl mr-6" data-icon="mic" data-weight="fill" style="font-variation-settings: 'FILL' 1;">mic</span>
+<input class="bg-transparent border-none focus:ring-0 text-xl font-headline text-on-surface w-full placeholder:text-on-surface-variant/40" placeholder="Tap to speak or type your command..." type="text"/>
+<div class="flex items-center space-x-4 ml-4">
+<span class="text-label-sm text-on-surface-variant font-medium tracking-widest uppercase px-3 py-1 bg-surface-container-high rounded-md border border-outline-variant/10">Cmd + K</span>
+<div class="w-12 h-12 rounded-full bg-gradient-primary flex items-center justify-center shadow-lg cursor-pointer hover:scale-105 active:scale-95 transition-transform">
+<span class="material-symbols-outlined text-on-primary" data-icon="arrow_forward">arrow_forward</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Mid Section: Two-Column Grid -->
+<div class="max-w-6xl mx-auto grid grid-cols-12 gap-8 mb-12">
+<!-- Left Column: Financial Snapshot -->
+<section class="col-span-8 bg-surface rounded-xl p-8 border border-outline-variant/5 shadow-sm">
+<div class="flex justify-between items-start mb-10">
+<div>
+<p class="text-label-sm text-on-surface-variant mb-2 tracking-widest uppercase">Total Balance</p>
+<h1 class="text-5xl font-headline font-bold text-on-surface">
+                            ₹1,84,500<span class="text-on-surface-variant">.00</span>
+</h1>
+</div>
+<div class="flex items-center space-x-2 bg-surface-container-low px-4 py-2 rounded-lg border border-outline-variant/10">
+<span class="material-symbols-outlined text-primary-fixed-dim text-sm" data-icon="trending_up">trending_up</span>
+<span class="text-sm font-medium text-primary-fixed-dim">+12.4% <span class="text-on-surface-variant/60 font-normal ml-1">vs last month</span></span>
+</div>
+</div>
+<!-- Monthly Trend Placeholder Visualization -->
+<div class="h-48 w-full mb-10 relative overflow-hidden rounded-lg">
+<div class="absolute bottom-0 left-0 w-full h-full bg-gradient-to-t from-primary/10 to-transparent"></div>
+<svg class="w-full h-full preserve-3d" viewbox="0 0 400 100">
+<path class="drop-shadow-[0_0_8px_rgba(107,216,203,0.5)]" d="M0 80 Q 50 70, 100 85 T 200 60 T 300 75 T 400 40" fill="none" stroke="#6BD8CB" stroke-linecap="round" stroke-width="3"></path>
+</svg>
+<div class="absolute bottom-0 flex justify-between w-full px-2 text-[10px] text-on-surface-variant tracking-tighter uppercase font-medium">
+<span>01 Nov</span>
+<span>08 Nov</span>
+<span>15 Nov</span>
+<span>22 Nov</span>
+<span>30 Nov</span>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-6">
+<div class="bg-surface-container-low p-5 rounded-xl border border-outline-variant/5">
+<div class="flex items-center space-x-3 mb-2">
+<div class="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+<span class="material-symbols-outlined text-primary text-lg" data-icon="arrow_downward">arrow_downward</span>
+</div>
+<span class="text-label-sm text-on-surface-variant uppercase tracking-widest">Income</span>
+</div>
+<p class="text-2xl font-headline font-semibold text-on-surface">₹72,400.00</p>
+</div>
+<div class="bg-surface-container-low p-5 rounded-xl border border-outline-variant/5">
+<div class="flex items-center space-x-3 mb-2">
+<div class="w-8 h-8 rounded-full bg-error/10 flex items-center justify-center">
+<span class="material-symbols-outlined text-error text-lg" data-icon="arrow_upward">arrow_upward</span>
+</div>
+<span class="text-label-sm text-on-surface-variant uppercase tracking-widest">Expenses</span>
+</div>
+<p class="text-2xl font-headline font-semibold text-on-surface">₹24,850.50</p>
+</div>
+</div>
+</section>
+<!-- Right Column: AI Insights -->
+<section class="col-span-4 flex flex-col space-y-6">
+<div class="bg-surface-container p-6 rounded-xl border border-outline-variant/10 shadow-lg relative overflow-hidden group">
+<div class="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -mr-16 -mt-16 blur-3xl"></div>
+<div class="flex items-center space-x-3 mb-4">
+<span class="material-symbols-outlined text-primary" data-icon="auto_awesome">auto_awesome</span>
+<h3 class="font-headline font-bold text-lg text-on-surface">AI Insight</h3>
+</div>
+<p class="text-sm text-on-surface leading-relaxed mb-6 italic font-body">
+                        "Your weekend dining spends are 15% higher than average. You could save ₹4,200 this month by choosing one home-cooked meal."
+                    </p>
+<button class="w-full py-3 bg-surface-container-high rounded-lg text-sm font-semibold text-primary border border-primary/20 hover:bg-primary/5 transition-colors">
+                        View Details
+                    </button>
+</div>
+<div class="bg-surface-container-low p-6 rounded-xl border border-outline-variant/5">
+<h3 class="font-headline font-bold text-on-surface mb-6">Spending Pattern</h3>
+<div class="space-y-5">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-3">
+<div class="w-2 h-2 rounded-full bg-primary"></div>
+<span class="text-sm text-on-surface-variant">Housing</span>
+</div>
+<span class="text-sm font-semibold text-on-surface">45%</span>
+</div>
+<div class="w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden">
+<div class="bg-primary h-full w-[45%]"></div>
+</div>
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-3">
+<div class="w-2 h-2 rounded-full bg-tertiary"></div>
+<span class="text-sm text-on-surface-variant">Food &amp; Lifestyle</span>
+</div>
+<span class="text-sm font-semibold text-on-surface">28%</span>
+</div>
+<div class="w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden">
+<div class="bg-tertiary h-full w-[28%]"></div>
+</div>
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-3">
+<div class="w-2 h-2 rounded-full bg-secondary"></div>
+<span class="text-sm text-on-surface-variant">Savings</span>
+</div>
+<span class="text-sm font-semibold text-on-surface">17%</span>
+</div>
+<div class="w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden">
+<div class="bg-secondary h-full w-[17%]"></div>
+</div>
+</div>
+</div>
+</section>
+</div>
+<!-- Bottom Section: Recent Activity -->
+<section class="max-w-6xl mx-auto">
+<div class="flex justify-between items-center mb-8">
+<h2 class="text-2xl font-headline font-bold text-on-surface">Recent Activity</h2>
+<button class="text-sm font-semibold text-primary flex items-center space-x-1 hover:underline">
+<span>View All History</span>
+<span class="material-symbols-outlined text-sm" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+<div class="bg-surface rounded-xl overflow-hidden border border-outline-variant/5">
+<!-- Transaction Row -->
+<div class="flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors cursor-pointer group">
+<div class="flex items-center space-x-5">
+<div class="w-12 h-12 rounded-xl bg-surface-container-highest flex items-center justify-center group-hover:bg-surface-container transition-colors">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="shopping_bag">shopping_bag</span>
+</div>
+<div>
+<p class="font-headline font-semibold text-on-surface">Whole Foods Market</p>
+<p class="text-xs text-on-surface-variant uppercase tracking-widest font-medium">Grocery • 2 Hours Ago</p>
+</div>
+</div>
+<p class="text-lg font-headline font-bold text-error">-₹4,250.00</p>
+</div>
+<!-- Transaction Row -->
+<div class="flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors cursor-pointer group">
+<div class="flex items-center space-x-5">
+<div class="w-12 h-12 rounded-xl bg-surface-container-highest flex items-center justify-center group-hover:bg-surface-container transition-colors">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="payments">payments</span>
+</div>
+<div>
+<p class="font-headline font-semibold text-on-surface">Monthly Salary</p>
+<p class="text-xs text-on-surface-variant uppercase tracking-widest font-medium">Income • Yesterday</p>
+</div>
+</div>
+<p class="text-lg font-headline font-bold text-primary">+₹1,20,000.00</p>
+</div>
+<!-- Transaction Row -->
+<div class="flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors cursor-pointer group">
+<div class="flex items-center space-x-5">
+<div class="w-12 h-12 rounded-xl bg-surface-container-highest flex items-center justify-center group-hover:bg-surface-container transition-colors">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="restaurant">restaurant</span>
+</div>
+<div>
+<p class="font-headline font-semibold text-on-surface">Starbucks Reserve</p>
+<p class="text-xs text-on-surface-variant uppercase tracking-widest font-medium">Lifestyle • Yesterday</p>
+</div>
+</div>
+<p class="text-lg font-headline font-bold text-error">-₹850.25</p>
+</div>
+<!-- Transaction Row -->
+<div class="flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors cursor-pointer group">
+<div class="flex items-center space-x-5">
+<div class="w-12 h-12 rounded-xl bg-surface-container-highest flex items-center justify-center group-hover:bg-surface-container transition-colors">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="bolt">bolt</span>
+</div>
+<div>
+<p class="font-headline font-semibold text-on-surface">Utility Bill (Electricity)</p>
+<p class="text-xs text-on-surface-variant uppercase tracking-widest font-medium">Housing • 2 Days Ago</p>
+</div>
+</div>
+<p class="text-lg font-headline font-bold text-error">-₹3,400.00</p>
+</div>
+</div>
+</section>
+<!-- Signature Floating Orbital Voice Action (FAB) -->
+<div class="fixed bottom-12 right-12 z-50">
+<button class="w-16 h-16 rounded-full glass-primary border border-primary/40 flex items-center justify-center shadow-[0_24px_48px_rgba(0,0,0,0.4)] hover:scale-110 active:scale-90 transition-all group">
+<div class="absolute inset-0 rounded-full bg-primary/20 blur-xl opacity-50 group-hover:opacity-100 transition-opacity"></div>
+<span class="material-symbols-outlined text-primary text-3xl relative z-10" data-icon="mic" style="font-variation-settings: 'FILL' 1;">mic</span>
+</button>
+</div>
+</main>
+</body></html>

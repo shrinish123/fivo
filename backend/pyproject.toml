@@ -1,0 +1,85 @@
+[project]
+name = "fivo-backend"
+version = "0.1.0"
+description = "Fivo — Voice-first financial management backend"
+requires-python = ">=3.12"
+
+dependencies = [
+    # Framework
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "python-multipart>=0.0.18",
+
+    # Database
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+
+    # Cache & Queue
+    "redis>=5.2",
+    "celery[redis]>=5.4",
+
+    # Auth & Security
+    "pyjwt[crypto]>=2.9",
+    "passlib[bcrypt]>=1.7",
+    "bcrypt<4.1",  # passlib 1.7.4 reads bcrypt.__about__, removed in 4.1
+
+    # Validation
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "email-validator>=2.0",
+
+    # AI, RAG & Voice
+    "anthropic>=0.42",
+    "voyageai>=0.2",
+    "pgvector>=0.3",
+
+    # OAuth (Google sign-in)
+    "google-auth>=2.35",
+
+    # Storage
+    "boto3>=1.36",
+
+    # Export
+    "weasyprint>=63",
+    "openpyxl>=3.1",
+
+    # Utilities
+    "httpx>=0.28",
+    "python-dateutil>=2.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.28",
+    "factory-boy>=3.3",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 99
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "TCH"]
+ignore = ["B008"]  # Depends() in function defaults is standard FastAPI pattern
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]

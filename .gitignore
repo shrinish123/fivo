@@ -1,0 +1,32 @@
+node_modules
+.next
+dist
+.turbo
+.env
+.env.local
+.env.production
+.env.*.local
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Secrets / keys (anything dropped into backend/keys/)
+backend/keys/*
+!backend/keys/.gitkeep
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.log

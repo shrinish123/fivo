@@ -1,0 +1,74 @@
+import { z } from "zod";
+
+import { categoryResponse } from "./category";
+import { paginatedResponse } from "./common";
+
+export const transactionType = z.enum(["income", "expense"]);
+export type TransactionType = z.infer<typeof transactionType>;
+
+export const paymentMethod = z.enum([
+  "upi",
+  "card",
+  "bank_transfer",
+  "cash",
+  "wallet",
+]);
+export type PaymentMethod = z.infer<typeof paymentMethod>;
+
+export const transactionStatus = z.enum([
+  "completed",
+  "pending",
+  "failed",
+  "cancelled",
+]);
+export type TransactionStatus = z.infer<typeof transactionStatus>;
+
+const moneyOut = z.coerce.number();
+
+export const transactionResponse = z.object({
+  id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  account_id: z.string().uuid(),
+  category: categoryResponse.nullable(),
+  merchant_name: z.string(),
+  amount: moneyOut,
+  transaction_type: z.string(),
+  payment_method: z.string(),
+  description: z.string().nullable(),
+  balance_after: moneyOut.nullable(),
+  status: z.string(),
+  notes: z.string().nullable(),
+  tags: z.array(z.string()).nullable(),
+  receipt_url: z.string().nullable(),
+  occurred_at: z.string().datetime(),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+});
+export type TransactionResponse = z.infer<typeof transactionResponse>;
+
+export const transactionGroup = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  label: z.string(),
+  transactions: z.array(transactionResponse),
+});
+export type TransactionGroup = z.infer<typeof transactionGroup>;
+
+export const transactionListResponse = z.object({
+  groups: z.array(transactionGroup),
+  pagination: paginatedResponse,
+});
+export type TransactionListResponse = z.infer<typeof transactionListResponse>;
+
+export const transactionCreate = z.object({
+  account_id: z.string().uuid(),
+  merchant_name: z.string().min(1).max(200),
+  category_id: z.string().uuid().nullable().optional(),
+  amount: z.number().positive(),
+  transaction_type: transactionType,
+  payment_method: paymentMethod.default("card"),
+  description: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  tags: z.array(z.string()).nullable().optional(),
+  occurred_at: z.string().datetime().nullable().optional(),
+});
+export type TransactionCreate = z.infer<typeof transactionCreate>;

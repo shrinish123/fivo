@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>AURA | Premium Intelligence Vault</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "surface-tint": "#6bd8cb",
+                        "secondary-fixed": "#c2ebe3",
+                        "on-error-container": "#ffdad6",
+                        "error-container": "#93000a",
+                        "surface": "#131318",
+                        "outline": "#879391",
+                        "inverse-primary": "#006a61",
+                        "secondary-fixed-dim": "#a6cfc8",
+                        "on-surface-variant": "#bcc9c6",
+                        "on-primary-container": "#00302b",
+                        "on-secondary-fixed": "#00201d",
+                        "on-error": "#690005",
+                        "tertiary-container": "#d27956",
+                        "surface-variant": "#35343a",
+                        "inverse-surface": "#e4e1e9",
+                        "background": "#131318",
+                        "inverse-on-surface": "#303035",
+                        "tertiary": "#ffb59a",
+                        "on-surface": "#e4e1e9",
+                        "surface-container-high": "#2a292f",
+                        "secondary": "#a6cfc8",
+                        "primary-fixed-dim": "#6bd8cb",
+                        "error": "#ffb4ab",
+                        "surface-container-low": "#1b1b20",
+                        "surface-bright": "#39393e",
+                        "primary": "#6bd8cb",
+                        "on-primary-fixed-variant": "#005049",
+                        "secondary-container": "#274d48",
+                        "surface-container-lowest": "#0e0e13",
+                        "on-tertiary-container": "#4f1700",
+                        "primary-fixed": "#89f5e7",
+                        "tertiary-fixed": "#ffdbce",
+                        "surface-container": "#1f1f24",
+                        "on-secondary-fixed-variant": "#274d48",
+                        "on-tertiary-fixed-variant": "#773215",
+                        "surface-container-highest": "#35343a",
+                        "outline-variant": "#3d4947",
+                        "tertiary-fixed-dim": "#ffb59a",
+                        "on-tertiary": "#591c02",
+                        "on-secondary": "#0e3632",
+                        "primary-container": "#29a195",
+                        "on-primary": "#003732",
+                        "surface-dim": "#131318",
+                        "on-secondary-container": "#95bdb6",
+                        "on-tertiary-fixed": "#370e00",
+                        "on-primary-fixed": "#00201d",
+                        "on-background": "#e4e1e9"
+                    },
+                    fontFamily: {
+                        "headline": ["Plus Jakarta Sans"],
+                        "body": ["Inter"],
+                        "label": ["Inter"]
+                    },
+                    borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        body { background-color: #131318; color: #e4e1e9; }
+        .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24; }
+        .glass-primary { background: rgba(107, 216, 203, 0.1); backdrop-filter: blur(20px); border: 1px solid rgba(107, 216, 203, 0.15); }
+        .metallic-cta { background: linear-gradient(135deg, #6BD8CB 0%, #29A195 100%); }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #35343a; border-radius: 10px; }
+    </style>
+</head>
+<body class="font-body selection:bg-primary/30 overflow-hidden">
+<!-- SideNavBar (Authority: JSON & Design System) -->
+<aside class="h-screen w-64 fixed left-0 top-0 border-r-0 bg-[#131318] flex flex-col py-8 z-50">
+<div class="px-8 mb-10 flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-on-primary text-xl" style="font-variation-settings: 'FILL' 1;">graphic_eq</span>
+</div>
+<div>
+<h1 class="text-2xl font-bold tracking-tight text-[#6BD8CB] font-headline">AURA</h1>
+<p class="text-[10px] text-slate-500 tracking-[0.2em] font-label uppercase">Premium Intelligence</p>
+</div>
+</div>
+<nav class="flex-1 px-4 space-y-1">
+<!-- Navigation Items Mapping -->
+<a class="text-slate-400 hover:text-white transition-colors px-4 py-3 flex items-center gap-4 hover:bg-[#1F1F24] rounded-lg group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary">space_dashboard</span>
+<span class="font-['Plus_Jakarta_Sans'] tracking-[-0.02em] font-medium">Sanctuary</span>
+</a>
+<a class="text-slate-400 hover:text-white transition-colors px-4 py-3 flex items-center gap-4 hover:bg-[#1F1F24] rounded-lg group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary">account_balance_wallet</span>
+<span class="font-['Plus_Jakarta_Sans'] tracking-[-0.02em] font-medium">Portfolio</span>
+</a>
+<a class="text-slate-400 hover:text-white transition-colors px-4 py-3 flex items-center gap-4 hover:bg-[#1F1F24] rounded-lg group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary">query_stats</span>
+<span class="font-['Plus_Jakarta_Sans'] tracking-[-0.02em] font-medium">Insights</span>
+</a>
+<!-- Vault is ACTIVE -->
+<a class="text-[#6BD8CB] bg-[#1F1F24] rounded-lg mx-2 my-1 px-4 py-3 flex items-center gap-4 transition-all duration-300" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">lock_person</span>
+<span class="font-['Plus_Jakarta_Sans'] tracking-[-0.02em] font-medium">Vault</span>
+</a>
+<a class="text-slate-400 hover:text-white transition-colors px-4 py-3 flex items-center gap-4 hover:bg-[#1F1F24] rounded-lg group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary">settings</span>
+<span class="font-['Plus_Jakarta_Sans'] tracking-[-0.02em] font-medium">Settings</span>
+</a>
+</nav>
+<div class="px-6 mt-auto">
+<button class="w-full metallic-cta text-on-primary py-3 rounded-xl font-headline font-bold text-sm tracking-tight shadow-lg shadow-primary/10 transition-transform active:scale-95">
+                New Inquiry
+            </button>
+<div class="mt-8 flex items-center gap-3 p-3 rounded-2xl bg-surface-container-low border border-outline-variant/10">
+<img class="w-10 h-10 rounded-full object-cover" data-alt="portrait of a focused professional using a futuristic high-tech interface with soft teal glowing accents" src="https://lh3.googleusercontent.com/aida-public/AB6AXuB8yAAAwGS4zEX1S-orhB3Zn5eq4PhgfcWFPgPjBlovhJ1fo3_D3Vxh44r2CBDG9kGppvDMZLsmE22OugHLpVI9-DXLh_NKFJDlBU8I4qNGjBV8cSy32JXSFYAspaNfTAZOvuaYZOifMd7hYC-fByTYEvjcJVn9Iay-2ny7NFQJBNRR7cVGdOZL34-jBS58YTGPwWwOclCPsfKqL0tv2RoFXX-AGBnHx45feHzlY11fBw_NHr_kujEsgkE6DrVCAhvX9wD86eXreVOS"/>
+<div class="overflow-hidden">
+<p class="text-xs font-bold truncate">Premium Pulse</p>
+<p class="text-[10px] text-primary/70">Secure Node</p>
+</div>
+</div>
+</div>
+</aside>
+<!-- TopNavBar -->
+<header class="fixed top-0 right-0 w-[calc(100%-16rem)] h-16 bg-[#131318]/80 backdrop-blur-xl flex items-center justify-between px-10 z-40">
+<div class="flex items-center gap-4">
+<span class="text-xs font-label text-slate-500 uppercase tracking-widest">Workspace</span>
+<span class="text-slate-700">/</span>
+<span class="text-sm font-semibold text-primary tracking-wide font-headline">Vault Assistant</span>
+</div>
+<div class="flex items-center gap-6">
+<div class="flex items-center gap-2 bg-surface-container-low px-4 py-1.5 rounded-full border border-outline-variant/5">
+<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+<span class="text-[10px] font-label text-on-surface-variant tracking-wider uppercase">Live Market Sync</span>
+</div>
+<div class="flex items-center gap-4">
+<button class="text-slate-400 hover:text-primary transition-colors">
+<span class="material-symbols-outlined">notifications</span>
+</button>
+<button class="text-slate-400 hover:text-primary transition-colors">
+<span class="material-symbols-outlined">history</span>
+</button>
+<div class="h-8 w-[1px] bg-outline-variant/20 mx-2"></div>
+<img class="w-8 h-8 rounded-full border border-primary/20 p-0.5 object-cover" data-alt="Close-up portrait of a businessman in a dark environment with moody studio lighting and sophisticated aesthetic" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCqg_84Gf6Y5rH6QV49JbXT1DqDa5WX2N55geml8Vz_XHjd2xqwzyhiF_xHVa7-jrptpBLarb0VHnpk_uybU_QIKs0ONDph8sN1-NAoCbLNzprSfthOwNd_IQFRTXFWlffU9C1Uii9_A3Ukg2iYGnRAjgPZJRQMaeODaLL_NDs3EwyxNTmEgPj5sw7UL6OD0EZ9BdThbbBaQhXpQRvdZWY7i5eMp5IkHJUBGGuPJsYi2EdYLxWVyfb1d6b6H6zYk1hFkEASGnXnmjfb"/>
+</div>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="ml-64 pt-16 h-screen overflow-hidden flex flex-col bg-[#0F0F14]">
+<!-- Chat Area -->
+<div class="flex-1 overflow-y-auto custom-scrollbar px-6 pt-12 pb-32">
+<div class="max-w-3xl mx-auto space-y-10">
+<!-- Timestamp Separator -->
+<div class="flex justify-center">
+<span class="text-[10px] font-label text-slate-600 tracking-[0.3em] uppercase">Today | 14:02</span>
+</div>
+<!-- User Message -->
+<div class="flex flex-col items-end">
+<div class="max-w-[80%] bg-primary-container/20 border border-primary/10 rounded-2xl rounded-tr-none p-5 shadow-2xl">
+<p class="text-on-surface font-body leading-relaxed">How much did I spend on high-fidelity audio gear this quarter?</p>
+</div>
+<span class="text-[10px] text-slate-600 mt-2 mr-1">Delivered</span>
+</div>
+<!-- AI Response -->
+<div class="flex flex-col items-start">
+<div class="flex gap-4 max-w-[90%]">
+<div class="flex-shrink-0 w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center border border-outline-variant/10 shadow-lg">
+<span class="material-symbols-outlined text-primary text-xl" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+</div>
+<div class="space-y-6 flex-1">
+<!-- Response Text -->
+<div class="bg-surface-container-low rounded-2xl rounded-tl-none p-6 border border-outline-variant/5">
+<p class="text-on-surface leading-relaxed text-[15px]">Your auditory investments have shifted. This quarter, hardware acquisition outpaced recurring subscriptions by <span class="text-primary font-bold">142%</span>.</p>
+<!-- Visualization -->
+<div class="mt-8 p-6 bg-surface-container-lowest rounded-xl border border-outline-variant/5">
+<h4 class="text-[10px] font-label text-slate-500 uppercase tracking-widest mb-6">Expense Weighting (Q3)</h4>
+<div class="space-y-6">
+<!-- Bar Chart Elements -->
+<div>
+<div class="flex justify-between items-end mb-2">
+<span class="text-xs font-medium text-slate-400">Subscriptions</span>
+<span class="text-sm font-headline font-bold text-on-surface">$1,420.00</span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-slate-600 rounded-full" style="width: 35%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between items-end mb-2">
+<span class="text-xs font-medium text-primary flex items-center gap-2">
+                                                    Hardware
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-primary shadow-[0_0_8px_rgba(107,216,203,0.8)]"></span>
+</span>
+<span class="text-sm font-headline font-bold text-primary">$3,436.42</span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full metallic-cta rounded-full shadow-[0_0_15px_rgba(107,216,203,0.3)]" style="width: 85%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between items-end mb-2">
+<span class="text-xs font-medium text-slate-400">Vinyl/Media</span>
+<span class="text-sm font-headline font-bold text-on-surface">$890.15</span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-slate-700 rounded-full" style="width: 22%"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Sonic Strategy Card -->
+<div class="mt-6 p-4 bg-primary/5 border border-primary/20 rounded-xl flex gap-4 items-center">
+<div class="w-10 h-10 rounded-lg glass-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-primary text-xl">verified</span>
+</div>
+<div class="flex-1">
+<h5 class="text-xs font-bold text-primary">Sonic Strategy</h5>
+<p class="text-[11px] text-slate-400 mt-0.5 leading-snug">Consolidate hardware warranties under Aura Protection to capture <span class="text-on-surface font-semibold">15% recurring savings</span>.</p>
+</div>
+<button class="px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-[10px] font-bold text-primary rounded-lg transition-colors border border-primary/10">Apply</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Chat Input Area (Pinned) -->
+<div class="fixed bottom-0 right-0 w-[calc(100%-16rem)] p-8 bg-gradient-to-t from-[#0F0F14] via-[#0F0F14] to-transparent">
+<div class="max-w-3xl mx-auto relative">
+<div class="bg-surface-container rounded-[2rem] p-2 pr-4 pl-6 border border-outline-variant/10 shadow-2xl flex items-center gap-4 group focus-within:border-primary/40 transition-all duration-500">
+<span class="material-symbols-outlined text-slate-500 group-focus-within:text-primary transition-colors">attachment</span>
+<input class="flex-1 bg-transparent border-none focus:ring-0 text-on-surface placeholder-slate-600 text-[15px]" placeholder="Inquire about your wealth architecture..." type="text"/>
+<div class="flex items-center gap-3">
+<button class="w-12 h-12 rounded-full metallic-cta flex items-center justify-center shadow-lg shadow-primary/20 hover:scale-105 active:scale-90 transition-all group/btn">
+<span class="material-symbols-outlined text-on-primary text-2xl" style="font-variation-settings: 'FILL' 1;">mic</span>
+<!-- Animated Pulse Rings (Visual only) -->
+<span class="absolute w-12 h-12 rounded-full border border-primary/40 animate-ping opacity-20 group-hover/btn:opacity-40"></span>
+</button>
+</div>
+</div>
+<div class="flex justify-center mt-3 gap-6">
+<button class="text-[10px] font-label text-slate-600 hover:text-primary transition-colors uppercase tracking-widest flex items-center gap-2">
+<span class="material-symbols-outlined text-[14px]">tune</span>
+                        Precision Mode
+                    </button>
+<button class="text-[10px] font-label text-slate-600 hover:text-primary transition-colors uppercase tracking-widest flex items-center gap-2">
+<span class="material-symbols-outlined text-[14px]">history_edu</span>
+                        View Context
+                    </button>
+</div>
+</div>
+</div>
+</main>
+<!-- Visual Accents (Background Depth) -->
+<div class="fixed top-[-10%] right-[-10%] w-[40rem] h-[40rem] bg-primary/5 rounded-full blur-[120px] pointer-events-none -z-10"></div>
+<div class="fixed bottom-[-5%] left-[20%] w-[30rem] h-[30rem] bg-surface-container-high/20 rounded-full blur-[100px] pointer-events-none -z-10"></div>
+</body></html>

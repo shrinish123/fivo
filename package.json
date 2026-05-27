@@ -1,0 +1,20 @@
+{
+  "name": "fivo",
+  "private": true,
+  "scripts": {
+    "dev:web": "pnpm --filter @fivo/web dev",
+    "dev:mobile": "pnpm --filter @fivo/mobile start",
+    "build:web": "pnpm --filter @fivo/web build",
+    "lint": "turbo lint",
+    "check-types": "turbo check-types",
+    "test:web": "pnpm --filter @fivo/web test"
+  },
+  "devDependencies": {
+    "turbo": "^2",
+    "typescript": "^5.7"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=20"
+  }
+}

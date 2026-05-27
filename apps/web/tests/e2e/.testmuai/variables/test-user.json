@@ -1,0 +1,7 @@
+{
+  "email": { "value": "kane-e2e@fivo.dev", "secret": false },
+  "password": { "value": "KaneTest123", "secret": true },
+  "first_name": { "value": "Kane", "secret": false },
+  "last_name": { "value": "Tester", "secret": false },
+  "full_name": { "value": "Kane Tester", "secret": false }
+}

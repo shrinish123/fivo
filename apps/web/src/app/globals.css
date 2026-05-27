@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+/* NOTE: do NOT use `@theme inline`. The `inline` keyword bakes the literal
+ * color values into the generated utility classes, so a later
+ * `.light { --color-*: ... }` override silently has no effect.
+ * Without `inline`, Tailwind utilities compile to `var(--color-*)`
+ * references and the .light override actually flips the theme at runtime. */
+@theme {
+  /* Primary */
+  --color-primary: #6BD8CB;
+  --color-primary-container: #29A195;
+  --color-primary-fixed: #89F5E7;
+  --color-primary-fixed-dim: #6BD8CB;
+  --color-on-primary: #003732;
+  --color-on-primary-container: #00302B;
+  --color-on-primary-fixed: #00201D;
+  --color-on-primary-fixed-variant: #005049;
+  --color-inverse-primary: #006A61;
+
+  /* Secondary */
+  --color-secondary: #A6CFC8;
+  --color-secondary-container: #274D48;
+  --color-secondary-fixed: #C2EBE3;
+  --color-secondary-fixed-dim: #A6CFC8;
+  --color-on-secondary: #0E3632;
+  --color-on-secondary-container: #95BDB6;
+  --color-on-secondary-fixed: #00201D;
+  --color-on-secondary-fixed-variant: #274D48;
+
+  /* Tertiary */
+  --color-tertiary: #FFB59A;
+  --color-tertiary-container: #D27956;
+  --color-tertiary-fixed: #FFDBCE;
+  --color-tertiary-fixed-dim: #FFB59A;
+  --color-on-tertiary: #591C02;
+  --color-on-tertiary-container: #4F1700;
+  --color-on-tertiary-fixed: #370E00;
+  --color-on-tertiary-fixed-variant: #773215;
+
+  /* Error */
+  --color-error: #FFB4AB;
+  --color-error-container: #93000A;
+  --color-on-error: #690005;
+  --color-on-error-container: #FFDAD6;
+
+  /* Surface */
+  --color-surface: #131318;
+  --color-surface-dim: #131318;
+  --color-surface-bright: #39393E;
+  --color-surface-container: #1F1F24;
+  --color-surface-container-low: #1B1B20;
+  --color-surface-container-high: #2A292F;
+  --color-surface-container-highest: #35343A;
+  --color-surface-container-lowest: #0E0E13;
+  --color-surface-variant: #35343A;
+  --color-surface-tint: #6BD8CB;
+
+  --color-on-surface: #E4E1E9;
+  --color-on-surface-variant: #BCC9C6;
+
+  /* Background */
+  --color-background: #131318;
+  --color-on-background: #E4E1E9;
+
+  /* Outline */
+  --color-outline: #879391;
+  --color-outline-variant: #3D4947;
+
+  /* Inverse */
+  --color-inverse-surface: #E4E1E9;
+  --color-inverse-on-surface: #303035;
+
+  /* Typography */
+  --font-headline: "Plus Jakarta Sans", sans-serif;
+  --font-body: "Inter", sans-serif;
+  --font-label: "Inter", sans-serif;
+
+  /* Theme-aware shadow + border tokens. Defaults are the DARK values; the
+     .light block below overrides with softer values appropriate for a
+     bright UI. Components that need a shadow should reach for these
+     instead of hardcoding `rgba(0,0,0,…)`. */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-3: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --shadow-nav: 4px 0 24px rgba(0, 0, 0, 0.4);
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+   Light theme: redefine the color tokens when <html> carries `.light`.
+   Tailwind's @theme inline tokens compile to `var(--color-*)` references,
+   so re-declaring the variables in a more-specific scope flips the whole
+   palette without touching every component.
+   ────────────────────────────────────────────────────────────────────── */
+.light {
+  /* Material You light scheme generated from brand teal #6BD8CB seed.
+     Values picked for >= 4.5 contrast where they matter (text on surface). */
+
+  /* Primary — darker teal so it reads on light surface; the bright teal
+     becomes the container fill */
+  --color-primary: #006A61;
+  --color-primary-container: #9FF2E5;
+  --color-primary-fixed: #9FF2E5;
+  --color-primary-fixed-dim: #71D5C9;
+  --color-on-primary: #FFFFFF;
+  --color-on-primary-container: #00201D;
+  --color-on-primary-fixed: #00201D;
+  --color-on-primary-fixed-variant: #00504A;
+  --color-inverse-primary: #71D5C9;
+
+  /* Secondary */
+  --color-secondary: #4A6361;
+  --color-secondary-container: #CCE8E4;
+  --color-secondary-fixed: #CCE8E4;
+  --color-secondary-fixed-dim: #B0CCC8;
+  --color-on-secondary: #FFFFFF;
+  --color-on-secondary-container: #051F1D;
+  --color-on-secondary-fixed: #051F1D;
+  --color-on-secondary-fixed-variant: #324B49;
+
+  /* Tertiary */
+  --color-tertiary: #8B4F38;
+  --color-tertiary-container: #FFDBCE;
+  --color-tertiary-fixed: #FFDBCE;
+  --color-tertiary-fixed-dim: #FFB59A;
+  --color-on-tertiary: #FFFFFF;
+  --color-on-tertiary-container: #371000;
+  --color-on-tertiary-fixed: #371000;
+  --color-on-tertiary-fixed-variant: #6F3823;
+
+  /* Error */
+  --color-error: #BA1A1A;
+  --color-error-container: #FFDAD6;
+  --color-on-error: #FFFFFF;
+  --color-on-error-container: #410002;
+
+  /* Surface — light tonal stack (N98 → N88) */
+  --color-surface: #F4FBF8;
+  --color-surface-dim: #D5DBD8;
+  --color-surface-bright: #F4FBF8;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-container-low: #EEF5F2;
+  --color-surface-container: #E8EFEC;
+  --color-surface-container-high: #E2E9E6;
+  --color-surface-container-highest: #DDE4E1;
+  --color-surface-variant: #DAE5E2;
+  --color-surface-tint: #006A61;
+
+  --color-on-surface: #171D1B;
+  --color-on-surface-variant: #3F4947;
+
+  /* Background */
+  --color-background: #F4FBF8;
+  --color-on-background: #171D1B;
+
+  /* Outline — visible enough for actual borders, not the dark-mode "/5"
+     wisps */
+  --color-outline: #6F7978;
+  --color-outline-variant: #BEC9C6;
+
+  /* Inverse */
+  --color-inverse-surface: #2B3231;
+  --color-inverse-on-surface: #ECF2EF;
+
+  /* Shadow overrides — much softer for light surfaces */
+  --shadow-1: 0 1px 2px rgba(15, 25, 22, 0.06);
+  --shadow-2: 0 4px 12px rgba(15, 25, 22, 0.08);
+  --shadow-3: 0 12px 28px rgba(15, 25, 22, 0.12);
+  --shadow-nav: 4px 0 16px rgba(15, 25, 22, 0.06);
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-on-surface);
+  font-family: var(--font-body);
+}
+
+/* Material Symbols config */
+.material-symbols-outlined {
+  font-variation-settings: "FILL" 0, "wght" 300, "GRAD" 0, "opsz" 24;
+  vertical-align: middle;
+}
+
+/* Glassmorphism utility */
+.glass-primary {
+  background: rgba(107, 216, 203, 0.1);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(107, 216, 203, 0.15);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-surface-container-lowest);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-surface-container-highest);
+  border-radius: 10px;
+}
+
+/* Selection */
+::selection {
+  background-color: rgba(107, 216, 203, 0.3);
+}

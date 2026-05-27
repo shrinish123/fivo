@@ -1,0 +1,179 @@
+/**
+ * One axios instance, two interceptors, zero per-call-site auth code.
+ *
+ * - Request interceptor stamps `Authorization: Bearer <access>` from token
+ *   storage, except when the call has `_skipAuth: true`.
+ * - Response interceptor on 401: pause, call /auth/refresh once (deduped),
+ *   replay the original request with the new token. If the refresh itself
+ *   fails, tokens are cleared and the original ApiError is thrown.
+ *
+ * Anything that touches `http.get / post / patch / delete / request` gets
+ * refresh-on-expiry for free. SSE/streaming endpoints don't go through
+ * axios (they're a browser-fetch concern); they call `ensureFreshToken()`
+ * directly so they get the same behavior without duplicating logic.
+ */
+
+import axios, {
+  type AxiosInstance,
+  type AxiosRequestConfig,
+  type InternalAxiosRequestConfig,
+} from "axios";
+import { z } from "zod";
+
+import { tokenResponse } from "./schemas/user";
+import { clearTokens, getAccessToken, getRefreshToken, setTokens } from "./tokens";
+
+declare const process: { env?: { NEXT_PUBLIC_API_URL?: string } } | undefined;
+
+const DEFAULT_BASE = "http://localhost:8000/api/v1";
+export const BASE_URL =
+  (typeof process !== "undefined" && process?.env?.NEXT_PUBLIC_API_URL) ||
+  DEFAULT_BASE;
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+// Augment axios's config so callers can opt-out of auth + mark retries.
+interface FivoRequestConfig extends InternalAxiosRequestConfig {
+  _skipAuth?: boolean;
+  _retried?: boolean;
+}
+
+export const http: AxiosInstance = axios.create({
+  baseURL: BASE_URL,
+  // We parse error payloads ourselves; let axios resolve on any status.
+  validateStatus: () => true,
+});
+
+// --- request interceptor: attach token --------------------------------------
+
+http.interceptors.request.use((config) => {
+  const cfg = config as FivoRequestConfig;
+  if (!cfg._skipAuth) {
+    const token = getAccessToken();
+    if (token) cfg.headers.Authorization = `Bearer ${token}`;
+  }
+  return cfg;
+});
+
+// --- shared refresh -------------------------------------------------------
+
+let refreshPromise: Promise<string | null> | null = null;
+
+export async function ensureFreshToken(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+  const rt = getRefreshToken();
+  if (!rt) return null;
+
+  refreshPromise = (async () => {
+    try {
+      // Hit /auth/refresh directly with axios (skipping interceptors so a
+      // 401 here doesn't re-enter this function).
+      const res = await axios.post(
+        `${BASE_URL}/auth/refresh`,
+        { refresh_token: rt },
+        { headers: { "Content-Type": "application/json" } },
+      );
+      if (res.status < 200 || res.status >= 300) {
+        clearTokens();
+        return null;
+      }
+      const parsed = tokenResponse.parse(res.data);
+      setTokens(parsed.access_token, parsed.refresh_token);
+      return parsed.access_token;
+    } catch {
+      clearTokens();
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+// --- response interceptor: 401 → refresh → retry ----------------------------
+
+http.interceptors.response.use(async (response) => {
+  const cfg = response.config as FivoRequestConfig;
+  if (response.status === 401 && !cfg._skipAuth && !cfg._retried) {
+    const fresh = await ensureFreshToken();
+    if (!fresh) {
+      throw new ApiError(401, "UNAUTHORIZED", "Session expired");
+    }
+    cfg._retried = true;
+    cfg.headers.Authorization = `Bearer ${fresh}`;
+    return http.request(cfg);
+  }
+  if (response.status >= 400) {
+    throw apiErrorFromAxiosResponse(response);
+  }
+  return response;
+});
+
+function apiErrorFromAxiosResponse(res: { status: number; data: unknown; statusText?: string }): ApiError {
+  const data = res.data as { detail?: unknown } | string | undefined;
+  const detail = typeof data === "object" && data ? data.detail : data;
+  if (detail && typeof detail === "object") {
+    const d = detail as { code?: string; message?: string };
+    return new ApiError(
+      res.status,
+      d.code ?? "ERROR",
+      d.message ?? res.statusText ?? "Request failed",
+    );
+  }
+  return new ApiError(
+    res.status,
+    "ERROR",
+    typeof detail === "string" ? detail : res.statusText ?? "Request failed",
+  );
+}
+
+// --- convenience wrappers --------------------------------------------------
+
+export interface FivoRequestOptions extends AxiosRequestConfig {
+  /** Skip auth header — for public endpoints like /auth/login. */
+  skipAuth?: boolean;
+}
+
+export async function httpJson<S extends z.ZodTypeAny | undefined = undefined>(
+  config: FivoRequestOptions & { schema?: S },
+): Promise<S extends z.ZodTypeAny ? z.infer<S> : unknown> {
+  const { skipAuth, schema, ...rest } = config;
+  const res = await http.request({
+    ...rest,
+    // Pass our private flag through to the interceptor
+    ...(skipAuth ? { _skipAuth: true } : {}),
+  } as FivoRequestConfig);
+  if (res.status === 204) return undefined as never;
+  return schema ? schema.parse(res.data) : (res.data as never);
+}
+
+/**
+ * Authed wrapper around the browser's fetch() for the few cases axios doesn't
+ * fit well — SSE streaming. Implements the SAME 401 → refresh → retry behavior
+ * as the axios interceptor so behavior stays consistent.
+ */
+export async function authedSSEFetch(
+  url: string,
+  init: RequestInit = {},
+  retried = false,
+): Promise<Response> {
+  const token = getAccessToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && !retried) {
+    const fresh = await ensureFreshToken();
+    if (!fresh) throw new ApiError(401, "UNAUTHORIZED", "Session expired");
+    return authedSSEFetch(url, init, true);
+  }
+  return res;
+}

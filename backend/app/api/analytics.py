@@ -1,0 +1,77 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_session
+from app.core.exceptions import ValidationError
+from app.dependencies import get_current_user
+from app.models.user import User
+from app.schemas.analytics import (
+    BudgetVsActualResponse,
+    CategoryBreakdownResponse,
+    MonthlySummaryResponse,
+    TrendResponse,
+)
+from app.services import analytics_service
+
+router = APIRouter(prefix="/analytics", tags=["analytics"])
+
+
+def _current_month() -> str:
+    today = date.today()
+    return f"{today.year:04d}-{today.month:02d}"
+
+
+@router.get("/summary", response_model=MonthlySummaryResponse)
+async def get_summary(
+    month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> MonthlySummaryResponse:
+    try:
+        return await analytics_service.monthly_summary(session, user.id, month=month)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+
+
+@router.get("/categories", response_model=CategoryBreakdownResponse)
+async def get_category_breakdown(
+    date_from: date,
+    date_to: date,
+    transaction_type: str = Query("expense", pattern=r"^(expense|income)$"),
+    limit: int = Query(10, ge=1, le=50),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> CategoryBreakdownResponse:
+    if date_to < date_from:
+        raise ValidationError("date_to must be on or after date_from")
+    return await analytics_service.category_breakdown(
+        session,
+        user.id,
+        date_from=date_from,
+        date_to=date_to,
+        transaction_type=transaction_type,
+        limit=limit,
+    )
+
+
+@router.get("/trend", response_model=TrendResponse)
+async def get_trend(
+    months: int = Query(6, ge=1, le=24),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TrendResponse:
+    return await analytics_service.spending_trend(session, user.id, months=months)
+
+
+@router.get("/budgets", response_model=BudgetVsActualResponse)
+async def get_budget_vs_actual(
+    month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> BudgetVsActualResponse:
+    try:
+        return await analytics_service.budget_vs_actual(session, user.id, month=month)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None

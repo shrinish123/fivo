@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>EchoVault AI Assistant</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              colors: {
+                "surface-tint": "#6bd8cb",
+                "error-container": "#93000a",
+                "surface-container-high": "#2a292f",
+                "tertiary": "#ffb59a",
+                "secondary-fixed-dim": "#a6cfc8",
+                "on-secondary-fixed-variant": "#274d48",
+                "primary-fixed": "#89f5e7",
+                "on-background": "#e4e1e9",
+                "on-primary": "#003732",
+                "on-error-container": "#ffdad6",
+                "inverse-primary": "#006a61",
+                "outline-variant": "#3d4947",
+                "on-primary-container": "#00302b",
+                "error": "#ffb4ab",
+                "surface-container-low": "#1b1b20",
+                "secondary-fixed": "#c2ebe3",
+                "primary": "#6bd8cb",
+                "outline": "#879391",
+                "surface-container-highest": "#35343a",
+                "surface-container": "#1f1f24",
+                "background": "#131318",
+                "tertiary-fixed-dim": "#ffb59a",
+                "on-tertiary-fixed-variant": "#773215",
+                "on-tertiary-container": "#4f1700",
+                "tertiary-container": "#d27956",
+                "on-tertiary": "#591c02",
+                "on-surface": "#e4e1e9",
+                "surface-bright": "#39393e",
+                "on-secondary-fixed": "#00201d",
+                "on-surface-variant": "#bcc9c6",
+                "inverse-surface": "#e4e1e9",
+                "inverse-on-surface": "#303035",
+                "primary-container": "#29a195",
+                "surface-dim": "#131318",
+                "secondary": "#a6cfc8",
+                "on-tertiary-fixed": "#370e00",
+                "on-primary-fixed": "#00201d",
+                "on-error": "#690005",
+                "tertiary-fixed": "#ffdbce",
+                "secondary-container": "#274d48",
+                "on-primary-fixed-variant": "#005049",
+                "surface-variant": "#35343a",
+                "surface": "#131318",
+                "primary-fixed-dim": "#6bd8cb",
+                "on-secondary-container": "#95bdb6",
+                "surface-container-lowest": "#0e0e13",
+                "on-secondary": "#0e3632"
+              },
+              fontFamily: {
+                "headline": ["Plus Jakarta Sans"],
+                "body": ["Inter"],
+                "label": ["Inter"]
+              },
+              borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+            },
+          },
+        }
+      </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            vertical-align: middle;
+        }
+        .glass-fab {
+            background: rgba(107, 216, 203, 0.8);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+        .text-gradient-primary {
+            background: linear-gradient(135deg, #6BD8CB 0%, #29A195 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+      </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background font-body selection:bg-primary/30 min-h-screen pb-40">
+<!-- Top App Bar -->
+<header class="fixed top-0 w-full z-50 bg-[#131318] flex justify-between items-center px-6 h-16 w-full">
+<div class="flex items-center gap-2">
+<span class="text-teal-400 font-plus-jakarta text-lg font-bold tracking-tight">Auditory Sanctuary</span>
+</div>
+<div class="flex items-center gap-4">
+<div class="w-8 h-8 rounded-full overflow-hidden border border-outline-variant/30">
+<img alt="Profile" class="w-full h-full object-cover" data-alt="Close-up portrait of a professional man with a friendly expression, soft studio lighting, clean background, high quality photography" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBU6og72rO6Uo4fu4v5kyOo8ZEHAKO2J6IOmgqm7ooUAjaJwOB5ewIUVy6Y-YYy0_Jp-n_ZFN6zai54ucGfI-75D8uTL_RSc_hHHq63a3ErDd3DVXHWpy7ItMHnl6JNvhdn7dEclf5RVwEakvv5HfAOoFkFM6PBsHhGXMaIBTeDnWHmy6R4uGSjjTiR8yto8027fcmSps9KlYpamYf6h1kIbTkxLUZD-XKrnDV3QvONDpuZ75GRrBoO6F3qri3nZ7WYgLSDIKX2JB0D"/>
+</div>
+<span class="material-symbols-outlined text-gray-500 hover:bg-teal-900/20 p-2 rounded-full cursor-pointer transition-all duration-300">settings</span>
+</div>
+</header>
+<!-- Main Chat Canvas -->
+<main class="pt-24 px-6 max-w-2xl mx-auto space-y-10">
+<!-- Conversation Group: User -->
+<div class="flex flex-col items-end w-full space-y-2">
+<div class="max-w-[85%] bg-primary-container text-on-primary-container px-5 py-4 rounded-[24px] rounded-tr-none shadow-lg">
+<p class="text-sm md:text-base leading-relaxed font-medium">How much did I spend on high-fidelity audio gear this quarter?</p>
+</div>
+<span class="text-[10px] font-label uppercase tracking-widest text-on-surface-variant/60 mr-2">Sent 10:24 AM</span>
+</div>
+<!-- Conversation Group: AI -->
+<div class="flex flex-col items-start w-full space-y-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary shadow-inner">
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+</div>
+<span class="text-[10px] font-label uppercase tracking-widest text-primary/80 font-bold">EchoVault AI</span>
+</div>
+<div class="w-full bg-surface-container-low p-6 rounded-[24px] rounded-tl-none border-none">
+<p class="text-on-surface leading-relaxed text-base">Your auditory investments have shifted. This quarter, hardware acquisition outpaced recurring subscriptions by 142%.</p>
+<!-- Data Visualization: Chart -->
+<div class="mt-8 p-6 bg-surface-container-lowest rounded-xl border-none">
+<div class="flex justify-between items-end h-32 gap-4">
+<div class="flex-1 flex flex-col items-center gap-2">
+<div class="w-full bg-surface-container-high rounded-t-lg relative group h-12 transition-all duration-500 hover:bg-outline-variant/40">
+<div class="absolute bottom-0 w-full bg-primary/40 rounded-t-lg h-full"></div>
+</div>
+<span class="text-[10px] font-label text-on-surface-variant uppercase tracking-tighter">Subscriptions</span>
+</div>
+<div class="flex-1 flex flex-col items-center gap-2">
+<div class="w-full bg-surface-container-high rounded-t-lg relative group h-32 transition-all duration-500 hover:bg-outline-variant/40">
+<div class="absolute bottom-0 w-full bg-primary rounded-t-lg h-full shadow-[0_0_15px_rgba(107,216,203,0.3)]"></div>
+</div>
+<span class="text-[10px] font-label text-on-surface uppercase tracking-tighter font-bold">Hardware</span>
+</div>
+<div class="flex-1 flex flex-col items-center gap-2">
+<div class="w-full bg-surface-container-high rounded-t-lg relative group h-20 transition-all duration-500 hover:bg-outline-variant/40">
+<div class="absolute bottom-0 w-full bg-primary/20 rounded-t-lg h-full"></div>
+</div>
+<span class="text-[10px] font-label text-on-surface-variant uppercase tracking-tighter">Vinyl / Media</span>
+</div>
+</div>
+</div>
+<!-- AI Insight Card -->
+<div class="mt-6 flex gap-4 p-4 bg-primary/5 rounded-xl border border-primary/10">
+<span class="material-symbols-outlined text-primary text-xl">insights</span>
+<div>
+<h4 class="text-sm font-headline font-bold text-primary">Sonic Strategy</h4>
+<p class="text-xs text-on-surface-variant mt-1 leading-normal">You've reached 'Audiophile Tier 2'. Consider consolidating boutique gear warranties under EchoVault Premium for 15% lower coverage costs.</p>
+</div>
+</div>
+</div>
+</div>
+<!-- Spacer for input area -->
+<div class="h-16"></div>
+</main>
+<!-- Bottom Input Area (Fixed above NavBar) -->
+<div class="fixed bottom-24 left-0 w-full px-6 z-40">
+<div class="max-w-2xl mx-auto">
+<div class="relative flex items-center">
+<input class="w-full bg-surface-container-high h-14 pl-6 pr-14 rounded-xl border-none text-on-surface placeholder:text-on-surface-variant/40 focus:ring-2 focus:ring-primary transition-all duration-300 shadow-xl" placeholder="Ask anything" type="text"/>
+<button class="absolute right-3 w-10 h-10 flex items-center justify-center text-primary-container hover:text-primary transition-colors">
+<span class="material-symbols-outlined">mic</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Bottom Navigation Bar -->
+<nav class="fixed bottom-0 left-0 w-full bg-[#131318]/90 backdrop-blur-xl flex justify-around items-center px-4 pb-4 z-50 h-20 rounded-t-[24px] shadow-[0_-8px_24px_rgba(0,0,0,0.4)]">
+<!-- Home -->
+<a class="flex flex-col items-center justify-center text-gray-500 hover:text-teal-300 transition-colors" href="#">
+<span class="material-symbols-outlined mb-1">home</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase">Home</span>
+</a>
+<!-- Assistant (Active) -->
+<a class="flex flex-col items-center justify-center text-[#6BD8CB] drop-shadow-[0_0_8px_rgba(107,216,203,0.4)]" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 1;">chat_bubble</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase">Assistant</span>
+</a>
+<!-- Center Voice Trigger -->
+<div class="-mt-12">
+<button class="glass-fab w-16 h-16 rounded-full flex items-center justify-center text-on-primary shadow-lg shadow-teal-500/20 active:scale-95 transition-transform duration-200">
+<span class="material-symbols-outlined text-3xl" style="font-variation-settings: 'FILL' 1;">mic</span>
+</button>
+</div>
+<!-- History -->
+<a class="flex flex-col items-center justify-center text-gray-500 hover:text-teal-300 transition-colors" href="#">
+<span class="material-symbols-outlined mb-1">history</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase">History</span>
+</a>
+<!-- Analytics -->
+<a class="flex flex-col items-center justify-center text-gray-500 hover:text-teal-300 transition-colors" href="#">
+<span class="material-symbols-outlined mb-1">insert_chart</span>
+<span class="font-inter text-[10px] font-medium tracking-widest uppercase">Analytics</span>
+</a>
+</nav>
+</body></html>
