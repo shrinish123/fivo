@@ -1,6 +1,9 @@
+import logging
 import secrets
 import uuid
 from decimal import Decimal
+
+logger = logging.getLogger(__name__)
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -123,6 +126,9 @@ def _verify_google_id_token(id_token_str: str) -> dict:
             settings.google_client_id,
         )
     except ValueError as exc:
+        # Surface the actual reason in logs — the response body is JSON-only
+        # and doesn't reach Render's stdout where we'd see it.
+        logger.warning("google id_token verify failed: %s", exc)
         raise UnauthorizedError(f"Invalid Google token: {exc}") from None
 
     # google.oauth2 already checks aud, exp, iat, and signature; just sanity
