@@ -63,7 +63,17 @@ services:
       - key: S3_REGION_NAME
         value: auto
 
-      # --- Secrets (must be filled via Render dashboard at first deploy) ---
+      # --- Non-credential config, managed by GHA sync-render-env workflow ---
+      # Edit + push render.yaml and the workflow PUTs the new value to Render
+      # via API, triggering an automatic redeploy.
+      - key: CORS_ORIGINS
+        value: '["https://fivoai.netlify.app"]'
+      - key: S3_PUBLIC_URL
+        value: https://pub-326913d207744adab8df88a36c65d026.r2.dev
+      - key: S3_BUCKET_NAME
+        value: fivo-prod
+
+      # --- Credentials (owned by the Render dashboard, never committed) ---
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
@@ -84,16 +94,7 @@ services:
         sync: false
       - key: S3_ENDPOINT_URL
         sync: false
-      - key: S3_PUBLIC_URL
-        sync: false
       - key: S3_ACCESS_KEY
         sync: false
       - key: S3_SECRET_KEY
-        sync: false
-      - key: S3_BUCKET_NAME
-        sync: false
-      # Set to ["https://<your-netlify>.netlify.app"] after the frontend is
-      # deployed. Until then, keep this empty so /docs+/health work fine
-      # without CORS preflights from a browser.
-      - key: CORS_ORIGINS
         sync: false
