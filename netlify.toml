@@ -1,0 +1,20 @@
+# Netlify config — only used as a reference for `netlify deploy` from GHA.
+# The actual build runs in GitHub Actions, not on Netlify's infra (so we
+# can inject NEXT_PUBLIC_* env vars from GitHub Secrets/Variables at build
+# time without storing them on Netlify too).
+
+[build]
+  # The directory uploaded to Netlify. GHA runs `next build` for @fivo/web
+  # which produces this with `output: 'export'` in next.config.ts.
+  publish = "apps/web/out"
+  # If Netlify ever tries to build on its own (e.g. someone clicks "Trigger
+  # deploy" in the dashboard), this is what it would run. In practice GHA
+  # owns deploys; this is a safety net.
+  command = "pnpm install --frozen-lockfile && pnpm --filter @fivo/web build"
+
+[[redirects]]
+  # SPA fallback — all unknown paths serve index.html so client-side routing
+  # works on direct loads / refreshes of /transactions, /analytics, etc.
+  from = "/*"
+  to = "/index.html"
+  status = 200
