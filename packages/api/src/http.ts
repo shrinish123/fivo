@@ -23,12 +23,20 @@ import { z } from "zod";
 import { tokenResponse } from "./schemas/user";
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from "./tokens";
 
-declare const process: { env?: { NEXT_PUBLIC_API_URL?: string } } | undefined;
+// Next.js replaces `process.env.NEXT_PUBLIC_*` with a literal string at build
+// time — but ONLY if the access is the bare `process.env.NEXT_PUBLIC_FOO`
+// pattern. Optional chaining (`process?.env?.NEXT_PUBLIC_FOO`) defeats the
+// replacement: the bundler doesn't match the modified AST and you end up
+// with `undefined` in the prod bundle. Access it directly here.
+//
+// `process.env` is provided in every context this package runs in:
+// Next.js dev server, vitest, and the static-export prod build (where
+// webpack/turbopack's DefinePlugin inlines the value).
+declare const process: { env: Record<string, string | undefined> };
 
 const DEFAULT_BASE = "http://localhost:8000/api/v1";
 export const BASE_URL =
-  (typeof process !== "undefined" && process?.env?.NEXT_PUBLIC_API_URL) ||
-  DEFAULT_BASE;
+  process.env.NEXT_PUBLIC_API_URL || DEFAULT_BASE;
 
 export class ApiError extends Error {
   constructor(
