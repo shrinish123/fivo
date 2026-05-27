@@ -74,13 +74,13 @@ jobs:
         # netlify-cli is fetched on the fly via npx; no need to add it to the
         # repo's package.json. --filter tells the CLI which workspace package
         # to operate on (without it the CLI errors out on monorepos with
-        # "Sites detected: @fivo/web, @fivo/api, ...").
-        # Note: with --filter, --dir is interpreted relative to the filtered
-        # package root, so "out" maps to apps/web/out.
+        # "Sites detected: @fivo/web, @fivo/api, ..."). --dir is still
+        # resolved relative to the workflow's cwd (the repo root), so we pass
+        # the full apps/web/out path.
         run: |
           npx --yes netlify-cli@17 deploy \
             --filter=@fivo/web \
-            --dir=out \
+            --dir=apps/web/out \
             --site="$NETLIFY_SITE_ID" \
             --auth="$NETLIFY_AUTH_TOKEN" \
             --message="${GITHUB_SHA::7} — ${GITHUB_EVENT_NAME}" \
