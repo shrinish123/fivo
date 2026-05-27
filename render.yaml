@@ -27,8 +27,12 @@ services:
     plan: free
     region: ohio          # us-east — closest Render region to Neon us-east-1
     branch: main
-    rootDir: backend
-    dockerfilePath: ./Dockerfile
+    # For Docker services, both paths are relative to repo root. `rootDir`
+    # only affects native runtimes (node/python/etc), not Docker — using it
+    # here was a misread of the blueprint spec and caused
+    # `failed to read dockerfile` on first build.
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
     autoDeploy: true
     healthCheckPath: /health
 
