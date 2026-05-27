@@ -1,0 +1,95 @@
+# Render blueprint — declarative config for the Fivo backend.
+#
+# How this gets wired:
+#   1. Push this file to main.
+#   2. In the Render dashboard, create a new "Blueprint" pointed at the
+#      shrinish123/fivo repo. Render reads this file and creates the service.
+#   3. Render prompts for any env var marked `sync: false`. Copy values from
+#      backend/.env.production into those prompts.
+#   4. Every subsequent push to main triggers an automatic redeploy:
+#      build image → run preDeployCommand (alembic upgrade head) → cut over.
+#
+# Free tier notes:
+#   - 750 hours/month (i.e. always-on for 1 service is fine).
+#   - Sleeps after 15 min of inactivity; first request after sleep takes
+#     ~10–20s to wake. Acceptable for personal use.
+#   - 512 MB RAM, 0.1 CPU. Tight but enough for our async FastAPI.
+#
+# Worker service is intentionally NOT included yet. RAG indexing already
+# happens inline in transaction_service; the only Celery-only path is the
+# manual /rag/reindex bulk job. We can add a worker service later if that
+# becomes routine — it would just add another `- type: worker` entry below.
+
+services:
+  - type: web
+    name: fivo-api
+    runtime: docker
+    plan: free
+    region: ohio          # us-east — closest Render region to Neon us-east-1
+    branch: main
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    autoDeploy: true
+    healthCheckPath: /health
+
+    # Migrations run against the live cloud DB before the new image is cut
+    # over. If this fails, the old image stays serving — no partial state.
+    preDeployCommand: alembic upgrade head
+
+    envVars:
+      # --- Non-secret runtime knobs (committed in this file) ---
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_HOST
+        value: 0.0.0.0
+      - key: APP_PORT
+        value: "8000"
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "15"
+      - key: JWT_REFRESH_TOKEN_EXPIRE_DAYS
+        value: "30"
+      - key: GROQ_CHAT_MODEL
+        value: llama-3.3-70b-versatile
+      - key: VOYAGE_MODEL
+        value: voyage-finance-2
+      - key: S3_REGION_NAME
+        value: auto
+
+      # --- Secrets (must be filled via Render dashboard at first deploy) ---
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: XAI_API_KEY
+        sync: false
+      - key: VOYAGE_API_KEY
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_PUBLIC_URL
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET_NAME
+        sync: false
+      # Set to ["https://<your-netlify>.netlify.app"] after the frontend is
+      # deployed. Until then, keep this empty so /docs+/health work fine
+      # without CORS preflights from a browser.
+      - key: CORS_ORIGINS
+        sync: false
