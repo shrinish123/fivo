@@ -1,0 +1,141 @@
+# Sync Render env vars from render.yaml (or a single-var override).
+#
+# Source of truth: render.yaml.  Any envVars entry with a `value:` is owned by
+# this workflow and gets PUT to Render's API on push. Entries with
+# `sync: false` are skipped — those are secrets that live in the Render
+# dashboard only.
+#
+# Required GitHub Secrets:
+#   RENDER_API_KEY     personal API key from
+#                      https://dashboard.render.com/u/settings#api-keys
+#   RENDER_SERVICE_ID  e.g. srv-XXXXXXXXXXXXXXXXX (visible in service URL)
+#
+# Single-var override:
+#   Actions → "Sync Render env" → Run workflow → fill `key` + `value` → run.
+#   Useful for one-offs you don't want to commit (e.g. a temporary flag).
+
+name: Sync Render env
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "render.yaml"
+      - ".github/workflows/sync-render-env.yml"
+  workflow_dispatch:
+    inputs:
+      key:
+        description: "Env var key to set (leave empty to sync render.yaml)"
+        required: false
+        type: string
+      value:
+        description: "Value for the key above (ignored if key is empty)"
+        required: false
+        type: string
+
+concurrency:
+  group: sync-render-env-${{ github.ref }}
+  cancel-in-progress: false   # don't cut a sync in half
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sanity-check secrets exist
+        run: |
+          if [ -z "$RENDER_API_KEY" ] || [ -z "$RENDER_SERVICE_ID" ]; then
+            echo "::error::RENDER_API_KEY and RENDER_SERVICE_ID must be set in repo secrets."
+            exit 1
+          fi
+          echo "Service: $RENDER_SERVICE_ID"
+
+      - name: Sync
+        env:
+          INPUT_KEY: ${{ inputs.key }}
+          INPUT_VALUE: ${{ inputs.value }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+          import re
+
+          api_key = os.environ["RENDER_API_KEY"]
+          svc_id = os.environ["RENDER_SERVICE_ID"]
+          input_key = os.environ.get("INPUT_KEY") or ""
+          input_value = os.environ.get("INPUT_VALUE") or ""
+
+          def put_var(key: str, value: str) -> None:
+              url = f"https://api.render.com/v1/services/{svc_id}/env-vars/{key}"
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps({"value": value}).encode(),
+                  headers={
+                      "Authorization": f"Bearer {api_key}",
+                      "Content-Type": "application/json",
+                      "Accept": "application/json",
+                  },
+                  method="PUT",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      print(f"  {key} → {r.status}")
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode(errors="replace")
+                  print(f"::error::{key} failed ({e.code}): {body}", file=sys.stderr)
+                  raise
+
+          # ---- Single-var override path ----
+          if input_key:
+              if not re.match(r"^[A-Z][A-Z0-9_]*$", input_key):
+                  print(f"::error::Bad key '{input_key}' — must be UPPER_SNAKE_CASE.")
+                  sys.exit(1)
+              print(f"Single-var update: {input_key}")
+              put_var(input_key, input_value)
+              print("Done. Render will redeploy automatically.")
+              sys.exit(0)
+
+          # ---- render.yaml path ----
+          # Minimal YAML parser would be overkill; we use PyYAML which is on
+          # the GHA runner image by default.
+          import yaml
+          with open("render.yaml") as f:
+              blueprint = yaml.safe_load(f)
+
+          services = blueprint.get("services") or []
+          if not services:
+              print("::error::no services in render.yaml")
+              sys.exit(1)
+
+          # We have exactly one web service today. If we ever add more (e.g. a
+          # Celery worker) and they need different env vars, we'd switch on
+          # service name here.
+          svc = services[0]
+          env_vars = svc.get("envVars") or []
+
+          managed = []
+          for ev in env_vars:
+              key = ev.get("key")
+              if not key:
+                  continue
+              if ev.get("sync") is False:
+                  # secret — owned by the dashboard, skip
+                  continue
+              if "value" not in ev:
+                  continue
+              managed.append((key, str(ev["value"])))
+
+          if not managed:
+              print("Nothing to sync (no envVars with a `value:` entry).")
+              sys.exit(0)
+
+          print(f"Syncing {len(managed)} env var(s) to service {svc_id}:")
+          for k, v in managed:
+              put_var(k, v)
+          print("Done. Render will redeploy automatically.")
+          PY
