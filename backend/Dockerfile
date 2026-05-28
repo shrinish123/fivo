@@ -20,4 +20,9 @@ COPY . .
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Apply any pending DB migrations before starting the API. `alembic upgrade
+# head` is idempotent — it no-ops when the DB is already at head, so this is
+# safe on every container start. Render's `preDeployCommand` (configured in
+# render.yaml) is not honored on the free tier, hence wrapping into CMD.
+# Local docker-compose has its own command override and ignores this.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

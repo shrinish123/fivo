@@ -36,9 +36,11 @@ services:
     autoDeploy: true
     healthCheckPath: /health
 
-    # Migrations run against the live cloud DB before the new image is cut
-    # over. If this fails, the old image stays serving — no partial state.
-    preDeployCommand: alembic upgrade head
+    # preDeployCommand isn't honored on Render's free tier — we instead
+    # bake `alembic upgrade head` into the Dockerfile's CMD so every
+    # container start (deploy or restart) applies pending migrations.
+    # Kept here in commented form as a hint for the day we upgrade plan.
+    # preDeployCommand: alembic upgrade head
 
     envVars:
       # --- Non-secret runtime knobs (committed in this file) ---
