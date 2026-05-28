@@ -24,6 +24,26 @@ export const transactionStatus = z.enum([
 export type TransactionStatus = z.infer<typeof transactionStatus>;
 
 const moneyOut = z.coerce.number();
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const transactionAllocationItem = z.object({
+  id: z.string().uuid(),
+  period_start: dateOnly,
+  period_end: dateOnly,
+  amount: moneyOut,
+  is_projected: z.boolean(),
+});
+export type TransactionAllocationItem = z.infer<typeof transactionAllocationItem>;
+
+export const transactionDistributionResponse = z.object({
+  months: z.number().int(),
+  start_month: dateOnly,
+  end_month: dateOnly,
+  allocations: z.array(transactionAllocationItem),
+});
+export type TransactionDistributionResponse = z.infer<
+  typeof transactionDistributionResponse
+>;
 
 export const transactionResponse = z.object({
   id: z.string().uuid(),
@@ -41,6 +61,13 @@ export const transactionResponse = z.object({
   tags: z.array(z.string()).nullable(),
   receipt_url: z.string().nullable(),
   occurred_at: z.string().datetime(),
+  // Set when this transaction was materialized from a recurring rule.
+  // The UI shows a "Recurring" badge when present.
+  recurring_transaction_id: z.string().uuid().nullable().optional(),
+  // Null = single-month budget impact. Non-null = spread across the
+  // listed periods. The UI shows a "Distributed" badge when present and
+  // gates analytics views through the per-month allocations.
+  distribution: transactionDistributionResponse.nullable().optional(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });

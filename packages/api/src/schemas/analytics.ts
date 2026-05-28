@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+const moneyOut = z.coerce.number();
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
 export const monthlySummaryResponse = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
   income: z.coerce.number(),
@@ -43,7 +46,8 @@ export type TrendResponse = z.infer<typeof trendResponse>;
 
 export const budgetVsActualItem = z.object({
   budget_id: z.string().uuid(),
-  category_id: z.string().uuid(),
+  // Null = the user's overall (cross-category) budget; surfaced as "Overall".
+  category_id: z.string().uuid().nullable(),
   category_name: z.string(),
   budgeted: z.coerce.number(),
   actual: z.coerce.number(),
@@ -51,6 +55,30 @@ export const budgetVsActualItem = z.object({
   utilization_pct: z.coerce.number(),
 });
 export type BudgetVsActualItem = z.infer<typeof budgetVsActualItem>;
+
+export const budgetContributionItem = z.object({
+  transaction_id: z.string().uuid(),
+  merchant_name: z.string(),
+  occurred_at: z.string().datetime(),
+  contribution: moneyOut,
+  source_amount: moneyOut,
+  is_distributed: z.boolean(),
+  distribution_months: z.number().int().nullable().optional(),
+  distribution_start_month: dateOnly.nullable().optional(),
+  distribution_end_month: dateOnly.nullable().optional(),
+});
+export type BudgetContributionItem = z.infer<typeof budgetContributionItem>;
+
+export const budgetContributionsResponse = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  category_id: z.string().uuid().nullable(),
+  category_name: z.string(),
+  total: moneyOut,
+  items: z.array(budgetContributionItem),
+});
+export type BudgetContributionsResponse = z.infer<
+  typeof budgetContributionsResponse
+>;
 
 export const budgetVsActualResponse = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),

@@ -56,6 +56,64 @@ export function relativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+/** "02:30 PM" — short clock for the meta line. */
+export function formatTime(iso: string, timeZone?: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: timeZone || undefined,
+    });
+  } catch {
+    return "";
+  }
+}
+
+/** Verbose, GitHub-style absolute stamp for tooltips:
+ *  "Wed, May 28, 2026, 2:30 PM IST". `timeZone` accepts an IANA name
+ *  ("Asia/Kolkata"); falls back to the browser's local zone when unset. */
+export function formatExact(iso: string, timeZone?: string): string {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+      timeZone: timeZone || undefined,
+    });
+  } catch {
+    return iso;
+  }
+}
+
+/** Pretty single-line summary of how a txn is distributed, for tooltips.
+ *  e.g. "1,000 INR/month across May – Jul 2026 (3 months)". Accepts the
+ *  loosely-typed distribution payload — passed through any/Record because
+ *  this is shared across pages that import lightly. */
+export function describeDistribution(
+  dist: {
+    months: number;
+    start_month: string;
+    end_month: string;
+    allocations: { amount: number }[];
+  },
+  currency: string,
+): string {
+  const monthFmt = (iso: string) =>
+    new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, {
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  const first = dist.allocations[0]?.amount ?? 0;
+  return `${formatCurrency(first, currency)}/mo across ${monthFmt(
+    dist.start_month,
+  )} – ${monthFmt(dist.end_month)} (${dist.months} months)`;
+}
+
 export function currentMonthRange(): { start: string; end: string } {
   const d = new Date();
   const start = new Date(d.getFullYear(), d.getMonth(), 1)

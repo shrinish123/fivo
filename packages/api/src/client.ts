@@ -24,10 +24,12 @@ import {
   type VoiceTranscriptionResponse,
 } from "./schemas/voice";
 import {
+  budgetContributionsResponse,
   budgetVsActualResponse,
   categoryBreakdownResponse,
   monthlySummaryResponse,
   trendResponse,
+  type BudgetContributionsResponse,
   type BudgetVsActualResponse,
   type CategoryBreakdownResponse,
   type MonthlySummaryResponse,
@@ -96,7 +98,7 @@ export { ApiError };
 // to change. Internally it just calls `httpJson` on the shared axios
 // instance — all auth, refresh, retry, and error parsing happen there.
 interface RequestOptions<S extends z.ZodTypeAny | undefined> {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined>;
   schema?: S;
@@ -248,9 +250,11 @@ export interface TransactionPatch {
   merchant_name?: string;
   amount?: number | string;
   transaction_type?: "expense" | "income";
+  payment_method?: "upi" | "card" | "bank_transfer" | "cash" | "wallet";
   category_id?: string | null;
   description?: string | null;
   notes?: string | null;
+  status?: "completed" | "pending" | "failed" | "cancelled";
 }
 
 export function updateTransaction(
@@ -266,6 +270,35 @@ export function updateTransaction(
 
 export function deleteTransaction(transactionId: string): Promise<void> {
   return request(`/transactions/${transactionId}`, { method: "DELETE" }) as Promise<void>;
+}
+
+// --- Distribution: spread a transaction across N months for budget views ---
+
+export interface DistributionPayload {
+  /** First-of-month (or any date in the start month — server normalizes). */
+  start_month: string;
+  /** Number of consecutive months to spread across (1..120). */
+  months: number;
+}
+
+export function setTransactionDistribution(
+  transactionId: string,
+  payload: DistributionPayload,
+): Promise<TransactionResponse> {
+  return request(`/transactions/${transactionId}/distribution`, {
+    method: "PUT",
+    body: payload,
+    schema: transactionResponse,
+  });
+}
+
+export function clearTransactionDistribution(
+  transactionId: string,
+): Promise<TransactionResponse> {
+  return request(`/transactions/${transactionId}/distribution`, {
+    method: "DELETE",
+    schema: transactionResponse,
+  });
 }
 
 // === Budgets ===
@@ -469,6 +502,20 @@ export function getBudgetVsActual(month?: string): Promise<BudgetVsActualRespons
   return request("/analytics/budgets", {
     query: month ? { month } : undefined,
     schema: budgetVsActualResponse,
+  });
+}
+
+export function getBudgetContributions(params: {
+  month?: string;
+  /** Pass null/undefined for the Overall (cross-category) budget. */
+  categoryId?: string | null;
+}): Promise<BudgetContributionsResponse> {
+  const query: Record<string, string> = {};
+  if (params.month) query.month = params.month;
+  if (params.categoryId) query.category_id = params.categoryId;
+  return request("/analytics/budgets/contributions", {
+    query,
+    schema: budgetContributionsResponse,
   });
 }
 

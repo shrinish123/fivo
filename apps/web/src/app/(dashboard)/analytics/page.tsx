@@ -5,16 +5,26 @@ import {
   downloadMonthlySummaryPdf,
   downloadTransactionsCsv,
   getAccountsSummary,
+  getBudgetContributions,
   getBudgetVsActual,
   getCategoryBreakdown,
   getMonthlySummary,
   getSpendingTrend,
+  type BudgetContributionsResponse,
+  type BudgetVsActualItem,
 } from "@fivo/api";
 import { useState } from "react";
 
 import { InsightsPanel } from "@/components/insights-panel";
+import { Tooltip } from "@/components/tooltip";
+import { useUser } from "@/components/user-provider";
 import { useApi } from "@/hooks/use-api";
-import { currentMonthRange, formatCurrency } from "@/lib/format";
+import {
+  currentMonthRange,
+  formatCurrency,
+  formatExact,
+  pickIcon,
+} from "@/lib/format";
 
 const DONUT_COLORS = [
   { bar: "bg-primary", text: "text-primary" },
@@ -387,33 +397,182 @@ export default function AnalyticsPage() {
             No active budgets for this month yet.
           </p>
         ) : (
-          <div className="space-y-5">
-            {budgetItems.map((b) => {
-              const pct = Math.min(100, b.utilization_pct);
-              const over = b.utilization_pct > 100;
-              return (
-                <div key={b.budget_id} data-testid="budget-row">
-                  <div className="flex justify-between items-end mb-2">
-                    <span className="text-sm font-semibold">{b.category_name}</span>
-                    <span
-                      className={`text-xs font-bold ${over ? "text-error" : "text-on-surface-variant"}`}
-                    >
-                      {formatCurrency(b.actual, currency)} /{" "}
-                      {formatCurrency(b.budgeted, currency)} ({b.utilization_pct.toFixed(0)}%)
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                    <div
-                      className={`h-full ${over ? "bg-error" : "bg-primary"}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+          <div className="space-y-3">
+            {budgetItems.map((b) => (
+              <BudgetRow
+                key={b.budget_id}
+                item={b}
+                month={budgets.data?.month}
+                currency={currency}
+              />
+            ))}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function BudgetRow({
+  item,
+  month,
+  currency,
+}: {
+  item: BudgetVsActualItem;
+  month: string | undefined;
+  currency: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { user } = useUser();
+  const timezone = user?.timezone || undefined;
+  // Fetch contributions only after the row is expanded — avoids N+1 requests
+  // when most rows stay collapsed.
+  const contributions = useApi<BudgetContributionsResponse | null>(
+    () =>
+      expanded
+        ? getBudgetContributions({
+            month,
+            categoryId: item.category_id ?? null,
+          })
+        : Promise.resolve(null),
+    [expanded, month, item.category_id],
+  );
+
+  const pct = Math.min(100, item.utilization_pct);
+  const over = item.utilization_pct > 100;
+  const items = contributions.data?.items ?? [];
+
+  return (
+    <div data-testid="budget-row" className="rounded-2xl">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        data-testid={`budget-row-toggle-${item.budget_id}`}
+        className="w-full text-left rounded-xl px-3 py-2.5 hover:bg-surface-container-low transition-colors"
+      >
+        <div className="flex justify-between items-end mb-2">
+          <span className="text-sm font-semibold flex items-center gap-2">
+            <span
+              className="material-symbols-outlined text-[18px] text-on-surface-variant"
+              style={{
+                transition: "transform 0.15s",
+                transform: expanded ? "rotate(90deg)" : "rotate(0)",
+              }}
+            >
+              chevron_right
+            </span>
+            {item.category_name}
+          </span>
+          <span
+            className={`text-xs font-bold tabular-nums ${
+              over ? "text-error" : "text-on-surface-variant"
+            }`}
+          >
+            {formatCurrency(item.actual, currency)} /{" "}
+            {formatCurrency(item.budgeted, currency)} (
+            {item.utilization_pct.toFixed(0)}%)
+          </span>
+        </div>
+        <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+          <div
+            className={`h-full ${over ? "bg-error" : "bg-primary"}`}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </button>
+
+      {expanded && (
+        <div
+          data-testid={`budget-row-contributions-${item.budget_id}`}
+          className="mt-2 ml-6 mr-1 pl-4 border-l-2 border-outline-variant/40"
+        >
+          {contributions.loading ? (
+            <p className="text-xs text-on-surface-variant py-3">Loading…</p>
+          ) : contributions.error ? (
+            <p className="text-xs text-error py-3">{contributions.error}</p>
+          ) : items.length === 0 ? (
+            <p className="text-xs text-on-surface-variant py-3 italic">
+              No contributions this month — the bar is at zero.
+            </p>
+          ) : (
+            <>
+              <p className="text-[10px] uppercase tracking-widest font-bold text-on-surface-variant pt-2 pb-1">
+                {items.length} contribution{items.length === 1 ? "" : "s"}
+              </p>
+              <div className="space-y-1">
+                {items.map((c) => (
+                  <ContributionRow
+                    key={`${c.transaction_id}-${c.is_distributed ? "d" : "n"}`}
+                    c={c}
+                    currency={currency}
+                    timezone={timezone}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ContributionRow({
+  c,
+  currency,
+  timezone,
+}: {
+  c: BudgetContributionsResponse["items"][number];
+  currency: string;
+  timezone?: string;
+}) {
+  const dateLabel = new Date(c.occurred_at).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone: timezone || undefined,
+  });
+  return (
+    <div
+      data-testid="budget-contribution"
+      className="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-surface-container-low transition-colors"
+    >
+      <div className="w-8 h-8 rounded-lg bg-surface-container-highest flex items-center justify-center shrink-0">
+        <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+          {pickIcon(undefined, "expense")}
+        </span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm text-on-surface truncate font-medium">
+          {c.merchant_name}
+        </p>
+        <p className="text-[11px] text-on-surface-variant flex items-center gap-1.5 flex-wrap mt-0.5">
+          <Tooltip
+            label={formatExact(c.occurred_at, timezone)}
+            className="cursor-pointer"
+          >
+            {dateLabel}
+          </Tooltip>
+          {c.is_distributed && (
+            <>
+              <span className="text-outline-variant">·</span>
+              <span className="inline-flex items-center gap-1 text-primary font-semibold">
+                <span
+                  className="material-symbols-outlined text-[12px]"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
+                >
+                  splitscreen
+                </span>
+                {formatCurrency(c.contribution, currency)} of{" "}
+                {formatCurrency(c.source_amount, currency)} · {c.distribution_months}
+                {c.distribution_months === 1 ? " mo" : " mo"}
+              </span>
+            </>
+          )}
+        </p>
+      </div>
+      <span className="text-sm tabular-nums font-bold text-on-surface shrink-0">
+        {formatCurrency(c.contribution, currency)}
+      </span>
     </div>
   );
 }

@@ -14,8 +14,12 @@ export function AuthShell({
   return (
     <div className="min-h-screen flex items-center justify-center bg-surface-container-lowest px-6">
       <div className="w-full max-w-md">
-        <div className="flex items-center gap-3 mb-12 justify-center">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg shadow-primary/20">
+        <Link
+          href="/"
+          aria-label="Fivo home"
+          className="flex items-center gap-3 mb-12 justify-center group"
+        >
+          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg shadow-primary/20 group-hover:scale-[1.04] transition-transform">
             <span
               className="material-symbols-outlined text-on-primary-container"
               style={{ fontVariationSettings: "'FILL' 1" }}
@@ -31,7 +35,7 @@ export function AuthShell({
               Voice Finance
             </p>
           </div>
-        </div>
+        </Link>
 
         <div className="bg-surface rounded-3xl border border-outline-variant/40 p-10 shadow-2xl">
           <h2 className="text-3xl font-bold font-headline text-on-surface mb-2 tracking-tight">

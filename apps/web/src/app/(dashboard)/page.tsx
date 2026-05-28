@@ -9,17 +9,23 @@ import {
 import { BudgetProgressCard } from "@/components/budget-progress-card";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
 import { OnboardingModal } from "@/components/onboarding-modal";
+import { Tooltip } from "@/components/tooltip";
+import { useUser } from "@/components/user-provider";
 import { useVoice } from "@/components/voice-provider";
 import { useApi } from "@/hooks/use-api";
 import {
   currentMonthRange,
+  describeDistribution,
   formatCurrency,
+  formatExact,
   pickIcon,
   relativeTime,
 } from "@/lib/format";
 
 export default function DashboardHome() {
   const { refreshTick } = useVoice();
+  const { user } = useUser();
+  const timezone = user?.timezone || undefined;
   const summary = useApi(() => getAccountsSummary(), [refreshTick]);
   const recent = useApi(() => getRecentTransactions(4), [refreshTick]);
 
@@ -189,9 +195,51 @@ export default function DashboardHome() {
                       <p className="font-headline font-semibold text-on-surface">
                         {tx.merchant_name}
                       </p>
-                      <p className="text-xs text-on-surface-variant uppercase tracking-widest font-medium">
-                        {(tx.category?.name ?? tx.transaction_type)} &bull;{" "}
-                        {relativeTime(tx.occurred_at)}
+                      <p className="text-xs text-on-surface-variant uppercase tracking-widest font-medium flex items-center gap-3">
+                        <Tooltip
+                          label={formatExact(tx.occurred_at, timezone)}
+                          className="cursor-pointer"
+                        >
+                          {(tx.category?.name ?? tx.transaction_type)} &bull;{" "}
+                          {relativeTime(tx.occurred_at)}
+                        </Tooltip>
+                        {tx.recurring_transaction_id && (
+                          <span
+                            data-testid="recent-recurring-badge"
+                            title="Created by a recurring rule"
+                            className="inline-flex items-center gap-1 text-primary normal-case tracking-wide cursor-pointer"
+                          >
+                            <span
+                              className="material-symbols-outlined text-[13px]"
+                              style={{ fontVariationSettings: "'FILL' 1" }}
+                            >
+                              event_repeat
+                            </span>
+                            Recurring
+                          </span>
+                        )}
+                        {tx.distribution && (
+                          <Tooltip
+                            label={describeDistribution(
+                              tx.distribution,
+                              currency,
+                            )}
+                            className="cursor-pointer"
+                          >
+                            <span
+                              data-testid="recent-distributed-badge"
+                              className="inline-flex items-center gap-1 text-primary normal-case tracking-wide"
+                            >
+                              <span
+                                className="material-symbols-outlined text-[13px]"
+                                style={{ fontVariationSettings: "'FILL' 1" }}
+                              >
+                                splitscreen
+                              </span>
+                              Distributed
+                            </span>
+                          </Tooltip>
+                        )}
                       </p>
                     </div>
                   </div>

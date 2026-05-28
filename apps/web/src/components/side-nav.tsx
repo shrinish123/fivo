@@ -23,9 +23,13 @@ export function SideNav() {
       className="fixed left-0 top-0 h-screen w-64 flex flex-col py-8 px-4 z-40 bg-surface-container-lowest border-r border-outline-variant"
       style={{ boxShadow: "var(--shadow-nav)" }}
     >
-      {/* Logo */}
-      <div className="mb-12 px-4 flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg shadow-primary/20">
+      {/* Logo — links back to the dashboard home */}
+      <Link
+        href="/"
+        aria-label="Fivo home"
+        className="mb-12 px-4 flex items-center gap-3 group"
+      >
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg shadow-primary/20 group-hover:scale-[1.04] transition-transform">
           <span
             className="material-symbols-outlined text-on-primary-container"
             style={{ fontVariationSettings: "'FILL' 1" }}
@@ -41,7 +45,7 @@ export function SideNav() {
             Voice Finance
           </p>
         </div>
-      </div>
+      </Link>
 
       {/* Navigation */}
       <nav className="flex-1 space-y-2">

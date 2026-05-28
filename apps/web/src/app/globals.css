@@ -204,3 +204,20 @@ body {
 ::selection {
   background-color: rgba(107, 216, 203, 0.3);
 }
+
+/* Tailwind v4's preflight removes the browser's default `cursor: pointer`
+   from <button>. The unlayered selector below SHOULD beat it on cascade
+   order, but in practice Tailwind also emits a `*` selector with the
+   default cursor as part of its @layer base, which ties on specificity
+   with the layer cascading rules tipping in its favor. `!important` is
+   the unambiguous fix; every other approach (utility layer, higher
+   specificity, etc.) is a more verbose way to say the same thing. */
+button:not(:disabled),
+[role="button"]:not(:disabled),
+a[href] {
+  cursor: pointer !important;
+}
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: not-allowed !important;
+}
