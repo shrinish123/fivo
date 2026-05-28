@@ -1,4 +1,5 @@
 import uuid
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -39,7 +40,8 @@ class TrendResponse(BaseModel):
 
 class BudgetVsActualItem(BaseModel):
     budget_id: uuid.UUID
-    category_id: uuid.UUID
+    # Null = the user's overall (cross-category) budget, rendered as "Overall".
+    category_id: uuid.UUID | None = None
     category_name: str
     budgeted: float
     actual: float
@@ -50,3 +52,34 @@ class BudgetVsActualItem(BaseModel):
 class BudgetVsActualResponse(BaseModel):
     month: str  # "YYYY-MM"
     items: list[BudgetVsActualItem]
+
+
+class BudgetContributionItem(BaseModel):
+    """One slice that contributes to a budget bar.
+
+    For a non-distributed txn this represents the full amount in its
+    occurred-at month. For a distributed txn it's the allocation amount
+    for the requested month; `source_amount` shows the underlying truth
+    so the UI can render "X of Y · distributed across N months".
+    """
+
+    transaction_id: uuid.UUID
+    merchant_name: str
+    occurred_at: datetime
+    # Slice contributing to the queried month (== source_amount for
+    # non-distributed txns).
+    contribution: float
+    # Full transaction amount (only useful when is_distributed).
+    source_amount: float
+    is_distributed: bool
+    distribution_months: int | None = None
+    distribution_start_month: date | None = None
+    distribution_end_month: date | None = None
+
+
+class BudgetContributionsResponse(BaseModel):
+    month: str  # "YYYY-MM"
+    category_id: uuid.UUID | None
+    category_name: str
+    total: float
+    items: list[BudgetContributionItem]

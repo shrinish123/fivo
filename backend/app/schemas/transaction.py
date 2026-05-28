@@ -54,6 +54,38 @@ class TransactionUpdate(BaseModel):
     tags: list[str] | None = None
 
 
+class TransactionAllocationItem(BaseModel):
+    """One monthly slice of a distributed transaction."""
+
+    model_config = {"from_attributes": True}
+
+    id: uuid.UUID
+    period_start: date
+    period_end: date
+    amount: Decimal
+    # Set by the service layer, not stored: True if the slice's period is
+    # entirely after today's date. Lets the UI dim/badge future projections.
+    is_projected: bool = False
+
+
+class TransactionDistributionResponse(BaseModel):
+    """Summary view of how a transaction is distributed."""
+
+    months: int
+    start_month: date
+    end_month: date
+    allocations: list[TransactionAllocationItem]
+
+
+class TransactionDistributionRequest(BaseModel):
+    """Even-split distribution. start_month is normalized to the first of
+    the month; months covers start_month and the next (months - 1)
+    consecutive months."""
+
+    start_month: date  # any day in the start month; service normalizes
+    months: int = Field(ge=1, le=120)
+
+
 class TransactionResponse(BaseModel):
     model_config = {"from_attributes": True}
 
@@ -73,6 +105,7 @@ class TransactionResponse(BaseModel):
     receipt_url: str | None
     occurred_at: datetime
     recurring_transaction_id: uuid.UUID | None = None
+    distribution: TransactionDistributionResponse | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -1,3 +1,4 @@
+import uuid
 from datetime import date
 
 from fastapi import APIRouter, Depends, Query
@@ -8,6 +9,7 @@ from app.core.exceptions import ValidationError
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.analytics import (
+    BudgetContributionsResponse,
     BudgetVsActualResponse,
     CategoryBreakdownResponse,
     MonthlySummaryResponse,
@@ -73,5 +75,26 @@ async def get_budget_vs_actual(
 ) -> BudgetVsActualResponse:
     try:
         return await analytics_service.budget_vs_actual(session, user.id, month=month)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+
+
+@router.get(
+    "/budgets/contributions", response_model=BudgetContributionsResponse
+)
+async def get_budget_contributions(
+    month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
+    # Empty string / omitted => Overall (cross-category) budget.
+    category_id: uuid.UUID | None = None,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> BudgetContributionsResponse:
+    """List the transactions / distribution slices that make up a specific
+    budget bar for the requested month. Used by the Budget vs Actual UI
+    when the user expands a row to see what's eating their budget."""
+    try:
+        return await analytics_service.budget_contributions(
+            session, user.id, month=month, category_id=category_id
+        )
     except ValueError as exc:
         raise ValidationError(str(exc)) from None

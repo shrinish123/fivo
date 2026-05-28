@@ -135,17 +135,17 @@ async def overall_budget_progress(
             has_budget=False, currency=currency
         )
 
-    # Current month expense total
+    # Current month expense total — uses effective amounts so a distributed
+    # vacation's per-month chunk counts (not the full source amount).
+    from app.services.analytics_service import _effective_amounts
+
     today = date.today()
     month_start = date(today.year, today.month, 1)
-    last_day = calendar.monthrange(today.year, today.month)[1]
-    month_end = date(today.year, today.month, last_day)
-    spent_q = select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-        Transaction.user_id == user_id,
-        Transaction.transaction_type == "expense",
-        Transaction.status == "completed",
-        func.date(Transaction.occurred_at) >= month_start,
-        func.date(Transaction.occurred_at) <= month_end,
+    eff = _effective_amounts(user_id)
+    spent_q = select(func.coalesce(func.sum(eff.c.amount), 0)).where(
+        eff.c.transaction_type == "expense",
+        eff.c.status == "completed",
+        eff.c.month_start == month_start,
     )
     spent = float((await session.execute(spent_q)).scalar() or Decimal("0"))
     amount = float(budget.amount)

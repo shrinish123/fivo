@@ -6,6 +6,7 @@ from app.models.embedding import TransactionEmbedding
 from app.models.insight import Insight
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
+from app.models.transaction_allocation import TransactionAllocation
 from app.models.user import User
 from app.models.voice_record import VoiceRecord
 
@@ -21,4 +22,5 @@ __all__ = [
     "VoiceRecord",
     "TransactionEmbedding",
     "RecurringTransaction",
+    "TransactionAllocation",
 ]

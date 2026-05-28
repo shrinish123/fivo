@@ -2,12 +2,13 @@ import calendar
 import uuid
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import Date, and_, cast, exists, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.transaction import Transaction
+from app.models.transaction_allocation import TransactionAllocation
 from app.schemas.analytics import (
     BudgetVsActualItem,
     BudgetVsActualResponse,
@@ -19,6 +20,57 @@ from app.schemas.analytics import (
 )
 
 _COMPLETED = ("completed",)
+
+
+def _effective_amounts(user_id: uuid.UUID):
+    """Subquery yielding one row per "effective" budget event for analytics.
+
+    For a transaction WITHOUT allocations, emits a single row using its
+    occurred_at (truncated to month). For a transaction WITH allocations,
+    emits one row per allocation using the allocation's period_start.
+
+    Columns: transaction_id, transaction_type, category_id, status,
+             month_start (DATE, first of month), amount.
+    """
+    has_alloc = exists().where(
+        TransactionAllocation.transaction_id == Transaction.id
+    )
+
+    non_distributed = (
+        select(
+            Transaction.id.label("transaction_id"),
+            Transaction.user_id.label("user_id"),
+            Transaction.transaction_type.label("transaction_type"),
+            Transaction.category_id.label("category_id"),
+            Transaction.status.label("status"),
+            cast(
+                func.date_trunc("month", Transaction.occurred_at), Date
+            ).label("month_start"),
+            Transaction.amount.label("amount"),
+        )
+        .where(Transaction.user_id == user_id, ~has_alloc)
+    )
+
+    distributed = (
+        select(
+            Transaction.id.label("transaction_id"),
+            Transaction.user_id.label("user_id"),
+            Transaction.transaction_type.label("transaction_type"),
+            Transaction.category_id.label("category_id"),
+            Transaction.status.label("status"),
+            TransactionAllocation.period_start.label("month_start"),
+            TransactionAllocation.amount.label("amount"),
+        )
+        .select_from(
+            TransactionAllocation.__table__.join(  # type: ignore[attr-defined]
+                Transaction.__table__,  # type: ignore[attr-defined]
+                Transaction.id == TransactionAllocation.transaction_id,
+            )
+        )
+        .where(Transaction.user_id == user_id)
+    )
+
+    return union_all(non_distributed, distributed).subquery("effective_amounts")
 
 
 def _month_bounds(year: int, month: int) -> tuple[date, date]:
@@ -39,21 +91,22 @@ async def monthly_summary(
     session: AsyncSession, user_id: uuid.UUID, *, month: str
 ) -> MonthlySummaryResponse:
     year, m = _parse_month(month)
-    start, end = _month_bounds(year, m)
+    start, _end = _month_bounds(year, m)
 
+    # Effective amounts honor distribution: each allocation contributes to its
+    # own month_start; non-distributed txns contribute via occurred_at.
+    eff = _effective_amounts(user_id)
     stmt = (
         select(
-            Transaction.transaction_type,
-            func.coalesce(func.sum(Transaction.amount), 0).label("amount"),
-            func.count(Transaction.id).label("cnt"),
+            eff.c.transaction_type,
+            func.coalesce(func.sum(eff.c.amount), 0).label("amount"),
+            func.count(eff.c.transaction_id.distinct()).label("cnt"),
         )
         .where(
-            Transaction.user_id == user_id,
-            Transaction.status.in_(_COMPLETED),
-            func.date(Transaction.occurred_at) >= start,
-            func.date(Transaction.occurred_at) <= end,
+            eff.c.status.in_(_COMPLETED),
+            eff.c.month_start == start,
         )
-        .group_by(Transaction.transaction_type)
+        .group_by(eff.c.transaction_type)
     )
 
     result = await session.execute(stmt)
@@ -86,23 +139,28 @@ async def category_breakdown(
     transaction_type: str = "expense",
     limit: int = 10,
 ) -> CategoryBreakdownResponse:
-    # Aggregate amount per category in the window
+    # Aggregate per-category over the window using effective amounts. A
+    # distributed transaction's chunks land in their own month_starts, so a
+    # vacation distributed May-Jul will show its July chunk under July's
+    # category breakdown.
+    eff = _effective_amounts(user_id)
     stmt = (
         select(
-            Transaction.category_id,
+            eff.c.category_id,
             Category.name.label("category_name"),
-            func.coalesce(func.sum(Transaction.amount), 0).label("amount"),
+            func.coalesce(func.sum(eff.c.amount), 0).label("amount"),
         )
-        .outerjoin(Category, Transaction.category_id == Category.id)
+        .outerjoin(Category, eff.c.category_id == Category.id)
         .where(
-            Transaction.user_id == user_id,
-            Transaction.transaction_type == transaction_type,
-            Transaction.status.in_(_COMPLETED),
-            func.date(Transaction.occurred_at) >= date_from,
-            func.date(Transaction.occurred_at) <= date_to,
+            eff.c.transaction_type == transaction_type,
+            eff.c.status.in_(_COMPLETED),
+            eff.c.month_start >= date_from,
+            # Inclusive on month_start so a window of [May 1, May 31]
+            # still catches May (month_start = 2026-05-01).
+            eff.c.month_start <= date_to,
         )
-        .group_by(Transaction.category_id, Category.name)
-        .order_by(func.sum(Transaction.amount).desc())
+        .group_by(eff.c.category_id, Category.name)
+        .order_by(func.sum(eff.c.amount).desc())
     )
 
     rows = (await session.execute(stmt)).all()
@@ -161,22 +219,25 @@ async def spending_trend(
         year -= 1
     start = date(year, month, 1)
 
-    bucket = func.date_trunc("month", Transaction.occurred_at).label("bucket")
+    # Spending trend uses effective amounts so a distributed vacation
+    # shows as smooth peaks across its months rather than one giant spike.
+    eff = _effective_amounts(user_id)
+    end_of_window = date(
+        end.year, end.month, calendar.monthrange(end.year, end.month)[1]
+    )
     stmt = (
         select(
-            bucket,
-            Transaction.transaction_type,
-            func.coalesce(func.sum(Transaction.amount), 0).label("amount"),
+            eff.c.month_start.label("bucket"),
+            eff.c.transaction_type,
+            func.coalesce(func.sum(eff.c.amount), 0).label("amount"),
         )
         .where(
-            Transaction.user_id == user_id,
-            Transaction.status.in_(_COMPLETED),
-            func.date(Transaction.occurred_at) >= start,
-            func.date(Transaction.occurred_at)
-            <= date(end.year, end.month, calendar.monthrange(end.year, end.month)[1]),
+            eff.c.status.in_(_COMPLETED),
+            eff.c.month_start >= start,
+            eff.c.month_start <= end_of_window,
         )
-        .group_by(bucket, Transaction.transaction_type)
-        .order_by(bucket)
+        .group_by(eff.c.month_start, eff.c.transaction_type)
+        .order_by(eff.c.month_start)
     )
 
     rows = (await session.execute(stmt)).all()
@@ -193,7 +254,7 @@ async def spending_trend(
             y += 1
 
     for r in rows:
-        bucket_dt: datetime = r.bucket
+        bucket_dt: date = r.bucket
         key = f"{bucket_dt.year:04d}-{bucket_dt.month:02d}"
         if key not in series:
             continue
@@ -220,10 +281,13 @@ async def budget_vs_actual(
     year, m = _parse_month(month)
     start, end = _month_bounds(year, m)
 
-    # Pull active budgets whose period overlaps this month
+    # Pull active budgets whose period overlaps this month.
+    # OUTER join with Category so the overall budget (category_id NULL,
+    # created during onboarding) is included — an INNER join would silently
+    # drop it.
     bud_stmt = (
         select(Budget, Category.name)
-        .join(Category, Category.id == Budget.category_id)
+        .outerjoin(Category, Category.id == Budget.category_id)
         .where(
             Budget.user_id == user_id,
             Budget.is_active.is_(True),
@@ -236,44 +300,69 @@ async def budget_vs_actual(
     if not budgets:
         return BudgetVsActualResponse(month=f"{year:04d}-{m:02d}", items=[])
 
-    # Aggregate actual expense per category for the month
-    cat_ids = [b.Budget.category_id for b in budgets]
-    actual_stmt = (
-        select(
-            Transaction.category_id,
-            func.coalesce(func.sum(Transaction.amount), 0).label("amount"),
+    # Effective-amounts-aware aggregation: distributed txns contribute their
+    # allocation for THIS month, not their full source amount.
+    eff = _effective_amounts(user_id)
+
+    # Aggregate per-category actuals (skip the overall budget — handled below)
+    cat_ids = [
+        b.Budget.category_id for b in budgets if b.Budget.category_id is not None
+    ]
+    actuals: dict[uuid.UUID, float] = {}
+    if cat_ids:
+        per_cat_stmt = (
+            select(
+                eff.c.category_id,
+                func.coalesce(func.sum(eff.c.amount), 0).label("amount"),
+            )
+            .where(
+                eff.c.transaction_type == "expense",
+                eff.c.status.in_(_COMPLETED),
+                eff.c.category_id.in_(cat_ids),
+                eff.c.month_start == start,
+            )
+            .group_by(eff.c.category_id)
         )
-        .where(
-            Transaction.user_id == user_id,
-            Transaction.transaction_type == "expense",
-            Transaction.status.in_(_COMPLETED),
-            Transaction.category_id.in_(cat_ids),
-            func.date(Transaction.occurred_at) >= start,
-            func.date(Transaction.occurred_at) <= end,
+        actuals = {
+            r.category_id: float(r.amount or 0)
+            for r in (await session.execute(per_cat_stmt)).all()
+        }
+
+    # Overall budget: sum ALL expenses for the month (regardless of category).
+    overall_actual: float = 0.0
+    if any(b.Budget.category_id is None for b in budgets):
+        total_stmt = select(
+            func.coalesce(func.sum(eff.c.amount), 0)
+        ).where(
+            eff.c.transaction_type == "expense",
+            eff.c.status.in_(_COMPLETED),
+            eff.c.month_start == start,
         )
-        .group_by(Transaction.category_id)
-    )
-    actuals = {
-        r.category_id: float(r.amount or 0)
-        for r in (await session.execute(actual_stmt)).all()
-    }
+        overall_actual = float(
+            (await session.execute(total_stmt)).scalar() or 0
+        )
 
     items: list[BudgetVsActualItem] = []
     for row in budgets:
         b: Budget = row.Budget
-        name: str = row.name
+        cat_name: str | None = row.name
         # Normalize budgeted amount to monthly for non-monthly periods
         budgeted = float(b.amount)
         if b.period == "quarterly":
             budgeted = budgeted / 3.0
         elif b.period == "yearly":
             budgeted = budgeted / 12.0
-        actual = actuals.get(b.category_id, 0.0)
+        if b.category_id is None:
+            actual = overall_actual
+            display_name = "Overall"
+        else:
+            actual = actuals.get(b.category_id, 0.0)
+            display_name = cat_name or "Uncategorized"
         items.append(
             BudgetVsActualItem(
                 budget_id=b.id,
                 category_id=b.category_id,
-                category_name=name,
+                category_name=display_name,
                 budgeted=budgeted,
                 actual=actual,
                 remaining=budgeted - actual,
@@ -283,6 +372,146 @@ async def budget_vs_actual(
 
     items.sort(key=lambda it: it.utilization_pct, reverse=True)
     return BudgetVsActualResponse(month=f"{year:04d}-{m:02d}", items=items)
+
+
+async def budget_contributions(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    month: str,
+    category_id: uuid.UUID | None,
+) -> "BudgetContributionsResponse":
+    """List every txn slice that contributes to the requested budget bar.
+
+    For a non-distributed txn the slice == its full amount. For a distributed
+    txn we return one row per source txn with the allocation amount for the
+    requested month + distribution metadata so the UI can show "X of Y across
+    N months."
+
+    `category_id=None` returns contributions for the "Overall" budget — all
+    expenses for the month regardless of category.
+    """
+    from app.schemas.analytics import (
+        BudgetContributionItem,
+        BudgetContributionsResponse,
+    )
+
+    year, m = _parse_month(month)
+    start, _end = _month_bounds(year, m)
+
+    # Resolve category name (just for the response payload — purely display)
+    category_name = "Overall"
+    if category_id is not None:
+        cat = (
+            await session.execute(
+                select(Category.name).where(Category.id == category_id)
+            )
+        ).scalar_one_or_none()
+        category_name = cat or "Uncategorized"
+
+    # -- Non-distributed txns: full amount in occurred_at's month --
+    has_alloc = exists().where(
+        TransactionAllocation.transaction_id == Transaction.id
+    )
+    non_dist_stmt = (
+        select(
+            Transaction.id,
+            Transaction.merchant_name,
+            Transaction.occurred_at,
+            Transaction.amount,
+        )
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.transaction_type == "expense",
+            Transaction.status.in_(_COMPLETED),
+            func.date(Transaction.occurred_at) >= start,
+            cast(
+                func.date_trunc("month", Transaction.occurred_at), Date
+            ) == start,
+            ~has_alloc,
+        )
+        .order_by(Transaction.occurred_at.desc())
+    )
+    if category_id is not None:
+        non_dist_stmt = non_dist_stmt.where(Transaction.category_id == category_id)
+
+    non_dist_rows = (await session.execute(non_dist_stmt)).all()
+
+    # -- Distributed txns: one row per allocation that lands in this month --
+    dist_stmt = (
+        select(
+            Transaction.id,
+            Transaction.merchant_name,
+            Transaction.occurred_at,
+            Transaction.amount.label("source_amount"),
+            TransactionAllocation.amount.label("slice"),
+            func.count(TransactionAllocation.id)
+            .over(partition_by=Transaction.id)
+            .label("months"),
+            func.min(TransactionAllocation.period_start)
+            .over(partition_by=Transaction.id)
+            .label("dist_start"),
+            func.max(TransactionAllocation.period_start)
+            .over(partition_by=Transaction.id)
+            .label("dist_end"),
+        )
+        .select_from(
+            TransactionAllocation.__table__.join(  # type: ignore[attr-defined]
+                Transaction.__table__,  # type: ignore[attr-defined]
+                Transaction.id == TransactionAllocation.transaction_id,
+            )
+        )
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.transaction_type == "expense",
+            Transaction.status.in_(_COMPLETED),
+            TransactionAllocation.period_start == start,
+        )
+    )
+    if category_id is not None:
+        dist_stmt = dist_stmt.where(Transaction.category_id == category_id)
+
+    dist_rows = (await session.execute(dist_stmt)).all()
+
+    items: list[BudgetContributionItem] = []
+    for r in non_dist_rows:
+        items.append(
+            BudgetContributionItem(
+                transaction_id=r.id,
+                merchant_name=r.merchant_name,
+                occurred_at=r.occurred_at,
+                contribution=float(r.amount),
+                source_amount=float(r.amount),
+                is_distributed=False,
+            )
+        )
+    for r in dist_rows:
+        items.append(
+            BudgetContributionItem(
+                transaction_id=r.id,
+                merchant_name=r.merchant_name,
+                occurred_at=r.occurred_at,
+                contribution=float(r.slice),
+                source_amount=float(r.source_amount),
+                is_distributed=True,
+                distribution_months=int(r.months),
+                distribution_start_month=r.dist_start,
+                distribution_end_month=r.dist_end,
+            )
+        )
+
+    # Sort by contribution descending (biggest hitters first) — easy
+    # scanning for "what's eating my budget".
+    items.sort(key=lambda x: x.contribution, reverse=True)
+    total = sum(x.contribution for x in items)
+
+    return BudgetContributionsResponse(
+        month=f"{year:04d}-{m:02d}",
+        category_id=category_id,
+        category_name=category_name,
+        total=total,
+        items=items,
+    )
 
 
 # Future hook (currently unused). Avoids importing timedelta only here.

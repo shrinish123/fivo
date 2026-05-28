@@ -70,3 +70,10 @@ class Transaction(TimestampMixin, Base):
     user = relationship("User", back_populates="transactions")
     account = relationship("Account", back_populates="transactions")
     category = relationship("Category", back_populates="transactions", lazy="selectin")
+    allocations = relationship(
+        "TransactionAllocation",
+        back_populates="transaction",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="TransactionAllocation.period_start",
+    )
