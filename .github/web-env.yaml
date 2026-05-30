@@ -1,0 +1,26 @@
+# Web build-time env vars. Committed source of truth for what gets
+# inlined into the JS bundle during `pnpm --filter @fivo/web build`
+# in the deploy-web.yml workflow.
+#
+# Pattern: edit this file → commit → push → next deploy uses new values.
+# No GitHub Variables dashboard step required.
+#
+# Only NEXT_PUBLIC_* values go here. Everything in the public bundle is
+# public anyway (anyone unminifying the JS sees them), so committing
+# them adds no exposure. Real secrets (Netlify auth token, etc.) stay
+# in GitHub Secrets.
+
+variables:
+  # Backend URL — fed into apps/web/src/lib/api/http.ts as the base.
+  - key: NEXT_PUBLIC_API_URL
+    value: https://fivo.onrender.com/api/v1
+
+  # Same Google OAuth client ID the mobile app uses for web sign-in.
+  - key: NEXT_PUBLIC_GOOGLE_CLIENT_ID
+    value: 682958707761-t7i6g8f9bu44tpsgp65lp2bj2uu163nd.apps.googleusercontent.com
+
+  # Sentry project DSN for fivo-web. Empty falls back to no-op in
+  # instrumentation-client.ts; setting it here means production
+  # browser errors land in the right project.
+  - key: NEXT_PUBLIC_SENTRY_DSN
+    value: https://65072cd25445e4eecb7dcb7f0894dbe4@o4511479425335296.ingest.us.sentry.io/4511479466098688

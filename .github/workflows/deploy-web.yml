@@ -2,28 +2,23 @@
 #
 # Triggers on push to main when frontend-relevant files change, OR on manual
 # dispatch from the Actions tab. The build runs in GHA (so NEXT_PUBLIC_* env
-# vars come from GitHub Variables/Secrets at build time, no Netlify dashboard
-# touch needed). Netlify just hosts the static `apps/web/out/` directory.
+# vars come from a committed file at build time, no Netlify dashboard touch
+# needed). Netlify just hosts the static `apps/web/out/` directory.
 #
-# Required GitHub configuration (Repo Settings → Secrets and variables → Actions):
+# Source of truth for build-time env vars:  .github/web-env.yaml
+#   Edit + commit + push → next deploy picks up the values automatically.
 #
-#   Variables (plain — these end up in the public JS bundle anyway):
-#     NEXT_PUBLIC_API_URL         e.g. https://fivo.onrender.com/api/v1
-#     NEXT_PUBLIC_GOOGLE_CLIENT_ID  the OAuth client id
-#     NEXT_PUBLIC_SENTRY_DSN      fivo-web Sentry project DSN — empty
-#                                 falls back to no-op, safe default
-#
-#   Secrets (encrypted):
-#     NETLIFY_AUTH_TOKEN          User Settings → Applications → Personal access tokens
-#     NETLIFY_SITE_ID             Site Settings → General → Site ID
+# Required GitHub Secrets (encrypted, NOT in the committed YAML):
+#   NETLIFY_AUTH_TOKEN  User Settings → Applications → Personal access tokens
+#   NETLIFY_SITE_ID     Site Settings → General → Site ID
 #
 # NOTE: There is no server-side SENTRY_DSN — apps/web is a static export
 # (next.config: output: "static"), so instrumentation.ts doesn't execute
 # anywhere. Only instrumentation-client.ts runs (in the browser), and it
 # reads NEXT_PUBLIC_SENTRY_DSN.
 #
-# To add a new public env var: declare it under `env:` below + add a GitHub
-# Variable with the same name. No Netlify-side change needed.
+# To add a new public env var: append it to .github/web-env.yaml and
+# push. No workflow edit needed; the loader below exports it generically.
 
 name: Deploy web
 
@@ -39,6 +34,7 @@ on:
       - "tsconfig.base.json"
       - "netlify.toml"
       - ".github/workflows/deploy-web.yml"
+      - ".github/web-env.yaml"
   workflow_dispatch: {}
 
 concurrency:
@@ -51,13 +47,23 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    env:
-      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
-      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
-      NEXT_PUBLIC_SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
-
     steps:
       - uses: actions/checkout@v4
+
+      - name: Load build env from .github/web-env.yaml
+        # Generic loader — emits every key/value pair from the YAML into
+        # the GitHub env so subsequent steps (and pnpm build) see them
+        # as real environment variables. Adding a new var = append to
+        # the YAML; no edits to this workflow needed.
+        run: |
+          python3 - <<'PY'
+          import os, yaml
+          with open(".github/web-env.yaml") as f:
+              data = yaml.safe_load(f)
+          with open(os.environ["GITHUB_ENV"], "a") as env_out:
+              for var in data.get("variables") or []:
+                  env_out.write(f"{var['key']}={var['value']}\n")
+          PY
 
       - uses: pnpm/action-setup@v4
         with:

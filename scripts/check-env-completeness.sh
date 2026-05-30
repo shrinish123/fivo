@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Enforce: every field declared in backend/app/config.py:Settings must
-# appear in backend/.env.production AND backend/.env.example.
+# appear in:
+#   - backend/.env.production  (local prod-style runs)
+#   - backend/.env.example     (template for new dev environments)
+#   - render.yaml              (auto-synced to Render at deploy)
 #
 # This catches the drift bug where someone adds a new Settings field
 # (e.g. SENTRY_DSN) but forgets to add it to the env files — the deploy
-# would then silently fall back to a dev default in production.
+# would silently fall back to a dev default in production. Or worse,
+# the field is in .env.production but never makes it to Render at all
+# because render.yaml was never updated.
 #
 # Usage:
 #   ./scripts/check-env-completeness.sh
@@ -18,6 +23,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="$ROOT/backend/app/config.py"
 PROD="$ROOT/backend/.env.production"
 EXAMPLE="$ROOT/backend/.env.example"
+RENDER="$ROOT/render.yaml"
 
 if [[ ! -f "$CONFIG" ]]; then
   echo "✗ config.py not found at $CONFIG" >&2
@@ -65,13 +71,41 @@ check_file() {
   return 0
 }
 
+check_render_yaml() {
+  # render.yaml uses YAML `key: ENV_NAME` lines under envVars. Extract
+  # the right column; format is either `value: ...` or `sync: false`,
+  # but the key name comes from `key: ENV_NAME` lines specifically.
+  if [[ ! -f "$RENDER" ]]; then
+    echo "✗ render.yaml not found at $RENDER" >&2
+    return 1
+  fi
+
+  local present
+  present=$(grep -E "^\s*-?\s*key:\s*[A-Z][A-Z0-9_]+\s*$" "$RENDER" \
+    | awk '{print $NF}' \
+    | sort -u)
+
+  local missing
+  missing=$(comm -23 <(echo "$SETTINGS_FIELDS") <(echo "$present") || true)
+
+  if [[ -n "$missing" ]]; then
+    echo "✗ render.yaml is missing $(echo "$missing" | wc -l | tr -d ' ') Settings field(s):"
+    echo "$missing" | sed 's/^/    - /'
+    return 1
+  fi
+
+  echo "✓ render.yaml: all $EXPECTED_COUNT Settings fields present"
+  return 0
+}
+
 fail=0
 check_file "$PROD" "backend/.env.production" || fail=1
 check_file "$EXAMPLE" "backend/.env.example" || fail=1
+check_render_yaml || fail=1
 
 if [[ $fail -ne 0 ]]; then
   echo ""
-  echo "Add the missing keys to the indicated env file(s) and re-run."
+  echo "Add the missing keys to the indicated file(s) and re-run."
   echo "Source of truth: backend/app/config.py:Settings"
   exit 1
 fi

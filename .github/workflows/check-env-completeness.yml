@@ -17,6 +17,7 @@ on:
       - "backend/app/config.py"
       - "backend/.env.production"
       - "backend/.env.example"
+      - "render.yaml"
       - "scripts/check-env-completeness.sh"
       - ".github/workflows/check-env-completeness.yml"
   pull_request:
@@ -24,6 +25,7 @@ on:
       - "backend/app/config.py"
       - "backend/.env.production"
       - "backend/.env.example"
+      - "render.yaml"
       - "scripts/check-env-completeness.sh"
       - ".github/workflows/check-env-completeness.yml"
 
