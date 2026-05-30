@@ -36,6 +36,4 @@ export default withSentryConfig(nextConfig, {
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
   },
-  // Static export has no Next runtime — no server tunnels to monitor.
-  disableLogger: true,
 });

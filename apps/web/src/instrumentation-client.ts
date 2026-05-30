@@ -27,3 +27,10 @@ if (DSN && !IS_DEV) {
     sendDefaultPii: false,
   });
 }
+
+// Next.js App Router calls this on every navigation transition. The
+// Sentry SDK uses it to start a new span for the navigation so traces
+// stitch correctly across page changes. Required as of @sentry/nextjs
+// 9.x; without it the SDK warns at build time and we lose navigation
+// timing data.
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
