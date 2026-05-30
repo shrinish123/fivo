@@ -44,9 +44,23 @@ dependencies = [
     "weasyprint>=63",
     "openpyxl>=3.1",
 
+    # PDF ingest (file-command pipeline). pypdf does text extraction
+    # for text-based PDFs; pypdfium2 (with Pillow) rasterizes the first
+    # page when text extraction is empty so the vision pipeline can
+    # still read scanned documents.
+    "pypdf>=5.1",
+    "pypdfium2>=4.30",
+    "Pillow>=11.0",
+
     # Utilities
     "httpx>=0.28",
     "python-dateutil>=2.9",
+
+    # Monitoring
+    # `[fastapi]` extra brings in starlette + asgi integration deps that
+    # auto-instrument every route with span data and capture unhandled
+    # exceptions. Same SDK auto-detects sqlalchemy + httpx outbound calls.
+    "sentry-sdk[fastapi]>=2.18",
 ]
 
 [project.optional-dependencies]

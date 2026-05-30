@@ -51,6 +51,34 @@ docker compose -f docker-compose.yml up --build
 | `package.json` / `pnpm-lock.yaml` (any workspace)                          | `docker compose up --build web`   |
 | `backend/pyproject.toml`                                                   | `docker compose up --build api`   |
 | Added a new top-level file in `apps/web/` (e.g. `middleware.ts`)           | Add it to `volumes:` in the override, then restart |
+| Edited `backend/.env` (new keys, changed values)                            | `docker compose up -d --force-recreate api` — see gotcha below |
+
+### Backend env-file completeness invariant
+
+Every field declared in `backend/app/config.py:Settings` MUST appear in both `backend/.env.production` and `backend/.env.example`. Catches drift where a new Settings field would silently fall back to a dev default in prod.
+
+Check locally:
+
+```bash
+./scripts/check-env-completeness.sh
+```
+
+This also runs in CI (`.github/workflows/check-env-completeness.yml`) on every PR that touches `config.py` or the env files, plus weekly as a sanity sweep.
+
+### Gotcha: `docker compose restart` does NOT re-read `.env`
+
+`docker compose restart api` keeps the container running with whatever environment variables it was originally started with. Editing `backend/.env` after a container is already up does nothing on `restart`.
+
+To pick up new `.env` values you need:
+
+```bash
+docker compose up -d --force-recreate api
+```
+
+`--force-recreate` rebuilds the container from the latest image + env, which is the only way new keys (e.g. `SENTRY_DSN`, a new third-party API token) actually reach the running process.
+
+Symptoms when this trips you: app behaves as if a setting isn't set even though `cat backend/.env` shows it clearly there. Sanity check: `docker exec backend-api-1 env | grep YOUR_VAR` — if it's missing from the container's env, you need `--force-recreate`.
+
 
 ### Useful commands
 

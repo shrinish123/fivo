@@ -52,6 +52,7 @@ export {
   transactionResponse,
   transactionStatus,
   transactionType,
+  transactionUpdate,
   type PaymentMethod,
   type TransactionAllocationItem,
   type TransactionCreate,
@@ -61,6 +62,7 @@ export {
   type TransactionResponse,
   type TransactionStatus,
   type TransactionType,
+  type TransactionUpdate,
 } from "./schemas/transaction";
 
 export {
@@ -78,10 +80,13 @@ export {
 
 export {
   clearTokens,
+  configureTokenStorage,
   getAccessToken,
   getRefreshToken,
   setTokens,
 } from "./tokens";
+
+export { BASE_URL } from "./http";
 
 export {
   ApiError,
@@ -98,6 +103,7 @@ export {
   getMe,
   getOverallBudgetProgress,
   getRecentTransactions,
+  getTransaction,
   isAuthenticated,
   downloadMonthlySummaryPdf,
   downloadTransactionsCsv,
@@ -124,6 +130,8 @@ export {
   setTransactionDistribution,
   clearTransactionDistribution,
   signup,
+  sendFileCommand,
+  sendTextCommand,
   sendVoiceCommand,
   streamAssistantReply,
   transcribeAudio,
@@ -136,7 +144,6 @@ export {
   type ExportTransactionsParams,
   type ListTransactionsParams,
   type PostedMessage,
-  type TransactionPatch,
   type VoiceCommandResult,
 } from "./client";
 

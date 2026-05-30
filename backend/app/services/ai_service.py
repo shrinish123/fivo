@@ -1,3 +1,4 @@
+import base64
 import json
 from collections.abc import AsyncIterator, Sequence
 
@@ -130,6 +131,99 @@ async def complete_json(
         except json.JSONDecodeError as exc:
             raise AIServiceError(
                 f"groq returned non-JSON content: {content[:200]}"
+            ) from exc
+
+
+RECEIPT_VISION_SYSTEM = (
+    "You extract a single financial transaction from a receipt, invoice, or "
+    "bill image. Return ONLY a JSON object with these fields:\n"
+    "  merchant_name (string, required) — the business name on the receipt\n"
+    "  amount (number, required) — the GRAND TOTAL paid, never an item price or subtotal\n"
+    "  transaction_type ('expense' | 'income') — almost always 'expense'\n"
+    "  occurred_at (ISO8601 datetime string, optional) — only if visible on receipt\n"
+    "  payment_method ('card' | 'upi' | 'cash' | 'bank_transfer' | 'wallet', optional)\n"
+    "  description (string, optional) — one short line describing what was purchased\n"
+    "  confidence ('high' | 'medium' | 'low', required) — how sure you are about the extraction\n"
+    "If the image is not a receipt/invoice/bill, or you cannot extract the total amount with "
+    "any confidence, return: {\"error\": \"<short reason>\", \"confidence\": \"low\"}. "
+    "Do NOT invent values. Do NOT include any prose outside the JSON."
+)
+
+
+async def parse_receipt_image(
+    image_bytes: bytes,
+    *,
+    content_type: str = "image/jpeg",
+    model: str | None = None,
+) -> dict[str, object]:
+    """Send a receipt/bill image to a vision model and return structured fields.
+
+    Always returns a dict; on parse failure or low confidence the dict will
+    have an `error` key the caller can surface to the user. When `groq_api_key`
+    is unset, returns a deterministic stub so local dev / tests work offline.
+    """
+    if not settings.groq_api_key:
+        return {
+            "merchant_name": "[dev-stub] Sample Cafe",
+            "amount": 12.50,
+            "transaction_type": "expense",
+            "confidence": "high",
+            "description": "Stub receipt because groq_api_key is unset",
+        }
+
+    # Groq's vision endpoint follows OpenAI's chat completions schema:
+    # messages[].content can be a list of typed blocks, one of which is
+    # `image_url` with a data: URI. The model fits in the 128k context;
+    # a typical receipt photo serializes to ~50KB base64.
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    data_uri = f"data:{content_type};base64,{b64}"
+
+    payload = {
+        "model": model or settings.groq_vision_model,
+        "stream": False,
+        "temperature": 0.1,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": RECEIPT_VISION_SYSTEM},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Extract the transaction from this receipt.",
+                    },
+                    {"type": "image_url", "image_url": {"url": data_uri}},
+                ],
+            },
+        ],
+    }
+    headers = {
+        "Authorization": f"Bearer {settings.groq_api_key}",
+        "Content-Type": "application/json",
+    }
+
+    timeout = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        resp = await client.post(
+            f"{settings.groq_base_url}/chat/completions",
+            json=payload,
+            headers=headers,
+        )
+        if resp.status_code >= 400:
+            raise AIServiceError(
+                f"groq vision {resp.status_code}: {resp.text[:500]}"
+            )
+        body = resp.json()
+        try:
+            content = body["choices"][0]["message"]["content"]
+        except (KeyError, IndexError):
+            raise AIServiceError("Unexpected response shape from groq vision") from None
+        try:
+            parsed: dict[str, object] = json.loads(content)
+            return parsed
+        except json.JSONDecodeError as exc:
+            raise AIServiceError(
+                f"groq vision returned non-JSON: {content[:200]}"
             ) from exc
 
 

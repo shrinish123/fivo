@@ -99,3 +99,18 @@ export const transactionCreate = z.object({
   occurred_at: z.string().datetime().nullable().optional(),
 });
 export type TransactionCreate = z.infer<typeof transactionCreate>;
+
+// Mirrors backend's TransactionUpdate Pydantic model. Every field optional
+// since this is a PATCH payload — callers send only what changed.
+export const transactionUpdate = z.object({
+  merchant_name: z.string().min(1).max(200).optional(),
+  category_id: z.string().uuid().nullable().optional(),
+  amount: z.number().positive().optional(),
+  transaction_type: transactionType.optional(),
+  payment_method: paymentMethod.optional(),
+  description: z.string().nullable().optional(),
+  status: transactionStatus.optional(),
+  notes: z.string().nullable().optional(),
+  tags: z.array(z.string()).nullable().optional(),
+});
+export type TransactionUpdate = z.infer<typeof transactionUpdate>;

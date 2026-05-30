@@ -35,8 +35,15 @@ import { clearTokens, getAccessToken, getRefreshToken, setTokens } from "./token
 declare const process: { env: Record<string, string | undefined> };
 
 const DEFAULT_BASE = "http://localhost:8000/api/v1";
+// Both Next.js and Expo statically replace their respective `process.env.*`
+// references at build time. Check both so a single `@fivo/api` consumes the
+// right value on each platform:
+//   - apps/web: NEXT_PUBLIC_API_URL  (declared in GitHub Actions / .env.local)
+//   - apps/mobile: EXPO_PUBLIC_API_URL  (declared in apps/mobile/.env)
 export const BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || DEFAULT_BASE;
+  process.env.NEXT_PUBLIC_API_URL ||
+  process.env.EXPO_PUBLIC_API_URL ||
+  DEFAULT_BASE;
 
 export class ApiError extends Error {
   constructor(

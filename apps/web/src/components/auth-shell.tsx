@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
 
 export function AuthShell({
   title,
@@ -61,17 +64,40 @@ export function AuthShell({
 
 export function AuthField({
   label,
+  type,
   ...props
 }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const isPassword = type === "password";
+  const [revealed, setRevealed] = useState(false);
+  const inputType = isPassword ? (revealed ? "text" : "password") : type;
   return (
     <label className="block">
       <span className="text-xs text-on-surface-variant uppercase tracking-widest font-label mb-2 inline-block">
         {label}
       </span>
-      <input
-        {...props}
-        className="w-full bg-surface-container-low border border-outline-variant/50 rounded-xl px-4 py-3 text-on-surface text-base focus:ring-2 focus:ring-primary/40 focus:border-primary/40 placeholder:text-outline transition-all outline-none disabled:opacity-50"
-      />
+      <div className="relative">
+        <input
+          {...props}
+          type={inputType}
+          className={`w-full bg-surface-container-low border border-outline-variant/50 rounded-xl px-4 py-3 text-on-surface text-base focus:ring-2 focus:ring-primary/40 focus:border-primary/40 placeholder:text-outline transition-all outline-none disabled:opacity-50 ${isPassword ? "pr-12" : ""}`}
+        />
+        {isPassword && (
+          <button
+            type="button"
+            onClick={() => setRevealed((v) => !v)}
+            aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
+            tabIndex={-1}
+            className="absolute inset-y-0 right-0 px-3 flex items-center text-on-surface-variant hover:text-on-surface"
+          >
+            <span
+              className="material-symbols-outlined text-[20px]"
+              aria-hidden
+            >
+              {revealed ? "visibility_off" : "visibility"}
+            </span>
+          </button>
+        )}
+      </div>
     </label>
   );
 }

@@ -11,7 +11,7 @@ import {
   type RecurrenceFrequency,
   type RecurringResponse,
   type RecurringUpdate,
-  type TransactionPatch,
+  type TransactionUpdate,
   type VoiceCommandResult,
 } from "@fivo/api";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -318,7 +318,7 @@ export function VoiceModal({
           } else {
             // Sync any merchant/amount/type edits down to the txn so the
             // dashboard shows what the user typed, not what the LLM heard.
-            const patch: TransactionPatch = {};
+            const patch: TransactionUpdate = {};
             if (draft.merchant_name !== String(txn.merchant_name)) {
               patch.merchant_name = draft.merchant_name;
             }
@@ -345,7 +345,7 @@ export function VoiceModal({
 
       // ---- Non-recurring path (existing behaviour) ----
       if (!txn) return;
-      const patch: TransactionPatch = {};
+      const patch: TransactionUpdate = {};
       if (draft.merchant_name !== String(txn.merchant_name)) {
         patch.merchant_name = draft.merchant_name;
       }

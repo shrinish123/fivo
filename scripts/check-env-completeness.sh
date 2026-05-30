@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Enforce: every field declared in backend/app/config.py:Settings must
+# appear in backend/.env.production AND backend/.env.example.
+#
+# This catches the drift bug where someone adds a new Settings field
+# (e.g. SENTRY_DSN) but forgets to add it to the env files — the deploy
+# would then silently fall back to a dev default in production.
+#
+# Usage:
+#   ./scripts/check-env-completeness.sh
+#
+# Exits 0 on success, 1 if any field is missing, 2 on internal error.
+# Wired into CI via .github/workflows/check-env-completeness.yml.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CONFIG="$ROOT/backend/app/config.py"
+PROD="$ROOT/backend/.env.production"
+EXAMPLE="$ROOT/backend/.env.example"
+
+if [[ ! -f "$CONFIG" ]]; then
+  echo "✗ config.py not found at $CONFIG" >&2
+  exit 2
+fi
+
+# Extract field names from the Settings class. We require 4-space
+# indentation so module-level vars (and nested classes) don't slip in.
+# Pattern: `    field_name: type = ...`
+SETTINGS_FIELDS=$(grep -E "^    [a-z][a-z0-9_]+:" "$CONFIG" \
+  | awk -F: '{print toupper($1)}' \
+  | tr -d ' ' \
+  | sort -u)
+
+if [[ -z "$SETTINGS_FIELDS" ]]; then
+  echo "✗ No Settings fields found in $CONFIG — did the file format change?" >&2
+  exit 2
+fi
+
+EXPECTED_COUNT=$(echo "$SETTINGS_FIELDS" | wc -l | tr -d ' ')
+
+check_file() {
+  local file="$1"
+  local label="$2"
+  if [[ ! -f "$file" ]]; then
+    echo "✗ $label not found at $file" >&2
+    return 1
+  fi
+
+  # Extract UPPER_SNAKE keys from KEY=value lines, ignoring comments.
+  local present
+  present=$(grep -E "^[A-Z][A-Z0-9_]+=" "$file" | cut -d= -f1 | sort -u)
+
+  # comm -23 emits lines in stream 1 (Settings) not in stream 2 (env file).
+  local missing
+  missing=$(comm -23 <(echo "$SETTINGS_FIELDS") <(echo "$present") || true)
+
+  if [[ -n "$missing" ]]; then
+    echo "✗ $label is missing $(echo "$missing" | wc -l | tr -d ' ') Settings field(s):"
+    echo "$missing" | sed 's/^/    - /'
+    return 1
+  fi
+
+  echo "✓ $label: all $EXPECTED_COUNT Settings fields present"
+  return 0
+}
+
+fail=0
+check_file "$PROD" "backend/.env.production" || fail=1
+check_file "$EXAMPLE" "backend/.env.example" || fail=1
+
+if [[ $fail -ne 0 ]]; then
+  echo ""
+  echo "Add the missing keys to the indicated env file(s) and re-run."
+  echo "Source of truth: backend/app/config.py:Settings"
+  exit 1
+fi
+
+echo ""
+echo "✓ env-completeness check passed"

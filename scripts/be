@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# `be` = backend env. Run any command inside backend/.venv with the
+# Python venv activated. Allows allowlisting one wrapper instead of
+# every `source .venv/bin/activate && <X>` compound shape.
+#
+# Usage:
+#   ./scripts/be python -c "from app.services import voice_service"
+#   ./scripts/be mypy app/services/voice_service.py
+#   ./scripts/be ruff check app/
+#   ./scripts/be pytest tests/api/test_voice.py -x
+#
+# Always operates against backend/.venv relative to this script so the
+# caller can invoke it from anywhere in the repo.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VENV="$ROOT/backend/.venv"
+
+if [[ ! -d "$VENV" ]]; then
+  echo "✗ backend venv not found at $VENV" >&2
+  echo "  Run: cd backend && python -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'" >&2
+  exit 1
+fi
+
+# shellcheck disable=SC1091
+source "$VENV/bin/activate"
+
+# Run from backend/ so relative imports / paths work as you'd expect
+# when typing the commands.
+cd "$ROOT/backend"
+exec "$@"

@@ -68,6 +68,7 @@ import {
   type TransactionCreate,
   type TransactionListResponse,
   type TransactionResponse,
+  type TransactionUpdate,
 } from "./schemas/transaction";
 import {
   tokenResponse,
@@ -246,20 +247,13 @@ export function createTransaction(input: TransactionCreate): Promise<Transaction
   return request("/transactions", { method: "POST", body: input, schema: transactionResponse });
 }
 
-export interface TransactionPatch {
-  merchant_name?: string;
-  amount?: number | string;
-  transaction_type?: "expense" | "income";
-  payment_method?: "upi" | "card" | "bank_transfer" | "cash" | "wallet";
-  category_id?: string | null;
-  description?: string | null;
-  notes?: string | null;
-  status?: "completed" | "pending" | "failed" | "cancelled";
+export function getTransaction(transactionId: string): Promise<TransactionResponse> {
+  return request(`/transactions/${transactionId}`, { schema: transactionResponse });
 }
 
 export function updateTransaction(
   transactionId: string,
-  patch: TransactionPatch,
+  patch: TransactionUpdate,
 ): Promise<TransactionResponse> {
   return request(`/transactions/${transactionId}`, {
     method: "PATCH",
@@ -450,6 +444,37 @@ export async function sendVoiceCommand(
   // axios picks up the multipart boundary header automatically when given
   // FormData. Auth + 401 refresh are handled by the shared interceptors.
   const res = await http.post("/voice/command", form);
+  return res.data as VoiceCommandResult;
+}
+
+/**
+ * Text equivalent of sendVoiceCommand — same downstream pipeline,
+ * just skips the audio transcription step. Returns the same shape so
+ * the review UI doesn't need to branch on input mode.
+ */
+export async function sendTextCommand(
+  text: string,
+): Promise<VoiceCommandResult> {
+  const res = await http.post("/voice/command/text", { text });
+  return res.data as VoiceCommandResult;
+}
+
+/**
+ * File-based command for web (receipt image / single-page PDF bill).
+ * Mobile uses its own multipart uploader (`uploadAsync` from
+ * `expo-file-system/legacy`) because RN's FormData refuses the
+ * `{ uri, name, type }` shape that file URIs come back as, so this
+ * axios-based path is web-only. Same result shape across all entry
+ * points so the review UI doesn't branch.
+ */
+export async function sendFileCommand(
+  blob: Blob,
+  options?: { filename?: string },
+): Promise<VoiceCommandResult> {
+  const form = new FormData();
+  const filename = options?.filename ?? guessFilename(blob.type);
+  form.append("file", blob, filename);
+  const res = await http.post("/voice/command/file", form);
   return res.data as VoiceCommandResult;
 }
 

@@ -1,10 +1,10 @@
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
+import sentry_sdk
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
-import logging
 
 from app.api.router import api_router
 from app.config import settings
@@ -13,6 +13,43 @@ from app.core.database import async_session_factory, engine
 from app.services.category_service import seed_default_categories
 
 logger = logging.getLogger(__name__)
+
+
+def _init_sentry() -> None:
+    """Initialise Sentry crash + performance monitoring.
+
+    Called at import time so the FastAPI / Starlette / SQLAlchemy / httpx
+    integrations auto-install before any code that needs them runs.
+
+    Two independent gates keep dev errors out of production projects:
+      1. Empty `sentry_dsn` (the default) → no-op.
+      2. `sentry_environment == "development"` → no-op even if a DSN
+         is mistakenly present. This protects against someone copying
+         `.env.production` to local for testing.
+
+    PII intentionally off: this is a finance app and the default `pii`
+    behaviour sends user IPs + emails. We attach the JWT user_id via the
+    auth dependency separately when we want richer context.
+    """
+    if not settings.sentry_dsn:
+        return
+    if settings.sentry_environment == "development":
+        logger.info(
+            "sentry_dsn is set but sentry_environment=development; skipping init"
+        )
+        return
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        environment=settings.sentry_environment,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
+        send_default_pii=False,
+        # Auto-detect integrations (fastapi, starlette, asyncio,
+        # sqlalchemy, httpx) — the [fastapi] sentry-sdk extra ships
+        # everything needed to instrument them.
+    )
+
+
+_init_sentry()
 
 
 @asynccontextmanager

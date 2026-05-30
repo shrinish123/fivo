@@ -2,10 +2,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # `extra="ignore"` is critical: pydantic-settings 2.13.x defaults to
+    # `forbid`, so any env var present in .env but not declared here
+    # (e.g. GOOGLE_CLIENT_SECRET — used by other services downstream but
+    # not by this backend yet) crashes import on those older versions.
+    # 2.14+ changed the default to `allow`, but pinning the behavior
+    # here makes the contract explicit and survives version drift.
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",
     )
 
     # App
@@ -28,6 +35,21 @@ class Settings(BaseSettings):
 
     # Google OAuth (optional — `/auth/google` returns 503 if unset)
     google_client_id: str = ""
+    # Web-flow OAuth secret. Not used by the current /auth/google path
+    # (which validates id_tokens directly), but kept declared so the .env
+    # entry has a home for when we add server-side authorization code
+    # exchange (Google web SSO follow-up).
+    google_client_secret: str = ""
+
+    # Monitoring (Sentry). When `sentry_dsn` is empty the SDK no-ops, so
+    # local dev / tests work offline without polluting the prod project.
+    # `sentry_environment` is what shows up in the Sentry UI as the env
+    # tag — keeps prod / preview / dev errors visually separated.
+    sentry_dsn: str = ""
+    sentry_environment: str = "development"
+    # 1.0 = trace every request, 0.0 = no traces. Tuned per-environment
+    # since traces count against the same free-tier quota as errors.
+    sentry_traces_sample_rate: float = 0.1
 
     # AI
     anthropic_api_key: str = ""
@@ -36,6 +58,9 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_chat_model: str = "llama-3.3-70b-versatile"
     groq_whisper_model: str = "whisper-large-v3-turbo"
+    # Multimodal model used for receipt / bill image parsing. Llama 4 Scout
+    # is the cheapest Groq vision option as of 2026 (~$0.11/M input tokens).
+    groq_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
     # xAI Grok (reserved for voice transcription path)
     xai_api_key: str = ""
     xai_base_url: str = "https://api.x.ai/v1"

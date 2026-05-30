@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Thin wrapper around `corepack pnpm` that pins Node 20 via nvm's bin dir.
+# Exists so non-interactive subshells (Claude Code's Bash tool, CI without
+# nvm init, etc.) get a usable Node without each caller having to prepend
+# `export PATH=...&&`. That prefix defeats the permission matcher.
+#
+# Usage:
+#   scripts/pnpm <any pnpm args>
+#
+# Picks the newest v20.x.x under ~/.nvm/versions/node/ so a future
+# `nvm install 20.21.0` keeps working without editing this script.
+
+set -euo pipefail
+
+NVM_NODE_ROOT="$HOME/.nvm/versions/node"
+LATEST_20="$(/bin/ls -1 "$NVM_NODE_ROOT" 2>/dev/null | grep '^v20\.' | sort -V | tail -1)"
+
+if [[ -z "${LATEST_20:-}" ]]; then
+  echo "✗ No Node v20.x.x installed under $NVM_NODE_ROOT." >&2
+  echo "  Run: nvm install 20" >&2
+  exit 1
+fi
+
+export PATH="$NVM_NODE_ROOT/$LATEST_20/bin:$PATH"
+exec corepack pnpm "$@"

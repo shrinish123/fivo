@@ -31,3 +31,8 @@ backend/keys/*
 .idea/
 *.swp
 *.log
+
+# Claude Code personal config (committed: .claude/settings.json;
+# personal/per-user: .claude/settings.local.json)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

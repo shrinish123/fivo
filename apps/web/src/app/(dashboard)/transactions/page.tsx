@@ -11,7 +11,7 @@ import {
   setTransactionDistribution,
   updateTransaction,
   type CategoryResponse,
-  type TransactionPatch,
+  type TransactionUpdate,
   type TransactionResponse,
 } from "@fivo/api";
 import { useEffect, useRef, useState } from "react";
@@ -771,7 +771,7 @@ function EditTransactionModal({
 
     // Build a diff-only patch — sending fields that didn't change is harmless
     // but a smaller payload also makes the request log cleaner.
-    const patch: TransactionPatch = {};
+    const patch: TransactionUpdate = {};
     if (form.merchant_name.trim() !== tx.merchant_name) {
       patch.merchant_name = form.merchant_name.trim();
     }
