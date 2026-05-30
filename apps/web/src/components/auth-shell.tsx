@@ -18,7 +18,7 @@ export function AuthShell({
     <div className="min-h-screen flex items-center justify-center bg-surface-container-lowest px-6">
       <div className="w-full max-w-md">
         <Link
-          href="/"
+          href="/app"
           aria-label="Fivo home"
           className="flex items-center gap-3 mb-12 justify-center group"
         >

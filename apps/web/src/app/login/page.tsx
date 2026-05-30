@@ -32,7 +32,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isAuthenticated()) router.replace("/");
+    if (isAuthenticated()) router.replace("/app");
   }, [router]);
 
   async function onSubmit(e: React.FormEvent) {
@@ -41,7 +41,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await login({ email, password });
-      router.replace("/");
+      router.replace("/app");
     } catch (err) {
       if (err instanceof ApiError) setError(err.message);
       else setError("Something went wrong. Try again.");
@@ -87,7 +87,7 @@ export default function LoginPage() {
       <GoogleDivider />
       <GoogleSignInButton
         label="Sign in with Google"
-        onSuccess={() => router.replace("/")}
+        onSuccess={() => router.replace("/app")}
       />
     </AuthShell>
   );

@@ -25,7 +25,7 @@ export function SideNav() {
     >
       {/* Logo — links back to the dashboard home */}
       <Link
-        href="/"
+        href="/app"
         aria-label="Fivo home"
         className="mb-12 px-4 flex items-center gap-3 group"
       >
