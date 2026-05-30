@@ -48,7 +48,17 @@ EXPECTED_COUNT=$(echo "$SETTINGS_FIELDS" | wc -l | tr -d ' ')
 check_file() {
   local file="$1"
   local label="$2"
+  local optional="${3:-required}"
+
   if [[ ! -f "$file" ]]; then
+    # `.env.production` is gitignored (contains real secrets), so it
+    # won't exist in CI checkouts. Skip with a notice but don't fail.
+    # Local devs running this script will still get coverage because
+    # they have the file.
+    if [[ "$optional" == "optional" ]]; then
+      echo "○ $label not present (gitignored, skipped)"
+      return 0
+    fi
     echo "✗ $label not found at $file" >&2
     return 1
   fi
@@ -99,7 +109,7 @@ check_render_yaml() {
 }
 
 fail=0
-check_file "$PROD" "backend/.env.production" || fail=1
+check_file "$PROD" "backend/.env.production" optional || fail=1
 check_file "$EXAMPLE" "backend/.env.example" || fail=1
 check_render_yaml || fail=1
 
