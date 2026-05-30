@@ -5,18 +5,19 @@
 // Per Expo's monorepo guide: https://docs.expo.dev/guides/monorepos/
 
 const { getDefaultConfig } = require("expo/metro-config");
-const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 const path = require("path");
 
 const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, "../..");
 
-// `getSentryExpoConfig` wraps Expo's default Metro config with hooks
-// that emit a sourcemap alongside the JS bundle during EAS builds, then
-// (when SENTRY_AUTH_TOKEN is present in the build env) the @sentry/cli
-// invoked by the Expo plugin uploads it to the fivo-mobile project.
-// Locally / in dev where the token isn't set, this is a no-op.
-const config = getSentryExpoConfig(projectRoot, getDefaultConfig(projectRoot));
+// Note: @sentry/react-native/metro source map auto-upload is intentionally
+// NOT wrapped here. EAS's pnpm install doesn't run @sentry/cli's
+// post-install consistently, so the Gradle SentryUpload task ends up
+// calling a non-existent binary and the build fails. Sentry's JS SDK
+// still works (init in _layout.tsx fires events on real errors), they
+// just come through with minified stack traces. Plan to wire manual
+// source map upload via a CI step after EAS produces the bundle.
+const config = getDefaultConfig(projectRoot);
 
 // 1) Watch every file in the workspace, not just this app's tree, so edits
 //    to @fivo/api etc. trigger Metro reloads.
