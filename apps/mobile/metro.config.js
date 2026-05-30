@@ -5,12 +5,18 @@
 // Per Expo's monorepo guide: https://docs.expo.dev/guides/monorepos/
 
 const { getDefaultConfig } = require("expo/metro-config");
+const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 const path = require("path");
 
 const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, "../..");
 
-const config = getDefaultConfig(projectRoot);
+// `getSentryExpoConfig` wraps Expo's default Metro config with hooks
+// that emit a sourcemap alongside the JS bundle during EAS builds, then
+// (when SENTRY_AUTH_TOKEN is present in the build env) the @sentry/cli
+// invoked by the Expo plugin uploads it to the fivo-mobile project.
+// Locally / in dev where the token isn't set, this is a no-op.
+const config = getSentryExpoConfig(projectRoot, getDefaultConfig(projectRoot));
 
 // 1) Watch every file in the workspace, not just this app's tree, so edits
 //    to @fivo/api etc. trigger Metro reloads.

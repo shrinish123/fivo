@@ -82,6 +82,13 @@ jobs:
         run: pnpm --filter @fivo/web check-types
 
       - name: Build
+        # SENTRY_AUTH_TOKEN is consumed by withSentryConfig in next.config.ts
+        # — when present, the build uploads source maps to Sentry and
+        # creates a release tagged with the commit SHA. Without it, the
+        # build still succeeds; Sentry just won't symbolicate stack traces.
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_RELEASE: ${{ github.sha }}
         run: pnpm --filter @fivo/web build
 
       - name: Deploy to Netlify
