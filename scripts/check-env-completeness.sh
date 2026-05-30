@@ -15,7 +15,9 @@
 #   ./scripts/check-env-completeness.sh
 #
 # Exits 0 on success, 1 if any field is missing, 2 on internal error.
-# Wired into CI via .github/workflows/check-env-completeness.yml.
+# Local-only — wire into a pre-push hook if you want it automatic.
+# Not enforced in CI (the gitignored .env.production wouldn't be there
+# anyway).
 
 set -euo pipefail
 

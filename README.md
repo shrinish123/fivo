@@ -55,15 +55,15 @@ docker compose -f docker-compose.yml up --build
 
 ### Backend env-file completeness invariant
 
-Every field declared in `backend/app/config.py:Settings` MUST appear in both `backend/.env.production` and `backend/.env.example`. Catches drift where a new Settings field would silently fall back to a dev default in prod.
+Every field declared in `backend/app/config.py:Settings` should appear in `backend/.env.production`, `backend/.env.example`, and `render.yaml`. Catches drift where a new Settings field would silently fall back to a dev default in prod (or never make it to Render at all).
 
-Check locally:
+Run before you push:
 
 ```bash
 ./scripts/check-env-completeness.sh
 ```
 
-This also runs in CI (`.github/workflows/check-env-completeness.yml`) on every PR that touches `config.py` or the env files, plus weekly as a sanity sweep.
+Not enforced in CI — it's a local discipline. Add it to your pre-push hook if you want it automatic. `.env.production` is gitignored and the script skips it when missing, so the check works whether you have prod values locally or not.
 
 ### Gotcha: `docker compose restart` does NOT re-read `.env`
 
