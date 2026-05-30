@@ -10,10 +10,17 @@
 #   Variables (plain — these end up in the public JS bundle anyway):
 #     NEXT_PUBLIC_API_URL         e.g. https://fivo.onrender.com/api/v1
 #     NEXT_PUBLIC_GOOGLE_CLIENT_ID  the OAuth client id
+#     NEXT_PUBLIC_SENTRY_DSN      fivo-web Sentry project DSN — empty
+#                                 falls back to no-op, safe default
 #
 #   Secrets (encrypted):
 #     NETLIFY_AUTH_TOKEN          User Settings → Applications → Personal access tokens
 #     NETLIFY_SITE_ID             Site Settings → General → Site ID
+#
+# NOTE: There is no server-side SENTRY_DSN — apps/web is a static export
+# (next.config: output: "static"), so instrumentation.ts doesn't execute
+# anywhere. Only instrumentation-client.ts runs (in the browser), and it
+# reads NEXT_PUBLIC_SENTRY_DSN.
 #
 # To add a new public env var: declare it under `env:` below + add a GitHub
 # Variable with the same name. No Netlify-side change needed.
@@ -47,6 +54,7 @@ jobs:
     env:
       NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
       NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+      NEXT_PUBLIC_SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
 
     steps:
       - uses: actions/checkout@v4
