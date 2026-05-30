@@ -74,14 +74,7 @@
         }
       ],
       "expo-asset",
-      "@react-native-google-signin/google-signin",
-      [
-        "@sentry/react-native",
-        {
-          "organization": "fivo",
-          "project": "react-native"
-        }
-      ]
+      "@react-native-google-signin/google-signin"
     ],
     "experiments": {
       "typedRoutes": true
