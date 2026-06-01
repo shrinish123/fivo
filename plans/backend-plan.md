@@ -201,11 +201,11 @@ backend/
 │ currency     │       │ currency         │       │ type         │
 │ timezone     │       │ balance          │       │ payment_meth │
 │ avatar_url   │       │ is_primary       │       │ timestamp    │
-│ created_at   │       │ is_active        │       │ balance_after│
-│ updated_at   │       │ created_at       │       │ status       │
-└──────┬───────┘       └──────────────────┘       │ notes        │
-       │                                          │ tags (ARRAY) │
+│ created_at   │       │ is_active        │       │ status       │
+│ updated_at   │       │ created_at       │       │ notes        │
+└──────┬───────┘       └──────────────────┘       │ tags (ARRAY) │
        │                                          │ receipt_url  │
+       │                                          │ occurred_at  │
        │       ┌──────────────────┐               └──────────────┘
        │──1:N──│    budgets       │                      │
        │       │                  │               ┌──────┴───────┐
@@ -330,7 +330,6 @@ CREATE TABLE transactions (
     payment_method  VARCHAR(20) NOT NULL DEFAULT 'card',
                     -- upi | card | bank_transfer | cash | wallet | crypto
     description     TEXT,
-    balance_after   NUMERIC(15, 2),
     status          VARCHAR(15) NOT NULL DEFAULT 'completed',
                     -- completed | pending | failed | cancelled
     notes           TEXT,
@@ -645,7 +644,6 @@ Response: 200
                     "transaction_type": "expense",
                     "payment_method": "card",
                     "occurred_at": "2026-04-02T09:15:00Z",
-                    "balance_after": 42475.50,
                     "status": "completed"
                 }
             ]
@@ -1105,7 +1103,7 @@ User Message: "Am I spending too much on food compared to last month?"
 # Transaction document
 f"""Transaction on {date}: {merchant_name} | Category: {category}
 Amount: {currency}{amount} ({transaction_type}) | Payment: {payment_method}
-Account: {account_name} | Balance after: {currency}{balance_after}
+Account: {account_name}
 {f'Notes: {notes}' if notes else ''}
 {f'Tags: {", ".join(tags)}' if tags else ''}"""
 

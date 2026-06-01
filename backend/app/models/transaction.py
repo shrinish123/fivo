@@ -45,9 +45,6 @@ class Transaction(TimestampMixin, Base):
         String(20), nullable=False, default="card"
     )  # upi | card | bank_transfer | cash | wallet
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    balance_after: Mapped[float | None] = mapped_column(
-        Numeric(15, 2), nullable=True
-    )
     status: Mapped[str] = mapped_column(
         String(15), nullable=False, default="completed"
     )  # completed | pending | failed | cancelled

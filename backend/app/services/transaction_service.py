@@ -2,7 +2,9 @@ import logging
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Select, func, select
+from decimal import Decimal
+
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -130,6 +132,42 @@ async def get_transaction(
     return _to_response(txn)
 
 
+async def _apply_to_balance(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    transaction_type: str,
+    amount: Decimal | float,
+) -> None:
+    """Atomically apply a transaction's impact to account.balance.
+
+    Uses ``UPDATE accounts SET balance = balance ± :amount WHERE id = :id``
+    so two concurrent writers can't race-clobber each other (the row is
+    locked for the duration of the UPDATE). Caller is responsible for
+    verifying ownership before calling — this helper trusts its inputs.
+
+    No-ops silently if the account row is missing (e.g. hard-deleted).
+    """
+    delta = amount if transaction_type == "income" else -amount
+    await session.execute(
+        update(Account)
+        .where(Account.id == account_id)
+        .values(balance=Account.balance + delta)
+    )
+
+
+async def _reverse_balance(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    transaction_type: str,
+    amount: Decimal | float,
+) -> None:
+    """Inverse of :func:`_apply_to_balance`. Used by delete and by update
+    when the original txn's impact needs to be unwound before applying the
+    new values."""
+    inverted = "income" if transaction_type == "expense" else "expense"
+    await _apply_to_balance(session, account_id, inverted, amount)
+
+
 async def create_transaction(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -137,16 +175,16 @@ async def create_transaction(
     *,
     recurring_id: uuid.UUID | None = None,
 ) -> TransactionResponse:
-    # Verify account belongs to user
-    account_result = await session.execute(
-        select(Account).where(
+    # Verify account belongs to user (don't hold the row — atomic UPDATE
+    # in _apply_to_balance handles the actual mutation).
+    owner_ok = await session.scalar(
+        select(Account.id).where(
             Account.id == data.account_id,
             Account.user_id == user_id,
             Account.is_active.is_(True),
         )
     )
-    account = account_result.scalar_one_or_none()
-    if not account:
+    if not owner_ok:
         raise NotFoundError("Account", str(data.account_id))
 
     txn_data = data.model_dump()
@@ -158,19 +196,13 @@ async def create_transaction(
         recurring_transaction_id=recurring_id,
         **txn_data,
     )
-
-    # Update account balance
-    if data.transaction_type == "expense":
-        account.balance -= data.amount
-    else:
-        account.balance += data.amount
-
-    txn.balance_after = account.balance
-
     session.add(txn)
-    await session.flush()
 
-    # Re-load with category relationship
+    await _apply_to_balance(
+        session, data.account_id, data.transaction_type, data.amount
+    )
+
+    await session.flush()
     await session.refresh(txn)
     await session.refresh(txn, ["category", "allocations"])
     await _embed_transaction(session, txn.id)
@@ -184,10 +216,25 @@ async def update_transaction(
     data: TransactionUpdate,
 ) -> TransactionResponse:
     txn = await _get_transaction_or_404(session, user_id, transaction_id)
-
     update_data = data.model_dump(exclude_unset=True)
+
+    # Snapshot the impact BEFORE mutating fields. account_id is intentionally
+    # not part of TransactionUpdate today (no UX to transfer txns across
+    # accounts yet), so we don't branch on it — if that ever changes, snapshot
+    # old_account_id too and handle the cross-account reverse/apply.
+    old_amount = txn.amount
+    old_type = txn.transaction_type
+
     for field, value in update_data.items():
         setattr(txn, field, value)
+
+    # Only touch balances when one of the impact fields actually changed.
+    # A pure description/category/notes edit is balance-neutral.
+    if update_data.keys() & {"amount", "transaction_type"}:
+        await _reverse_balance(session, txn.account_id, old_type, old_amount)
+        await _apply_to_balance(
+            session, txn.account_id, txn.transaction_type, txn.amount
+        )
 
     await session.flush()
     await session.refresh(txn)
@@ -205,18 +252,9 @@ async def delete_transaction(
     session: AsyncSession, user_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> None:
     txn = await _get_transaction_or_404(session, user_id, transaction_id)
-
-    # Reverse the balance impact
-    account_result = await session.execute(
-        select(Account).where(Account.id == txn.account_id)
+    await _reverse_balance(
+        session, txn.account_id, txn.transaction_type, txn.amount
     )
-    account = account_result.scalar_one_or_none()
-    if account:
-        if txn.transaction_type == "expense":
-            account.balance += txn.amount
-        else:
-            account.balance -= txn.amount
-
     await session.delete(txn)
     await session.flush()
 

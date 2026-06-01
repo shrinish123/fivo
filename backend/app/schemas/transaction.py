@@ -98,7 +98,6 @@ class TransactionResponse(BaseModel):
     transaction_type: str
     payment_method: str
     description: str | None
-    balance_after: Decimal | None
     status: str
     notes: str | None
     tags: list[str] | None
