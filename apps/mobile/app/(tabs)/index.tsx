@@ -16,7 +16,7 @@ import {
   type UserResponse,
 } from "@fivo/api";
 import { useRefreshStore } from "@fivo/store";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 import {
@@ -91,10 +91,18 @@ export default function HomeScreen() {
     }
   }, []);
 
+  // Refetch every time the screen comes into focus — covers both
+  // navigation back from txn detail / voice / settings AND tab switches.
+  // The tabs in expo-router stay mounted, so a plain useEffect wouldn't
+  // re-run on tab focus. `refreshTick` is kept as a fallback trigger for
+  // in-page mutations that don't change focus (none today, but cheap).
+  useFocusEffect(
+    useCallback(() => {
+      load().finally(() => setLoading(false));
+    }, [load]),
+  );
   useEffect(() => {
-    load().finally(() => setLoading(false));
-    // `refreshTick` is intentionally a dep: bumped by voice/edit/delete flows
-    // so this screen re-fetches without a manual pull-to-refresh.
+    if (refreshTick > 0) load();
   }, [load, refreshTick]);
 
   return (

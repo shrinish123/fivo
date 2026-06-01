@@ -9,7 +9,7 @@ import {
   type TransactionStatus,
 } from "@fivo/api";
 import { useRefreshStore } from "@fivo/store";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
   useCallback,
@@ -135,10 +135,17 @@ export default function TransactionsScreen() {
     }
   }
 
+  // Refetch every time the screen comes into focus. Tabs in expo-router
+  // stay mounted, so without this a plain useEffect wouldn't re-run when
+  // the user navigates back from txn detail or settings. `refreshTick`
+  // is kept as a fallback trigger for any in-page mutations.
+  useFocusEffect(
+    useCallback(() => {
+      load().finally(() => setLoading(false));
+    }, [load]),
+  );
   useEffect(() => {
-    load().finally(() => setLoading(false));
-    // refreshTick bumped by voice/edit/delete so the list re-fetches
-    // without the user needing to pull-to-refresh.
+    if (refreshTick > 0) load();
   }, [load, refreshTick]);
 
   return (

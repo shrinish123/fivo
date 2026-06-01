@@ -268,13 +268,6 @@ export default function TransactionDetailScreen() {
                     {txn.description ? (
                       <Detail label="Description" value={txn.description} />
                     ) : null}
-                    {txn.balance_after !== null &&
-                    txn.balance_after !== undefined ? (
-                      <Detail
-                        label="Balance after"
-                        value={formatAmount(txn.balance_after)}
-                      />
-                    ) : null}
                   </View>
                   <View style={styles.actionsRow}>
                     <ActionButton

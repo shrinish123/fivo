@@ -55,7 +55,6 @@ export const transactionResponse = z.object({
   transaction_type: z.string(),
   payment_method: z.string(),
   description: z.string().nullable(),
-  balance_after: moneyOut.nullable(),
   status: z.string(),
   notes: z.string().nullable(),
   tags: z.array(z.string()).nullable(),

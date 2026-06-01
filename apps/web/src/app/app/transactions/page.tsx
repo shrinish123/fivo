@@ -620,11 +620,6 @@ function TransactionGroup({
                   >
                     {amount}
                   </p>
-                  {tx.balance_after != null && (
-                    <p className="text-[10px] text-outline">
-                      Balance: {formatCurrency(tx.balance_after, currency)}
-                    </p>
-                  )}
                 </div>
                 <div className="relative" data-tx-row-menu>
                   <button
