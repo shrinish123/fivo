@@ -108,6 +108,25 @@ async def create_recurring(
         if result.scalar_one_or_none() is None:
             raise NotFoundError("Account", str(account_id))
 
+    # When NOT logging today's occurrence, the caller is either (a)
+    # promoting an existing one-off txn into a recurring rule — today's
+    # slot is already filled — or (b) scheduling a rule to kick in at an
+    # explicit future start_date. In (a), we MUST skip today; otherwise
+    # materialize_due (called on every /transactions and /accounts read)
+    # would create a duplicate the moment the next refetch lands. In (b),
+    # honor the explicit start.
+    if data.log_first_occurrence:
+        next_run = _advance(start, data.frequency, data.interval)
+        last_run = start
+    elif data.start_date is None:
+        # case (a): skip today, fire from next cycle
+        next_run = _advance(today, data.frequency, data.interval)
+        last_run = None
+    else:
+        # case (b): explicit future start, fire on that date
+        next_run = start
+        last_run = None
+
     rule = RecurringTransaction(
         user_id=user_id,
         account_id=account_id,
@@ -121,12 +140,8 @@ async def create_recurring(
         interval=data.interval,
         start_date=start,
         end_date=data.end_date,
-        # If logging today's occurrence, next_run is +1 cycle. Otherwise the
-        # first materialize runs today.
-        next_run_date=_advance(start, data.frequency, data.interval)
-        if data.log_first_occurrence
-        else start,
-        last_run_date=start if data.log_first_occurrence else None,
+        next_run_date=next_run,
+        last_run_date=last_run,
         is_active=True,
     )
     session.add(rule)

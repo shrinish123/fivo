@@ -163,7 +163,22 @@ async def test_create_recurring_without_first_occurrence(auth_client):
     assert resp.status_code == 201, resp.text
     rule = resp.json()
     assert rule["last_run_date"] is None
-    assert rule["next_run_date"] == datetime.utcnow().date().isoformat()
+    # log_first_occurrence=False with no start_date means "the caller already
+    # has today's slot covered (e.g. promoted a one-off into a rule), skip
+    # today and fire from next cycle." Otherwise materialize_due — which
+    # runs on every /transactions read — would back-fill today and create
+    # a duplicate of the existing one-off.
+    today = datetime.utcnow().date()
+    # monthly + interval=1 → next run is today + 1 month
+    expected_next = (today.replace(day=1) + timedelta(days=32)).replace(
+        day=min(today.day, 28)
+    )
+    # Tolerance: just assert it's NOT today and is at least 27 days away.
+    next_run = date.fromisoformat(rule["next_run_date"])
+    assert next_run != today, "rule must NOT fire today when log_first=False"
+    assert (next_run - today).days >= 27, (
+        f"monthly rule should advance ~1 month, got {(next_run - today).days} days"
+    )
 
 
 @pytest.mark.asyncio
@@ -238,6 +253,11 @@ async def test_materialize_due_is_idempotent(auth_client):
     client, _ = auth_client
     await _make_account(client)
 
+    # Explicit start_date=today + log_first=False routes to case (b) of
+    # create_recurring: honor the explicit start, so materialize_due fires
+    # today. Without start_date, log_first=False would skip today (the
+    # promote-a-one-off case), and this test couldn't exercise idempotency.
+    today_iso = datetime.utcnow().date().isoformat()
     create = await client.post(
         "/api/v1/recurring",
         json={
@@ -245,6 +265,7 @@ async def test_materialize_due_is_idempotent(auth_client):
             "amount": 1,
             "frequency": "daily",
             "log_first_occurrence": False,
+            "start_date": today_iso,
         },
     )
     assert create.status_code == 201
