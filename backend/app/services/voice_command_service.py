@@ -52,9 +52,18 @@ Rules:
   This app is single-currency for now — amounts are always interpreted in
   the user's account currency regardless of what they said. Do NOT include
   a currency field in the output.
-- Infer transaction_type from verbs: "spent/paid/bought/order/for" -> expense,
-  "received/earned/credited/salary/refund" -> income. Default expense when
-  ambiguous.
+- Infer transaction_type from verbs:
+  * expense (money LEAVES the wallet): "spent/paid/bought/order/for/
+    invested/SIP/put into/transferred to"
+  * income (money ENTERS the wallet): "received/earned/credited/salary/
+    refund/dividend received/interest credited/matured"
+  Default expense when ambiguous.
+- IMPORTANT — investments. Putting money INTO an investment vehicle
+  ("investment of 87000", "invested 50k", "SIP", "bought MF",
+  "bought stocks", "put into NPS") is an EXPENSE — the cash leaves
+  the wallet. Only RETURNS from investments ("dividend received",
+  "interest credited", "FD matured") are income. When the txn is an
+  investment-out, set category_hint to "Investments".
 - "amount" is the numeric value only (e.g. 432, not "432 rupees").
 - "merchant" is the place/person (e.g. "Dominos", "Starbucks"). Title-case it.
   When the user describes an activity without naming a vendor (e.g.
