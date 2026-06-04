@@ -1,6 +1,7 @@
 import {
   ApiError,
   BASE_URL,
+  createRecurring,
   deleteRecurring,
   deleteTransaction,
   getAccessToken,
@@ -334,6 +335,24 @@ export default function VoiceModal() {
                 : 1,
           });
         }
+      } else if (draft.isRecurring) {
+        // Voice didn't detect a cadence but the user flipped the toggle on
+        // post-hoc. Create the rule now. log_first_occurrence is false
+        // because the existing one-off txn IS the first occurrence — we
+        // don't want the backend to generate a duplicate.
+        const intervalNum = parseInt(draft.interval, 10);
+        await createRecurring({
+          merchant_name: draft.merchantName.trim(),
+          amount: amountNum,
+          transaction_type: draft.type,
+          payment_method: "card",
+          frequency: draft.frequency,
+          interval:
+            Number.isFinite(intervalNum) && intervalNum > 0
+              ? intervalNum
+              : 1,
+          log_first_occurrence: false,
+        });
       }
 
       bumpRefresh();
@@ -1208,7 +1227,6 @@ interface ReviewFormProps {
 function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  const cadenceDetected = !!state.result.recurring;
   const [freqOpen, setFreqOpen] = useState(false);
 
   if (state.result.error && !state.result.transaction && !state.result.recurring) {
@@ -1284,9 +1302,7 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
         />
       </View>
 
-      {cadenceDetected ? (
-        <>
-          <Pressable
+      <Pressable
             onPress={() =>
               setDraft({ ...draft, isRecurring: !draft.isRecurring })
             }
@@ -1407,8 +1423,6 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
               </Pressable>
             </>
           ) : null}
-        </>
-      ) : null}
     </ScrollView>
   );
 }
