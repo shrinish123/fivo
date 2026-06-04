@@ -8,7 +8,6 @@ import {
   sendTextCommand,
   updateRecurring,
   updateTransaction,
-  type RecurringResponse,
   type VoiceCommandResult,
 } from "@fivo/api";
 import { useRefreshStore } from "@fivo/store";
