@@ -70,8 +70,10 @@ Rules:
   "1500 of dinner", "200 for groceries"), set merchant to the activity
   itself, title-cased ("Dinner", "Groceries"). NEVER leave merchant null
   if `intent` is "add_transaction" — pick the best human-readable label.
-- "category_hint" is a single English word like "Food", "Coffee", "Salary",
-  "Groceries" — your best guess.
+- "category_hint": MUST be one of the category names listed in the
+  "Available categories" block appended to this prompt — match it
+  VERBATIM (same casing, same spacing, same ampersands). If none of
+  the available categories fits, return null. Do NOT invent new names.
 - "recurrence" is set ONLY when the user explicitly mentions a cadence
   ("monthly Netflix 200", "weekly grocery 1500", "every two weeks salary",
   "quarterly insurance 5000", "biweekly", "annually"). Map vocab:
@@ -193,15 +195,34 @@ def _heuristic_parse(transcript: str) -> dict[str, Any]:
     }
 
 
-async def parse_intent(transcript: str) -> dict[str, Any]:
-    """Try the LLM first, fall back to a regex heuristic."""
+async def parse_intent(
+    transcript: str,
+    *,
+    allowed_categories: list[str] | None = None,
+) -> dict[str, Any]:
+    """Try the LLM first, fall back to a regex heuristic.
+
+    If `allowed_categories` is provided, the LLM is told it MUST pick
+    `category_hint` verbatim from that list (or return null). This makes
+    `_pick_category`'s exact-match path succeed reliably and avoids the
+    "hint='Coffee' but no category called 'Coffee'" miss class.
+    """
     if not transcript or not transcript.strip():
         return {"intent": "unknown"}
+
+    system_prompt = INTENT_SYSTEM_PROMPT
+    if allowed_categories:
+        names = ", ".join(f'"{n}"' for n in allowed_categories)
+        system_prompt = (
+            f"{INTENT_SYSTEM_PROMPT}\n\n"
+            f"Available categories (pick ONE verbatim for category_hint, "
+            f"or null if nothing fits): {names}"
+        )
 
     try:
         result = await ai_service.complete_json(
             [{"role": "user", "content": transcript.strip()}],
-            system=INTENT_SYSTEM_PROMPT,
+            system=system_prompt,
             temperature=0.0,
         )
         if isinstance(result, dict) and result.get("intent"):
@@ -268,7 +289,20 @@ async def execute_command(
     """Parse + (best-effort) create a transaction. Returns:
         { intent, slots, transaction (optional), error (optional) }
     """
-    slots = await parse_intent(transcript)
+    # Fetch this user's visible categories (default + their own) up front so
+    # the LLM can pick `category_hint` verbatim from the real list. Without
+    # this, the LLM invented names like "Coffee" that _pick_category's
+    # substring search could never match against "Food & Dining".
+    cat_name_rows = await session.execute(
+        select(Category.name).where(
+            (Category.user_id == user_id) | (Category.user_id.is_(None))
+        )
+    )
+    allowed_category_names = list(cat_name_rows.scalars().all())
+
+    slots = await parse_intent(
+        transcript, allowed_categories=allowed_category_names
+    )
     intent = slots.get("intent")
     out: dict[str, Any] = {"intent": intent, "slots": slots, "transaction": None}
 
