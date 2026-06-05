@@ -4,14 +4,19 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useVoice } from "./voice-provider";
 
+// All dashboard pages live under /app/* after the marketing-site move.
+// Linking to bare /transactions etc. used to work when the dashboard was
+// at the root; it now resolves to the marketing site (no such route)
+// and Next falls back to / — which is why clicking Recurring on prod
+// silently sent users to the landing page.
 const navItems = [
-  { href: "/", icon: "home", label: "Home" },
-  { href: "/assistant", icon: "settings_voice", label: "Assistant" },
-  { href: "/transactions", icon: "swap_horiz", label: "Transactions" },
-  { href: "/recurring", icon: "event_repeat", label: "Recurring" },
-  { href: "/analytics", icon: "analytics", label: "Analytics" },
-  { href: "/profile", icon: "person", label: "Profile" },
-  { href: "/settings", icon: "settings", label: "Settings" },
+  { href: "/app", icon: "home", label: "Home" },
+  { href: "/app/assistant", icon: "settings_voice", label: "Assistant" },
+  { href: "/app/transactions", icon: "swap_horiz", label: "Transactions" },
+  { href: "/app/recurring", icon: "event_repeat", label: "Recurring" },
+  { href: "/app/analytics", icon: "analytics", label: "Analytics" },
+  { href: "/app/profile", icon: "person", label: "Profile" },
+  { href: "/app/settings", icon: "settings", label: "Settings" },
 ];
 
 export function SideNav() {

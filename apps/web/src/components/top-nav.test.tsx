@@ -26,11 +26,11 @@ describe("TopNav", () => {
     const profile = screen.getByTestId("topnav-profile");
     expect(profile).toBeInTheDocument();
     expect(profile.tagName).toBe("A");
-    expect(profile.getAttribute("href")).toBe("/profile");
+    expect(profile.getAttribute("href")).toBe("/app/profile");
 
     const settings = screen.getByTestId("topnav-settings");
     expect(settings.tagName).toBe("A");
-    expect(settings.getAttribute("href")).toBe("/settings");
+    expect(settings.getAttribute("href")).toBe("/app/settings");
   });
 
   it("opens a notifications popover on click and shows a placeholder message", () => {

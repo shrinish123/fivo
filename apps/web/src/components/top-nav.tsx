@@ -72,7 +72,7 @@ export function TopNav() {
 
         {/* Settings */}
         <Link
-          href="/settings"
+          href="/app/settings"
           aria-label="Settings"
           data-testid="topnav-settings"
           className="text-outline hover:text-on-surface transition-colors cursor-pointer"
@@ -84,7 +84,7 @@ export function TopNav() {
 
         {/* Profile */}
         <Link
-          href="/profile"
+          href="/app/profile"
           aria-label="Open profile"
           data-testid="topnav-profile"
           className="flex items-center gap-3 pl-2 group cursor-pointer"
