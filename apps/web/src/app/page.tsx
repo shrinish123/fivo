@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { LandingFx } from "./_landing-fx";
+
 /**
  * Marketing landing page. Lives at /, the dashboard moved to /app.
  *
@@ -30,6 +32,10 @@ export default function LandingPage() {
       <Privacy />
       <FinalCta />
       <Footer />
+      {/* Drives the scroll-reveal + sticky-nav-border behaviour. Mounted
+          once at the bottom so the SSR shell paints instantly; the FX
+          attach when the client takes over. */}
+      <LandingFx />
     </main>
   );
 }
@@ -39,7 +45,10 @@ export default function LandingPage() {
  * ────────────────────────────────────────────────────────────────────── */
 function Header() {
   return (
-    <header className="sticky top-0 z-50 border-b border-transparent bg-background/70 backdrop-blur-lg">
+    <header
+      data-landing-nav
+      className="sticky top-0 z-50 bg-background/70 backdrop-blur-lg"
+    >
       <div className="mx-auto flex h-[72px] max-w-[1140px] items-center justify-between px-7">
         <BrandMark />
         <div className="flex items-center gap-2">
@@ -310,18 +319,20 @@ function Features() {
   return (
     <section id="features" className="py-24">
       <div className="mx-auto max-w-[1140px] px-7">
-        <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
-          Less friction, more clarity
-        </p>
-        <h2 className="font-headline text-[clamp(32px,4.5vw,50px)] font-medium leading-[1.1] tracking-[-1.5px]">
-          Designed for the moment
-          <br />
-          <em className="italic text-primary">after</em> you spend.
-        </h2>
-        <p className="mt-5 max-w-[540px] text-[17px] leading-relaxed text-on-surface-variant">
-          Not three days later when you&rsquo;re squinting at a receipt trying
-          to remember what it was for.
-        </p>
+        <div data-reveal>
+          <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
+            Less friction, more clarity
+          </p>
+          <h2 className="font-headline text-[clamp(32px,4.5vw,50px)] font-medium leading-[1.1] tracking-[-1.5px]">
+            Designed for the moment
+            <br />
+            <em className="italic text-primary">after</em> you spend.
+          </h2>
+          <p className="mt-5 max-w-[540px] text-[17px] leading-relaxed text-on-surface-variant">
+            Not three days later when you&rsquo;re squinting at a receipt
+            trying to remember what it was for.
+          </p>
+        </div>
 
         <div className="mt-14 grid gap-5 md:grid-cols-3">
           <FeatureCard
@@ -374,7 +385,10 @@ function FeatureCard({
   icon: React.ReactNode;
 }) {
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-outline-variant/20 bg-surface-container p-7 transition-all hover:-translate-y-1 hover:border-outline-variant/40">
+    <div
+      data-reveal
+      className="relative overflow-hidden rounded-3xl border border-outline-variant/20 bg-surface-container p-7 transition-all hover:-translate-y-1 hover:border-outline-variant/40"
+    >
       <div
         className="pointer-events-none absolute -right-8 -top-8 size-28 rounded-full opacity-50"
         style={{ background: blob }}
@@ -413,12 +427,14 @@ function HowItWorks() {
   return (
     <section className="border-y border-outline-variant/20 bg-gradient-to-b from-background to-surface-container-lowest py-24">
       <div className="mx-auto max-w-[1140px] px-7">
-        <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
-          Three taps, not thirty
-        </p>
-        <h2 className="font-headline text-[clamp(32px,4.5vw,50px)] font-medium leading-[1.1] tracking-[-1.5px]">
-          From spoken to <em className="italic text-primary">sorted.</em>
-        </h2>
+        <div data-reveal>
+          <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
+            Three taps, not thirty
+          </p>
+          <h2 className="font-headline text-[clamp(32px,4.5vw,50px)] font-medium leading-[1.1] tracking-[-1.5px]">
+            From spoken to <em className="italic text-primary">sorted.</em>
+          </h2>
+        </div>
 
         <div className="mt-14 grid gap-7 md:grid-cols-3">
           <Step
@@ -452,7 +468,10 @@ function Step({
   body: string;
 }) {
   return (
-    <div className="border-t-2 border-outline-variant/30 pt-6">
+    <div
+      data-reveal
+      className="border-t-2 border-outline-variant/30 pt-6"
+    >
       <p className="mb-3.5 font-headline text-[15px] font-semibold tracking-wider text-primary">
         {num}
       </p>
@@ -472,7 +491,7 @@ function Privacy() {
     <section id="privacy" className="py-24">
       <div className="mx-auto max-w-[1140px] px-7">
         <div className="grid items-start gap-16 md:grid-cols-[0.9fr_1.1fr]">
-          <div>
+          <div data-reveal>
             <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
               Your money, your data
             </p>
@@ -544,7 +563,10 @@ function PrivacyCard({
   icon: React.ReactNode;
 }) {
   return (
-    <div className="flex gap-4 rounded-[20px] border border-outline-variant/20 bg-surface-container p-5">
+    <div
+      data-reveal
+      className="flex gap-4 rounded-[20px] border border-outline-variant/20 bg-surface-container p-5"
+    >
       <div className="flex size-11 shrink-0 items-center justify-center rounded-[13px] bg-primary/15 text-primary">
         <svg
           width="22"
@@ -579,7 +601,10 @@ function FinalCta() {
   return (
     <section id="signup" className="py-24">
       <div className="mx-auto max-w-[1140px] px-7">
-        <div className="relative overflow-hidden rounded-[36px] border border-outline-variant/40 bg-gradient-to-br from-surface-container-high to-surface-container p-10 text-center md:p-20">
+        <div
+          data-reveal
+          className="relative overflow-hidden rounded-[36px] border border-outline-variant/40 bg-gradient-to-br from-surface-container-high to-surface-container p-10 text-center md:p-20"
+        >
           <div className="pointer-events-none absolute -bottom-44 left-1/2 size-[600px] h-[360px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(107,216,203,0.20),transparent_65%)]" />
           <h2 className="relative font-headline text-[clamp(34px,5vw,56px)] font-medium leading-[1.05] tracking-[-1.8px]">
             Stop typing
