@@ -24,7 +24,7 @@
     "android": {
       "package": "com.shrinish123.fivo",
       "adaptiveIcon": {
-        "backgroundColor": "#6BD8CB",
+        "backgroundColor": "#0C1311",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
