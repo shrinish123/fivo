@@ -62,9 +62,25 @@ export function LandingFx() {
     );
     targets.forEach((el) => io.observe(el));
 
+    // Fallback: after the typical "read the hero + start scrolling" window
+    // has passed, force-reveal anything IO hasn't picked up. Real users
+    // who scroll within this window still get the per-section reveal as
+    // IO fires earlier. The fallback exists for headless full-page capture
+    // tools (SmartUI, search-engine renderers) that snapshot without
+    // scrolling — without this they record an empty middle-of-page since
+    // below-fold reveals stay at opacity:0.
+    const fallback = window.setTimeout(() => {
+      targets.forEach((el) => {
+        if (!el.classList.contains("is-revealed")) {
+          el.classList.add("is-revealed");
+        }
+      });
+    }, 2500);
+
     return () => {
       window.removeEventListener("scroll", onScroll);
       io.disconnect();
+      window.clearTimeout(fallback);
     };
   }, []);
 
