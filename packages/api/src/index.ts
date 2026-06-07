@@ -130,9 +130,8 @@ export {
   setTransactionDistribution,
   clearTransactionDistribution,
   signup,
-  sendFileCommand,
-  sendTextCommand,
-  sendVoiceCommand,
+  parseVoiceCommand,
+  commitVoiceCommand,
   streamAssistantReply,
   transcribeAudio,
   updateInsightStatus,
@@ -144,7 +143,6 @@ export {
   type ExportTransactionsParams,
   type ListTransactionsParams,
   type PostedMessage,
-  type VoiceCommandResult,
 } from "./client";
 
 export {
@@ -188,8 +186,18 @@ export {
 } from "./schemas/analytics";
 
 export {
+  voiceCommandDraft,
+  voiceCommandRecurrence,
+  voiceCommitRequest,
+  voiceCommitResponse,
+  voiceParseResponse,
   voiceRecordListResponse,
   voiceTranscriptionResponse,
+  type VoiceCommandDraft,
+  type VoiceCommandRecurrence,
+  type VoiceCommitRequest,
+  type VoiceCommitResponse,
+  type VoiceParseResponse,
   type VoiceRecordListResponse,
   type VoiceTranscriptionResponse,
 } from "./schemas/voice";

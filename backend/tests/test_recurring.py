@@ -111,8 +111,12 @@ async def _make_account(client) -> str:
 
 @pytest.mark.asyncio
 async def test_create_recurring_with_first_occurrence(auth_client):
+    """start_date=today → backend inline-materializes the first txn at
+    create time. The txn carries the rule's FK and shows up in /transactions
+    immediately, without waiting for materialize_due on the next read."""
     client, _ = auth_client
     await _make_account(client)
+    today_iso = datetime.utcnow().date().isoformat()
 
     resp = await client.post(
         "/api/v1/recurring",
@@ -123,7 +127,7 @@ async def test_create_recurring_with_first_occurrence(auth_client):
             "payment_method": "card",
             "frequency": "monthly",
             "interval": 1,
-            "log_first_occurrence": True,
+            "start_date": today_iso,
         },
     )
     assert resp.status_code == 201, resp.text
@@ -132,11 +136,8 @@ async def test_create_recurring_with_first_occurrence(auth_client):
     assert rule["frequency"] == "monthly"
     assert rule["interval"] == 1
     assert rule["is_active"] is True
-    # next_run_date should be one month past today
-    assert rule["last_run_date"] == datetime.utcnow().date().isoformat()
+    assert rule["last_run_date"] == today_iso
 
-    # First-occurrence transaction is visible in the txn list, linked back
-    # via the FK.
     txns = (await client.get("/api/v1/transactions")).json()
     rows = [t for g in txns["groups"] for t in g["transactions"]]
     assert any(
@@ -147,9 +148,18 @@ async def test_create_recurring_with_first_occurrence(auth_client):
 
 
 @pytest.mark.asyncio
-async def test_create_recurring_without_first_occurrence(auth_client):
+async def test_create_recurring_with_future_start_does_not_log_today(auth_client):
+    """start_date in the future → no inline materialize, no txn created
+    today, rule sits waiting. This is the "promote a one-off to recurring"
+    path expressed via the simplified single-flag API: caller computes
+    next-cycle date and passes it as start_date."""
     client, _ = auth_client
     await _make_account(client)
+
+    today = datetime.utcnow().date()
+    next_month = (today.replace(day=1) + timedelta(days=32)).replace(
+        day=min(today.day, 28)
+    )
 
     resp = await client.post(
         "/api/v1/recurring",
@@ -157,27 +167,19 @@ async def test_create_recurring_without_first_occurrence(auth_client):
             "merchant_name": "Gym",
             "amount": 50,
             "frequency": "monthly",
-            "log_first_occurrence": False,
+            "start_date": next_month.isoformat(),
         },
     )
     assert resp.status_code == 201, resp.text
     rule = resp.json()
     assert rule["last_run_date"] is None
-    # log_first_occurrence=False with no start_date means "the caller already
-    # has today's slot covered (e.g. promoted a one-off into a rule), skip
-    # today and fire from next cycle." Otherwise materialize_due — which
-    # runs on every /transactions read — would back-fill today and create
-    # a duplicate of the existing one-off.
-    today = datetime.utcnow().date()
-    # monthly + interval=1 → next run is today + 1 month
-    expected_next = (today.replace(day=1) + timedelta(days=32)).replace(
-        day=min(today.day, 28)
-    )
-    # Tolerance: just assert it's NOT today and is at least 27 days away.
-    next_run = date.fromisoformat(rule["next_run_date"])
-    assert next_run != today, "rule must NOT fire today when log_first=False"
-    assert (next_run - today).days >= 27, (
-        f"monthly rule should advance ~1 month, got {(next_run - today).days} days"
+    assert rule["next_run_date"] == next_month.isoformat()
+
+    # No Gym txn should exist today — the rule hasn't fired yet.
+    txns = (await client.get("/api/v1/transactions")).json()
+    rows = [t for g in txns["groups"] for t in g["transactions"]]
+    assert not any(t["merchant_name"] == "Gym" for t in rows), (
+        "rule with future start_date must NOT log today's txn"
     )
 
 
@@ -188,13 +190,18 @@ async def test_update_pause_resume_clamps_next_run(auth_client):
     client, _ = auth_client
     await _make_account(client)
 
+    today = datetime.utcnow().date()
+    next_month = (today.replace(day=1) + timedelta(days=32)).replace(
+        day=min(today.day, 28)
+    )
+
     resp = await client.post(
         "/api/v1/recurring",
         json={
             "merchant_name": "Spotify",
             "amount": 10,
             "frequency": "monthly",
-            "log_first_occurrence": False,
+            "start_date": next_month.isoformat(),
         },
     )
     rule_id = resp.json()["id"]
@@ -224,13 +231,14 @@ async def test_delete_recurring_keeps_materialized_txns(auth_client):
     client, _ = auth_client
     await _make_account(client)
 
+    today_iso = datetime.utcnow().date().isoformat()
     create = await client.post(
         "/api/v1/recurring",
         json={
             "merchant_name": "Hosting",
             "amount": 30,
             "frequency": "monthly",
-            "log_first_occurrence": True,
+            "start_date": today_iso,
         },
     )
     rule_id = create.json()["id"]
@@ -253,10 +261,9 @@ async def test_materialize_due_is_idempotent(auth_client):
     client, _ = auth_client
     await _make_account(client)
 
-    # Explicit start_date=today + log_first=False routes to case (b) of
-    # create_recurring: honor the explicit start, so materialize_due fires
-    # today. Without start_date, log_first=False would skip today (the
-    # promote-a-one-off case), and this test couldn't exercise idempotency.
+    # start_date=today → backend inline-materializes the first occurrence
+    # at create time, advances next_run_date to tomorrow. /run-due should
+    # be a no-op (idempotency contract).
     today_iso = datetime.utcnow().date().isoformat()
     create = await client.post(
         "/api/v1/recurring",
@@ -264,16 +271,15 @@ async def test_materialize_due_is_idempotent(auth_client):
             "merchant_name": "Idempo",
             "amount": 1,
             "frequency": "daily",
-            "log_first_occurrence": False,
             "start_date": today_iso,
         },
     )
     assert create.status_code == 201
 
-    # First run materializes today's row.
+    # First and second run-due calls should both be no-ops since the first
+    # occurrence was already materialized inline at create time.
     r1 = await client.post("/api/v1/recurring/run-due")
     assert r1.status_code == 200
-    # Second run finds nothing due (next_run_date is now tomorrow).
     r2 = await client.post("/api/v1/recurring/run-due")
     assert r2.status_code == 200
 

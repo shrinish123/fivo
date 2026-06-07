@@ -86,12 +86,18 @@ function BrandMark({ size = 28 }: { size?: number }) {
   return (
     <Link href="/" className="inline-flex items-center gap-2.5" aria-label="Fivo home">
       <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-        <circle cx="16" cy="16" r="14" className="fill-on-surface" />
-        <rect x="8" y="13" width="2" height="6" rx="1" className="fill-primary" />
-        <rect x="12" y="10" width="2" height="12" rx="1" className="fill-primary" />
-        <rect x="16" y="7" width="2" height="18" rx="1" className="fill-background" />
-        <rect x="20" y="10" width="2" height="12" rx="1" className="fill-primary" />
-        <rect x="24" y="13" width="2" height="6" rx="1" className="fill-primary" />
+        <defs>
+          <linearGradient id="bm-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#1E3A33" />
+            <stop offset="1" stopColor="#0C1311" />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="7" fill="url(#bm-bg)" />
+        <rect x="5.75"  y="11.3" width="3" height="9.4"   rx="1.5" fill="#86D5C1" />
+        <rect x="10.13" y="8.8"  width="3" height="14.4"  rx="1.5" fill="#86D5C1" />
+        <rect x="14.5"  y="6"    width="3" height="20"    rx="1.5" fill="#F2EFE4" />
+        <rect x="18.88" y="8.2"  width="3" height="15.6"  rx="1.5" fill="#86D5C1" />
+        <rect x="23.25" y="10.4" width="3" height="11.25" rx="1.5" fill="#86D5C1" />
       </svg>
       <span className="font-headline text-[21px] font-semibold tracking-tight lowercase">
         fivo

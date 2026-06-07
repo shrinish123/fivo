@@ -112,10 +112,11 @@ async def test_transcribe_returns_503_when_groq_unreachable(
     assert "temporarily unavailable" in body["detail"]["message"]
 
 
-async def test_command_returns_503_when_transcription_fails(
+async def test_command_parse_returns_503_when_transcription_fails(
     auth_client, monkeypatch
 ):
-    """Same shape on /voice/command — broken transcription should not 500."""
+    """Same shape on /voice/command/parse — broken transcription should
+    surface as 503, not 500."""
     import httpx
 
     from app.services import ai_service
@@ -139,7 +140,7 @@ async def test_command_returns_503_when_transcription_fails(
 
     client, _ = auth_client
     files = {"audio": ("a.wav", io.BytesIO(_fake_wav()), "audio/wav")}
-    resp = await client.post("/api/v1/voice/command", files=files)
+    resp = await client.post("/api/v1/voice/command/parse", files=files)
     assert resp.status_code == 503
     assert resp.json()["detail"]["code"] == "TRANSCRIPTION_UNAVAILABLE"
 

@@ -2,17 +2,12 @@
 
 import {
   ApiError,
-  deleteRecurring,
-  deleteTransaction,
-  sendVoiceCommand,
+  commitVoiceCommand,
+  parseVoiceCommand,
   transcribeAudio,
-  updateRecurring,
-  updateTransaction,
   type RecurrenceFrequency,
-  type RecurringResponse,
-  type RecurringUpdate,
-  type TransactionUpdate,
-  type VoiceCommandResult,
+  type VoiceCommandDraft,
+  type VoiceParseResponse,
 } from "@fivo/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -42,15 +37,34 @@ interface VoiceModalProps {
 
 interface ResultState {
   transcript: string;
-  result: VoiceCommandResult | null;
+  parsed: VoiceParseResponse | null;
 }
 
-type Txn = Record<string, unknown> & {
-  id: string;
-  merchant_name: string;
-  amount: number | string;
-  transaction_type: string;
-};
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Advance a YYYY-MM-DD date by one cycle of the given recurrence.
+ *  Used when the user unchecks "Log first today" — the rule needs to start
+ *  firing one cycle from now instead of today, so we don't double-log. */
+function nextCycleIso(frequency: RecurrenceFrequency, interval: number): string {
+  const d = new Date();
+  switch (frequency) {
+    case "daily":
+      d.setDate(d.getDate() + interval);
+      break;
+    case "weekly":
+      d.setDate(d.getDate() + 7 * interval);
+      break;
+    case "monthly":
+      d.setMonth(d.getMonth() + interval);
+      break;
+    case "yearly":
+      d.setFullYear(d.getFullYear() + interval);
+      break;
+  }
+  return d.toISOString().slice(0, 10);
+}
 
 export function VoiceModal({
   open,
@@ -64,18 +78,21 @@ export function VoiceModal({
   const [phase, setPhase] = useState<Phase>("idle");
   const [state, setState] = useState<ResultState>({
     transcript: "",
-    result: null,
+    parsed: null,
   });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Editable draft. Mirrors the server's draft shape on parse, then the
+  // user mutates it locally. On Save, we POST this draft to /voice/commit
+  // and the server writes everything in one DB transaction.
   const [draft, setDraft] = useState<{
     merchant_name: string;
     amount: string;
     transaction_type: "expense" | "income";
   } | null>(null);
-  // Parallel draft state for the recurring rule when one was created.
-  // `enabled=false` means the user toggled recurring off in the modal — on
-  // save we'll demote the rule (delete it) and keep the one-off transaction.
-  // `logFirst=false` means drop the materialized first-occurrence txn.
+  // Recurring controls. When the parsed draft had a recurrence, `enabled`
+  // starts true. The user can toggle it off (saved draft will have
+  // recurrence=null). `logFirst` controls start_date: true=today (logs
+  // today's first occurrence), false=next cycle (skip today entirely).
   const [recurringDraft, setRecurringDraft] = useState<{
     enabled: boolean;
     frequency: RecurrenceFrequency;
@@ -131,8 +148,9 @@ export function VoiceModal({
 
   const startRecording = useCallback(async () => {
     setErrorMsg(null);
-    setState({ transcript: "", result: null });
+    setState({ transcript: "", parsed: null });
     setDraft(null);
+    setRecurringDraft(null);
     setEditingTranscript("");
     chunksRef.current = [];
     try {
@@ -155,58 +173,39 @@ export function VoiceModal({
         setPhase("transcribing");
         try {
           if (mode === "chat") {
-            // Chat mode: just transcribe, hand back to caller. No transaction
+            // Chat mode: just transcribe, hand back to caller. No txn
             // creation, no review screen — the chat page handles the rest.
             const t = await transcribeAudio(blob);
-            setState({
-              transcript: t.transcript,
-              result: null,
-            });
+            setState({ transcript: t.transcript, parsed: null });
             setEditingTranscript(t.transcript);
             setPhase("reviewing");
             return;
           }
-          const result = await sendVoiceCommand(blob);
-          setState({
-            transcript: result.transcription.transcript,
-            result,
-          });
-          if (result.recurring) {
-            // Recurring path: show the same review form but with extra
-            // toggles. The rule + first txn are already in the DB; save/
-            // discard branches PATCH or DELETE based on what changed.
-            const r = result.recurring;
-            const t = (result.transaction ?? null) as Txn | null;
+          const parsed = await parseVoiceCommand({ audio: blob });
+          setState({ transcript: parsed.transcript, parsed });
+          if (parsed.draft) {
+            const d = parsed.draft;
+            setDraft({
+              merchant_name: d.merchant_name,
+              amount: String(d.amount),
+              transaction_type: d.transaction_type,
+            });
+            // Always seed a recurringDraft so the user can promote a
+            // one-off to recurring (mobile parity). When the parser caught
+            // a cadence, start enabled with its values; otherwise start
+            // disabled with monthly defaults.
             setRecurringDraft({
-              enabled: true,
-              frequency: r.frequency as RecurrenceFrequency,
-              interval: String(r.interval ?? 1),
-              logFirst: t !== null,
-            });
-            setDraft({
-              merchant_name: t
-                ? String(t.merchant_name)
-                : String(r.merchant_name),
-              amount: t ? String(t.amount) : String(r.amount),
-              transaction_type:
-                ((t?.transaction_type ?? r.transaction_type) === "income"
-                  ? "income"
-                  : "expense") as "expense" | "income",
+              enabled: !!d.recurrence,
+              frequency: d.recurrence?.frequency ?? "monthly",
+              interval: String(d.recurrence?.interval ?? 1),
+              logFirst: true,
             });
             setPhase("reviewing");
-            onTransactionCreated?.();
-          } else if (result.transaction) {
-            const t = result.transaction as Txn;
-            setDraft({
-              merchant_name: String(t.merchant_name),
-              amount: String(t.amount),
-              transaction_type: (t.transaction_type === "income"
-                ? "income"
-                : "expense") as "expense" | "income",
-            });
-            setPhase("reviewing");
-            onTransactionCreated?.();
+          } else if (parsed.error) {
+            setPhase("error");
+            setErrorMsg(parsed.error);
           } else {
+            // intent != add_transaction with no error (e.g. "query")
             setPhase("done");
           }
         } catch (err) {
@@ -233,7 +232,7 @@ export function VoiceModal({
     if (!open) {
       stopRecorder();
       setPhase("idle");
-      setState({ transcript: "", result: null });
+      setState({ transcript: "", parsed: null });
       setDraft(null);
       setRecurringDraft(null);
       setEditingTranscript("");
@@ -243,10 +242,14 @@ export function VoiceModal({
   }, [open]);
 
   const reRecord = useCallback(() => {
+    // Parse-then-commit means nothing was written to the DB yet, so
+    // re-record is just local state reset + restart recording. No
+    // rollback API call needed.
     stopRecorder();
     setPhase("idle");
-    setState({ transcript: "", result: null });
+    setState({ transcript: "", parsed: null });
     setDraft(null);
+    setRecurringDraft(null);
     setEditingTranscript("");
     setErrorMsg(null);
     void startRecording();
@@ -259,147 +262,72 @@ export function VoiceModal({
     onClose();
   }, [editingTranscript, onClose, onTranscript]);
 
-  const result = state.result;
-  const txn = result?.transaction as Txn | null;
-  const recurring = (result as VoiceCommandResult | null)?.recurring ?? null;
+  const parsed = state.parsed;
+  // Surface a non-null `recurring` reference when the user has the
+  // Recurring toggle ON — drives whether the recurring UI panel renders.
+  const recurring = recurringDraft?.enabled ? recurringDraft : null;
 
   const saveEdits = useCallback(async () => {
-    if (!draft) return;
+    if (!draft || !parsed?.draft) return;
     setPhase("saving");
     setErrorMsg(null);
     try {
-      // ---- Recurring path ----
-      if (recurring && recurringDraft) {
-        const rule = recurring as RecurringResponse;
-        const parsedAmt = Number(draft.amount);
-        const parsedInterval = Math.max(
-          1,
-          Number.parseInt(recurringDraft.interval, 10) || 1,
-        );
-
-        // Patch the rule first (only fields that changed) — we always do
-        // this even when the user toggles the rule off below, because the
-        // PATCH is cheap and keeps the audit trail consistent.
-        if (recurringDraft.enabled) {
-          const patch: RecurringUpdate = {};
-          if (draft.merchant_name !== rule.merchant_name) {
-            patch.merchant_name = draft.merchant_name;
-          }
-          if (
-            Number.isFinite(parsedAmt) &&
-            parsedAmt > 0 &&
-            parsedAmt !== Number(rule.amount)
-          ) {
-            patch.amount = parsedAmt;
-          }
-          if (draft.transaction_type !== String(rule.transaction_type)) {
-            patch.transaction_type = draft.transaction_type;
-          }
-          if (recurringDraft.frequency !== rule.frequency) {
-            patch.frequency = recurringDraft.frequency;
-          }
-          if (parsedInterval !== rule.interval) {
-            patch.interval = parsedInterval;
-          }
-          if (Object.keys(patch).length > 0) {
-            await updateRecurring(rule.id, patch);
-          }
-        } else {
-          // User toggled recurring OFF — demote: delete the rule, the
-          // first-occurrence transaction survives (FK is SET NULL).
-          await deleteRecurring(rule.id);
-        }
-
-        // First-occurrence transaction handling
-        if (txn) {
-          if (!recurringDraft.logFirst) {
-            // User toggled "log today" off → drop the materialized txn.
-            await deleteTransaction(String(txn.id));
-          } else {
-            // Sync any merchant/amount/type edits down to the txn so the
-            // dashboard shows what the user typed, not what the LLM heard.
-            const patch: TransactionUpdate = {};
-            if (draft.merchant_name !== String(txn.merchant_name)) {
-              patch.merchant_name = draft.merchant_name;
-            }
-            if (
-              Number.isFinite(parsedAmt) &&
-              parsedAmt > 0 &&
-              parsedAmt !== Number(txn.amount)
-            ) {
-              patch.amount = parsedAmt;
-            }
-            if (draft.transaction_type !== String(txn.transaction_type)) {
-              patch.transaction_type = draft.transaction_type;
-            }
-            if (Object.keys(patch).length > 0) {
-              await updateTransaction(String(txn.id), patch);
-            }
-          }
-        }
-
-        onTransactionCreated?.();
-        setPhase("done");
+      const parsedAmt = Number(draft.amount);
+      if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+        setPhase("reviewing");
+        setErrorMsg("Amount must be a positive number.");
         return;
       }
 
-      // ---- Non-recurring path (existing behaviour) ----
-      if (!txn) return;
-      const patch: TransactionUpdate = {};
-      if (draft.merchant_name !== String(txn.merchant_name)) {
-        patch.merchant_name = draft.merchant_name;
+      // Build the final commit draft from local state. recurring=null
+      // when toggle is off; otherwise build start_date from logFirst.
+      let recurrence: VoiceCommandDraft["recurrence"] = null;
+      if (recurringDraft?.enabled) {
+        const interval = Math.max(
+          1,
+          Number.parseInt(recurringDraft.interval, 10) || 1,
+        );
+        recurrence = {
+          frequency: recurringDraft.frequency,
+          interval,
+          // logFirst = true: start today, server inline-materializes.
+          // logFirst = false: start next cycle, no inline materialize
+          //   (skips today entirely — for "promote one-off to recurring"
+          //   style intent, where the user doesn't want a duplicate
+          //   for today).
+          start_date: recurringDraft.logFirst
+            ? todayIso()
+            : nextCycleIso(recurringDraft.frequency, interval),
+        };
       }
-      const parsedAmt = Number(draft.amount);
-      if (
-        Number.isFinite(parsedAmt) &&
-        parsedAmt > 0 &&
-        parsedAmt !== Number(txn.amount)
-      ) {
-        patch.amount = parsedAmt;
-      }
-      if (draft.transaction_type !== String(txn.transaction_type)) {
-        patch.transaction_type = draft.transaction_type;
-      }
-      if (Object.keys(patch).length > 0) {
-        await updateTransaction(String(txn.id), patch);
-        onTransactionCreated?.();
-      }
-      setPhase("done");
-    } catch (err) {
-      setPhase("reviewing");
-      setErrorMsg(err instanceof ApiError ? err.message : "Couldn't save changes");
-    }
-  }, [draft, onTransactionCreated, recurring, recurringDraft, txn]);
 
-  const discard = useCallback(async () => {
-    setPhase("discarding");
-    setErrorMsg(null);
-    try {
-      // Drop the rule first (FK was already set on the txn). Then drop the
-      // materialized first transaction so balance + txn list reset.
-      if (recurring) {
-        try {
-          await deleteRecurring((recurring as RecurringResponse).id);
-        } catch {
-          // already gone? keep going
-        }
-      }
-      if (txn) {
-        await deleteTransaction(String(txn.id));
-      }
-      onTransactionDiscarded?.();
+      const commitDraft: VoiceCommandDraft = {
+        ...parsed.draft,
+        merchant_name: draft.merchant_name.trim() || parsed.draft.merchant_name,
+        amount: parsedAmt,
+        transaction_type: draft.transaction_type,
+        recurrence,
+      };
+
+      await commitVoiceCommand(commitDraft);
+      onTransactionCreated?.();
       setPhase("done");
-      setState({
-        transcript: state.transcript,
-        result: result
-          ? { ...result, transaction: null, recurring: null }
-          : null,
-      });
     } catch (err) {
       setPhase("reviewing");
-      setErrorMsg(err instanceof ApiError ? err.message : "Couldn't discard");
+      setErrorMsg(
+        err instanceof ApiError ? err.message : "Couldn't save changes",
+      );
     }
-  }, [onTransactionDiscarded, recurring, result, state.transcript, txn]);
+  }, [draft, onTransactionCreated, parsed, recurringDraft]);
+
+  const discard = useCallback(() => {
+    // Nothing was persisted — discard is a pure local-state reset.
+    onTransactionDiscarded?.();
+    setPhase("done");
+    setState({ transcript: state.transcript, parsed: null });
+    setDraft(null);
+    setRecurringDraft(null);
+  }, [onTransactionDiscarded, state.transcript]);
 
   const handlePrimaryAction = useCallback(() => {
     if (phase === "recording") {
@@ -427,10 +355,10 @@ export function VoiceModal({
               ? "Discarding..."
               : phase === "done"
                 ? recurring
-                  ? "Recurring rule created"
-                  : txn
+                  ? "Recurring rule saved"
+                  : parsed?.draft
                     ? "Transaction saved"
-                    : result?.intent === "add_transaction"
+                    : parsed?.intent === "add_transaction"
                       ? "Discarded"
                       : "Got it"
                 : phase === "error"
@@ -553,7 +481,7 @@ export function VoiceModal({
         )}
 
         {/* Command-mode review with editable transaction fields */}
-        {mode === "command" && phase === "reviewing" && txn && draft && (
+        {mode === "command" && phase === "reviewing" && parsed?.draft && draft && (
           <form
             data-testid="voice-review"
             onSubmit={(e) => {
@@ -564,7 +492,7 @@ export function VoiceModal({
           >
             <p className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant mb-4">
               {draft.transaction_type === "income" ? "Income" : "Expense"} ·{" "}
-              {result?.currency || "USD"}
+              {parsed?.currency || "USD"}
             </p>
 
             <div className="grid grid-cols-2 gap-4 mb-5">
@@ -613,10 +541,11 @@ export function VoiceModal({
               </div>
             </Field>
 
-            {/* Recurring controls — only shown when the voice command spelled
-                out a cadence. Toggling "Recurring" off demotes the rule to a
-                one-off (we delete the rule, the materialized txn survives). */}
-            {recurring && recurringDraft && (
+            {/* Recurring controls — toggle is always shown so the user can
+                promote a one-off into a rule. When the parser already caught
+                a cadence ("every month") the toggle starts ON; otherwise
+                it's OFF with monthly defaults the user can adjust. */}
+            {recurringDraft && (
               <div className="mt-5 pt-5 border-t border-outline-variant/30 space-y-4">
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
                   <div>
@@ -642,6 +571,7 @@ export function VoiceModal({
                 </label>
 
                 {recurringDraft.enabled && (
+                  <>
                   <div className="grid grid-cols-2 gap-4">
                     <Field label="Frequency">
                       <select
@@ -678,31 +608,32 @@ export function VoiceModal({
                       />
                     </Field>
                   </div>
-                )}
 
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-widest text-on-surface">
-                      Log today's first occurrence
-                    </p>
-                    <p className="text-[11px] text-on-surface-variant">
-                      Off = skip the charge today; the rule still kicks in
-                      next cycle.
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={recurringDraft.logFirst}
-                    onChange={(e) =>
-                      setRecurringDraft({
-                        ...recurringDraft,
-                        logFirst: e.target.checked,
-                      })
-                    }
-                    data-testid="voice-edit-log-first"
-                    className="w-5 h-5 accent-primary cursor-pointer"
-                  />
-                </label>
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-widest text-on-surface">
+                        Log today's first occurrence
+                      </p>
+                      <p className="text-[11px] text-on-surface-variant">
+                        Off = skip the charge today; the rule still kicks in
+                        next cycle.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={recurringDraft.logFirst}
+                      onChange={(e) =>
+                        setRecurringDraft({
+                          ...recurringDraft,
+                          logFirst: e.target.checked,
+                        })
+                      }
+                      data-testid="voice-edit-log-first"
+                      className="w-5 h-5 accent-primary cursor-pointer"
+                    />
+                  </label>
+                  </>
+                )}
               </div>
             )}
 
@@ -757,9 +688,9 @@ export function VoiceModal({
         {/* "Done" state */}
         {phase === "done" && !recurring && (
           <p className="text-on-surface-variant text-sm mb-6">
-            {txn
+            {parsed?.draft
               ? "All set. Your dashboard is updated."
-              : result?.intent === "add_transaction"
+              : parsed?.intent === "add_transaction"
                 ? "Transaction discarded. You can start fresh whenever."
                 : "Nothing to record — try saying 'spent 432 at Dominos'."}
           </p>
@@ -771,13 +702,13 @@ export function VoiceModal({
           </p>
         )}
 
-        {/* When LLM didn't produce a transaction (intent unknown / error) */}
-        {phase === "done" && !txn && result?.error && (
+        {/* When parse returned no draft (unknown intent, validation error) */}
+        {phase === "done" && !parsed?.draft && parsed?.error && (
           <p
             data-testid="voice-error"
             className="text-sm text-error font-medium mb-6"
           >
-            {result.error}
+            {parsed.error}
           </p>
         )}
 

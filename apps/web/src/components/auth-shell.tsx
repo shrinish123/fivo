@@ -22,13 +22,21 @@ export function AuthShell({
           aria-label="Fivo home"
           className="flex items-center gap-3 mb-12 justify-center group"
         >
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg shadow-primary/20 group-hover:scale-[1.04] transition-transform">
-            <span
-              className="material-symbols-outlined text-on-primary-container"
-              style={{ fontVariationSettings: "'FILL' 1" }}
-            >
-              graphic_eq
-            </span>
+          <div className="w-12 h-12 rounded-xl overflow-hidden shadow-lg shadow-primary/20 group-hover:scale-[1.04] transition-transform">
+            <svg viewBox="0 0 32 32" width="48" height="48" aria-hidden>
+              <defs>
+                <linearGradient id="auth-brand-bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stopColor="#1E3A33" />
+                  <stop offset="1" stopColor="#0C1311" />
+                </linearGradient>
+              </defs>
+              <rect width="32" height="32" rx="7" fill="url(#auth-brand-bg)" />
+              <rect x="5.75"  y="11.3" width="3" height="9.4"   rx="1.5" fill="#86D5C1" />
+              <rect x="10.13" y="8.8"  width="3" height="14.4"  rx="1.5" fill="#86D5C1" />
+              <rect x="14.5"  y="6"    width="3" height="20"    rx="1.5" fill="#F2EFE4" />
+              <rect x="18.88" y="8.2"  width="3" height="15.6"  rx="1.5" fill="#86D5C1" />
+              <rect x="23.25" y="10.4" width="3" height="11.25" rx="1.5" fill="#86D5C1" />
+            </svg>
           </div>
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-primary font-headline">

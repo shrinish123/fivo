@@ -47,9 +47,11 @@ export const recurringCreate = z.object({
   description: z.string().nullable().optional(),
   frequency: recurrenceFrequency,
   interval: z.number().int().min(1).max(365).default(1),
-  start_date: dateOnly.nullable().optional(),
+  // Required. Caller decides when the rule first fires. <= today
+  // inline-materializes the first occurrence in the same request;
+  // > today defers until materialize_due picks it up on that date.
+  start_date: dateOnly,
   end_date: dateOnly.nullable().optional(),
-  log_first_occurrence: z.boolean().default(true),
 });
 export type RecurringCreate = z.infer<typeof recurringCreate>;
 

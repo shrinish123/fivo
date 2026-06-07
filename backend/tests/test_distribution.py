@@ -128,14 +128,16 @@ async def test_distribution_disallowed_on_recurring(auth_client):
     """Recurring-derived txns shouldn't be re-distributable."""
     client, _ = auth_client
     acct = await _make_account(client)
-    # Create a recurring rule (also materializes today's first occurrence)
+    # Create a recurring rule with start_date=today so the first
+    # occurrence is inline-materialized as part of the same request.
+    today_iso = datetime.utcnow().date().isoformat()
     resp = await client.post(
         "/api/v1/recurring",
         json={
             "merchant_name": "Netflix",
             "amount": 200,
             "frequency": "monthly",
-            "log_first_occurrence": True,
+            "start_date": today_iso,
         },
     )
     assert resp.status_code == 201

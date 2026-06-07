@@ -26,7 +26,11 @@ interface FormState {
   interval: string;
   category_id: string;
   description: string;
-  log_first_occurrence: boolean;
+  start_date: string; // YYYY-MM-DD. Defaults to today; future date defers first fire.
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 const EMPTY_FORM: FormState = {
@@ -37,7 +41,7 @@ const EMPTY_FORM: FormState = {
   interval: "1",
   category_id: "",
   description: "",
-  log_first_occurrence: true,
+  start_date: todayIso(),
 };
 
 function frequencyLabel(freq: string, interval: number): string {
@@ -90,9 +94,11 @@ export default function RecurringPage() {
         interval,
         category_id: form.category_id || null,
         description: form.description.trim() || null,
-        log_first_occurrence: form.log_first_occurrence,
+        start_date: form.start_date,
       });
-      setForm(EMPTY_FORM);
+      // Reset with a fresh start_date so the picker shows TODAY, not
+      // whatever date the previous form had.
+      setForm({ ...EMPTY_FORM, start_date: todayIso() });
       setShowForm(false);
       refresh();
     } catch (err) {
@@ -268,19 +274,21 @@ export default function RecurringPage() {
             />
           </Field>
 
-          <label className="col-span-12 flex items-center gap-3 text-sm text-on-surface">
+          <Field label="Start date" className="col-span-12">
             <input
-              type="checkbox"
-              checked={form.log_first_occurrence}
+              type="date"
+              value={form.start_date}
+              min={todayIso()}
               onChange={(e) =>
-                setForm({
-                  ...form,
-                  log_first_occurrence: e.target.checked,
-                })
+                setForm({ ...form, start_date: e.target.value || todayIso() })
               }
+              className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface"
             />
-            Also log a transaction for today
-          </label>
+            <p className="mt-1 text-[11px] text-on-surface-variant">
+              Today logs the first occurrence now. Pick a future date to skip
+              today and start firing later.
+            </p>
+          </Field>
 
           {submitError && (
             <p className="col-span-12 text-sm text-error">{submitError}</p>

@@ -86,7 +86,7 @@ async def create_recurring(
     the session.
     """
     today = datetime.now(UTC).date()
-    start = data.start_date or today
+    start = data.start_date
 
     if data.end_date and data.end_date < start:
         raise ValidationError("end_date cannot be before start_date.")
@@ -108,25 +108,6 @@ async def create_recurring(
         if result.scalar_one_or_none() is None:
             raise NotFoundError("Account", str(account_id))
 
-    # When NOT logging today's occurrence, the caller is either (a)
-    # promoting an existing one-off txn into a recurring rule — today's
-    # slot is already filled — or (b) scheduling a rule to kick in at an
-    # explicit future start_date. In (a), we MUST skip today; otherwise
-    # materialize_due (called on every /transactions and /accounts read)
-    # would create a duplicate the moment the next refetch lands. In (b),
-    # honor the explicit start.
-    if data.log_first_occurrence:
-        next_run = _advance(start, data.frequency, data.interval)
-        last_run = start
-    elif data.start_date is None:
-        # case (a): skip today, fire from next cycle
-        next_run = _advance(today, data.frequency, data.interval)
-        last_run = None
-    else:
-        # case (b): explicit future start, fire on that date
-        next_run = start
-        last_run = None
-
     rule = RecurringTransaction(
         user_id=user_id,
         account_id=account_id,
@@ -140,15 +121,19 @@ async def create_recurring(
         interval=data.interval,
         start_date=start,
         end_date=data.end_date,
-        next_run_date=next_run,
-        last_run_date=last_run,
+        next_run_date=start,
+        last_run_date=None,
         is_active=True,
     )
     session.add(rule)
     await session.flush()
 
+    # If the rule's first run is today or in the past, materialize that
+    # occurrence inline so the caller gets the first transaction in the
+    # same response. If start_date is in the future, defer to
+    # materialize_due (which runs on every /transactions read).
     first_txn: TransactionResponse | None = None
-    if data.log_first_occurrence:
+    if start <= today:
         try:
             first_txn = await transaction_service.create_transaction(
                 session,
@@ -165,6 +150,9 @@ async def create_recurring(
                 ),
                 recurring_id=rule.id,
             )
+            rule.last_run_date = start
+            rule.next_run_date = _advance(start, data.frequency, data.interval)
+            await session.flush()
         except Exception:  # noqa: BLE001
             logger.warning(
                 "first-occurrence materialize failed for rule %s", rule.id,

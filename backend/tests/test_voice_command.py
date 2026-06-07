@@ -29,6 +29,52 @@ def _stub_storage(monkeypatch):
     monkeypatch.setattr(storage, "ensure_bucket", fake_ensure)
 
 
+async def _voice_command(client, *, audio: bytes | None = None, text: str | None = None) -> dict:
+    """Run the new parse → commit flow end-to-end.
+
+    POSTs audio (or text) to /voice/command/parse. If a draft comes back,
+    POSTs it to /voice/commit. Returns a dict that mirrors the old single-
+    endpoint shape — {intent, draft, transcript, currency, error,
+    transaction, recurring} — so test assertions stay readable.
+
+    If parse returns no draft (unknown intent, error, etc.), transaction
+    is None and commit is skipped.
+    """
+    if audio is not None:
+        files = {"audio": ("a.wav", io.BytesIO(audio), "audio/wav")}
+        parse_resp = await client.post("/api/v1/voice/command/parse", files=files)
+    else:
+        parse_resp = await client.post(
+            "/api/v1/voice/command/parse", data={"transcript": text}
+        )
+
+    assert parse_resp.status_code == 200, parse_resp.text
+    parsed = parse_resp.json()
+
+    out = {
+        "intent": parsed["intent"],
+        "draft": parsed.get("draft"),
+        "transcript": parsed.get("transcript"),
+        "currency": parsed.get("currency"),
+        "error": parsed.get("error"),
+        "transaction": None,
+        "recurring": None,
+    }
+
+    if parsed.get("draft") is not None:
+        commit_resp = await client.post(
+            "/api/v1/voice/commit", json={"draft": parsed["draft"]}
+        )
+        assert commit_resp.status_code == 201, (
+            f"commit failed: {commit_resp.status_code} {commit_resp.text}"
+        )
+        committed = commit_resp.json()
+        out["transaction"] = committed["transaction"]
+        out["recurring"] = committed.get("recurring")
+
+    return out
+
+
 def test_heuristic_handles_of_and_on_prepositions():
     """Bug fix: "1500 of dinner" used to land as merchant='Voice entry'
     because the regex only matched for/at/to/from."""
@@ -98,10 +144,7 @@ async def test_command_uses_category_hint_when_llm_returns_null_merchant(
     monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key")
 
     client, _ = auth_client
-    files = {"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")}
-    resp = await client.post("/api/v1/voice/command", files=files)
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
+    body = await _voice_command(client, audio=_wav())
     assert body["transaction"] is not None
     # Either "Food" (category_hint) or "Dinner" (heuristic re-parse) — both
     # are infinitely better than "Voice entry".
@@ -138,10 +181,7 @@ async def test_command_creates_transaction_from_voice(auth_client, monkeypatch):
         },
     )).json()
 
-    files = {"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")}
-    resp = await client.post("/api/v1/voice/command", files=files)
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
+    body = await _voice_command(client, audio=_wav())
 
     assert body["intent"] == "add_transaction"
     assert body["transaction"] is not None
@@ -182,10 +222,7 @@ async def test_command_quantizes_high_precision_amount(
     monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key-to-skip-stub")
 
     client, _ = auth_client
-    files = {"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")}
-    resp = await client.post("/api/v1/voice/command", files=files)
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
+    body = await _voice_command(client, audio=_wav())
     assert body["transaction"] is not None
     # Rounded to 2 decimal places (banker's rounding handled by ROUND_HALF_UP)
     assert float(body["transaction"]["amount"]) == 235439.44
@@ -203,10 +240,7 @@ async def test_command_unknown_intent_does_not_create_transaction(
     monkeypatch.setattr(ai_service.settings, "groq_api_key", "")
 
     client, _ = auth_client
-    files = {"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")}
-    resp = await client.post("/api/v1/voice/command", files=files)
-    assert resp.status_code == 201
-    body = resp.json()
+    body = await _voice_command(client, audio=_wav())
     assert body["intent"] == "unknown"
     assert body["transaction"] is None
 
@@ -241,10 +275,68 @@ async def test_command_without_active_account_returns_error(
         )
         await session.commit()
 
-    files = {"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")}
-    resp = await client.post("/api/v1/voice/command", files=files)
-    assert resp.status_code == 201
-    body = resp.json()
+    body = await _voice_command(client, audio=_wav())
     assert body["intent"] == "add_transaction"
     assert body["transaction"] is None
     assert body["error"]
+
+
+async def test_parse_then_commit_with_recurrence_produces_exactly_one_txn(
+    auth_client, monkeypatch
+):
+    """Regression for the duplicate bug fixed by the parse → commit split.
+
+    Old flow: voice immediately wrote a one-off txn at parse time. If the
+    user toggled Recurring on in the modal, the SAVE created the rule
+    (which materialized again on the next /transactions read), producing
+    two transactions for today — one with the recurring badge, one without.
+
+    New flow: parse writes nothing. Commit writes the rule, which inline-
+    materializes today's first occurrence. The transaction returned IS
+    the rule's first occurrence (linked, carries the badge). There must
+    be exactly one Netflix transaction in the list.
+    """
+    from app.services import ai_service, voice_service
+
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+        return {"text": "monthly Netflix 199", "language": "en"}
+
+    async def fake_complete_json(messages, *, system, model=None, temperature=0.4):
+        return {
+            "intent": "add_transaction",
+            "amount": 199,
+            "merchant": "Netflix",
+            "transaction_type": "expense",
+            "category_hint": "Subscriptions",
+            "note": "monthly Netflix 199",
+            "recurrence": {"frequency": "monthly", "interval": 1},
+        }
+
+    monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
+    monkeypatch.setattr(ai_service, "complete_json", fake_complete_json)
+    monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key")
+
+    client, _ = auth_client
+    await client.post(
+        "/api/v1/accounts",
+        json={
+            "name": "Primary", "account_type": "bank", "currency": "INR",
+            "balance": "0", "is_primary": True,
+        },
+    )
+
+    body = await _voice_command(client, audio=_wav())
+    assert body["intent"] == "add_transaction"
+    assert body["transaction"] is not None
+    assert body["recurring"] is not None
+    assert body["transaction"]["recurring_transaction_id"] == body["recurring"]["id"]
+
+    # Exactly ONE Netflix row in the list — no duplicate from materialize_due.
+    listed = (await client.get("/api/v1/transactions")).json()
+    rows = [
+        t for g in listed["groups"] for t in g["transactions"]
+        if t["merchant_name"].lower() == "netflix"
+    ]
+    assert len(rows) == 1, (
+        f"recurring voice command must yield exactly 1 txn, got {len(rows)}"
+    )

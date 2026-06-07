@@ -59,7 +59,7 @@ async def _create_primary_account(client, currency: str = "INR") -> dict:
 
 
 async def _mock_voice_transcript(monkeypatch, text: str) -> None:
-    """Force the next /voice/command call to see `text` as the transcript."""
+    """Force the next voice command call to see `text` as the transcript."""
     from app.services import ai_service, voice_service
 
     async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
@@ -68,6 +68,43 @@ async def _mock_voice_transcript(monkeypatch, text: str) -> None:
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
     # Force heuristic intent parse (deterministic, no LLM dependency)
     monkeypatch.setattr(ai_service.settings, "groq_api_key", "")
+
+
+async def _voice_command(client, *, audio: bytes | None = None, text: str | None = None) -> dict:
+    """Run the new parse → commit flow end-to-end.
+
+    Wraps both the /voice/command/parse and /voice/commit calls. Returns
+    a dict that mirrors the OLD single-endpoint shape:
+      {intent, draft, transcript, currency, error, transaction, recurring}
+    """
+    if audio is not None:
+        files = {"audio": ("a.wav", io.BytesIO(audio), "audio/wav")}
+        parse_resp = await client.post("/api/v1/voice/command/parse", files=files)
+    else:
+        parse_resp = await client.post(
+            "/api/v1/voice/command/parse", data={"transcript": text}
+        )
+    assert parse_resp.status_code == 200, parse_resp.text
+    parsed = parse_resp.json()
+
+    out = {
+        "intent": parsed["intent"],
+        "draft": parsed.get("draft"),
+        "transcript": parsed.get("transcript"),
+        "currency": parsed.get("currency"),
+        "error": parsed.get("error"),
+        "transaction": None,
+        "recurring": None,
+    }
+    if parsed.get("draft") is not None:
+        commit_resp = await client.post(
+            "/api/v1/voice/commit", json={"draft": parsed["draft"]}
+        )
+        assert commit_resp.status_code == 201, commit_resp.text
+        committed = commit_resp.json()
+        out["transaction"] = committed["transaction"]
+        out["recurring"] = committed.get("recurring")
+    return out
 
 
 # ----- the integration tests we should have had from day one ---------------
@@ -82,13 +119,8 @@ async def test_voice_note_creates_transaction_visible_to_user(
     account = await _create_primary_account(client, currency="INR")
     await _mock_voice_transcript(monkeypatch, "spent 432 rupees at Dominos")
 
-    # Act: send the voice command exactly as the modal does
-    resp = await client.post(
-        "/api/v1/voice/command",
-        files={"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")},
-    )
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
+    # Act: run parse → commit (same flow the new modal will use)
+    body = await _voice_command(client, audio=_wav())
     assert body["intent"] == "add_transaction"
     assert body["transaction"] is not None
     txn_id = body["transaction"]["id"]
@@ -132,12 +164,8 @@ async def test_voice_command_with_unknown_intent_does_not_silently_create(
     await _create_primary_account(client)
     await _mock_voice_transcript(monkeypatch, "what is the weather today")
 
-    resp = await client.post(
-        "/api/v1/voice/command",
-        files={"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")},
-    )
-    assert resp.status_code == 201
-    assert resp.json()["transaction"] is None
+    body = await _voice_command(client, audio=_wav())
+    assert body["transaction"] is None
 
     listed = (await client.get("/api/v1/transactions")).json()
     flat = [t for g in listed["groups"] for t in g["transactions"]]
@@ -164,12 +192,7 @@ async def test_voice_command_with_no_active_account_returns_useful_error(
         await session.commit()
 
     await _mock_voice_transcript(monkeypatch, "spent 50 dollars at Starbucks")
-    resp = await client.post(
-        "/api/v1/voice/command",
-        files={"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")},
-    )
-    assert resp.status_code == 201
-    body = resp.json()
+    body = await _voice_command(client, audio=_wav())
     assert body["transaction"] is None
     assert body["error"]
     assert "account" in body["error"].lower()
@@ -222,11 +245,8 @@ async def test_voice_command_makes_chat_assistant_aware(auth_client, monkeypatch
     await _create_primary_account(client, currency="INR")
     await _mock_voice_transcript(monkeypatch, "spent 432 rupees at Dominos")
 
-    voice_resp = await client.post(
-        "/api/v1/voice/command",
-        files={"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")},
-    )
-    assert voice_resp.json()["transaction"] is not None
+    voice_resp = await _voice_command(client, audio=_wav())
+    assert voice_resp["transaction"] is not None
 
     # Intercept what the chat actually sends to the LLM
     captured: dict[str, str] = {}
@@ -263,12 +283,7 @@ async def test_fresh_user_can_voice_log_without_setting_up_an_account(
     # NOTE: no account creation step. Signup must have given us one.
     await _mock_voice_transcript(monkeypatch, "spent 432 rupees at Dominos")
 
-    resp = await client.post(
-        "/api/v1/voice/command",
-        files={"audio": ("a.wav", io.BytesIO(_wav()), "audio/wav")},
-    )
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
+    body = await _voice_command(client, audio=_wav())
     assert body["intent"] == "add_transaction"
     assert body["error"] is None, (
         f"fresh user with auto-account should never see error: {body['error']}"

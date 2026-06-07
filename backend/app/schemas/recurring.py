@@ -26,10 +26,11 @@ class RecurringCreate(BaseModel):
     description: str | None = None
     frequency: RecurrenceFrequency
     interval: int = Field(default=1, ge=1, le=365)
-    start_date: date | None = None  # defaults to today
+    # Required. Caller decides when the rule first fires. <= today inline-
+    # materializes the first occurrence in the same request; > today defers
+    # until materialize_due picks it up on or after that date.
+    start_date: date
     end_date: date | None = None
-    # When true, also log a transaction dated start_date (or today) immediately.
-    log_first_occurrence: bool = True
 
 
 class RecurringUpdate(BaseModel):

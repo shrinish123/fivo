@@ -1,14 +1,12 @@
 import {
   ApiError,
   BASE_URL,
-  createRecurring,
-  deleteRecurring,
-  deleteTransaction,
+  commitVoiceCommand,
   getAccessToken,
-  sendTextCommand,
-  updateRecurring,
-  updateTransaction,
-  type VoiceCommandResult,
+  parseVoiceCommand,
+  type RecurrenceFrequency,
+  type VoiceCommandDraft,
+  type VoiceParseResponse,
 } from "@fivo/api";
 import { useRefreshStore } from "@fivo/store";
 import {
@@ -69,12 +67,12 @@ type InputMode = "voice" | "text" | "file";
 
 interface ResultState {
   transcript: string;
-  result: VoiceCommandResult;
+  parsed: VoiceParseResponse;
 }
 
-// User-editable draft applied to the just-created server records via
-// PATCH on Save. Frequency/interval/logFirstOccurrence only meaningful
-// when isRecurring is true.
+// User-editable draft. Mirrors the server's draft on parse; mutated
+// locally; sent to /voice/commit on Save. Frequency/interval/
+// logFirstOccurrence only meaningful when isRecurring is true.
 interface VoiceDraft {
   merchantName: string;
   amount: string; // input is text; coerced to number on save
@@ -91,6 +89,33 @@ const FREQUENCIES: VoiceDraft["frequency"][] = [
   "monthly",
   "yearly",
 ];
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Advance a YYYY-MM-DD date by one cycle of the given recurrence.
+ *  Used when the user unchecks "Log today's first occurrence" — the
+ *  rule needs to start firing one cycle from now to avoid double-logging
+ *  today. */
+function nextCycleIso(frequency: RecurrenceFrequency, interval: number): string {
+  const d = new Date();
+  switch (frequency) {
+    case "daily":
+      d.setDate(d.getDate() + interval);
+      break;
+    case "weekly":
+      d.setDate(d.getDate() + 7 * interval);
+      break;
+    case "monthly":
+      d.setMonth(d.getMonth() + interval);
+      break;
+    case "yearly":
+      d.setFullYear(d.getFullYear() + interval);
+      break;
+  }
+  return d.toISOString().slice(0, 10);
+}
 
 export default function VoiceModal() {
   const { colors, text } = useTheme();
@@ -165,15 +190,11 @@ export default function VoiceModal() {
     setError(null);
     setPhase("uploading");
     try {
-      const result = await sendTextCommand(text);
-      setState({
-        transcript: result.transcription.transcript,
-        result,
-      });
-      setDraft(buildDraft(result));
-      if (result.transaction || result.recurring) {
-        bumpRefresh();
-      }
+      const parsed = await parseVoiceCommand({ transcript: text });
+      setState({ transcript: parsed.transcript, parsed });
+      setDraft(buildDraft(parsed));
+      // No bumpRefresh here — parse writes nothing. Refresh happens
+      // after commit succeeds in onSaveChanges.
       setPhase("done");
     } catch (err) {
       const msg =
@@ -187,23 +208,17 @@ export default function VoiceModal() {
     }
   }
 
-  // File-mode submit. Picks a file (image or PDF), uploads it via the
-  // multipart endpoint, funnels into the same review pipeline.
+  // File-mode submit. Picks a file (image or PDF), uploads it to the
+  // /voice/command/parse endpoint, funnels into the same review pipeline.
   async function onSubmitFile(file: PickedFile) {
     if (phase === "uploading") return;
     Keyboard.dismiss();
     setError(null);
     setPhase("uploading");
     try {
-      const result = await uploadFileCommand(file);
-      setState({
-        transcript: result.transcription.transcript,
-        result,
-      });
-      setDraft(buildDraft(result));
-      if (result.transaction || result.recurring) {
-        bumpRefresh();
-      }
+      const parsed = await uploadFileCommand(file);
+      setState({ transcript: parsed.transcript, parsed });
+      setDraft(buildDraft(parsed));
       setPhase("done");
     } catch (err) {
       const msg =
@@ -234,19 +249,11 @@ export default function VoiceModal() {
       }
       const finalUri = await waitForRecordingBytes(uri);
       console.log("[voice] uploading", { uri: finalUri });
-      const result = await uploadVoiceCommand(finalUri);
-      setState({
-        transcript: result.transcription.transcript,
-        result,
-      });
-      setDraft(buildDraft(result));
-      // Notify the rest of the app to re-fetch. Any screen whose effect
-      // deps include the refresh tick will pull fresh server data the next
-      // time it renders — so when the user dismisses this modal, Home,
-      // Activity, Analytics, etc. already reflect the new transaction.
-      if (result.transaction || result.recurring) {
-        bumpRefresh();
-      }
+      const parsed = await uploadVoiceCommand(finalUri);
+      setState({ transcript: parsed.transcript, parsed });
+      setDraft(buildDraft(parsed));
+      // No bumpRefresh here — parse writes nothing. Refresh happens
+      // after commit succeeds in onSaveChanges.
       setPhase("done");
     } catch (err) {
       console.error("[voice] upload failed", err);
@@ -264,26 +271,17 @@ export default function VoiceModal() {
   }
 
   async function onDiscard() {
-    if (!state) {
-      close();
-      return;
-    }
-    setPhase("discarding");
-    try {
-      await rollbackResult(state.result);
-    } catch {
-      // soft-fail; user can manually delete later if needed
-    }
-    bumpRefresh();
+    // Parse wrote nothing to the DB, so discard is just a local-state
+    // reset. No API call, no orphan cleanup needed.
     close();
   }
 
-  // Apply any user edits in the draft on top of the server-created records.
-  // Server already created the rows from the AI parse — Save just PATCHes
-  // them into the user's preferred shape. If they demoted recurring → one-off
-  // we delete the recurring row but keep the first txn.
+  // Build the final draft from local state and POST it to /voice/commit.
+  // Server writes the txn (and optional recurring rule) atomically. No
+  // PATCH/DELETE dance — the parse phase wrote nothing, so there's
+  // nothing to update in place.
   async function onSaveChanges() {
-    if (!state || !draft) {
+    if (!state || !draft || !state.parsed.draft) {
       close();
       return;
     }
@@ -291,12 +289,6 @@ export default function VoiceModal() {
     setSaving(true);
     setError(null);
     try {
-      const txnRaw = state.result.transaction as
-        | { id?: string }
-        | null
-        | undefined;
-      const recurring = state.result.recurring;
-
       const amountNum = Number(draft.amount);
       if (!draft.merchantName.trim() || !(amountNum > 0)) {
         setError("Merchant and a positive amount are required.");
@@ -304,56 +296,34 @@ export default function VoiceModal() {
         return;
       }
 
-      // The recurring rule and its first-occurrence transaction share
-      // merchant + amount + type, so push the same patch to both when
-      // both exist.
-      const txnPatch = {
+      const intervalNum = parseInt(draft.interval, 10);
+      const interval =
+        Number.isFinite(intervalNum) && intervalNum > 0 ? intervalNum : 1;
+
+      // Compute recurrence start_date. If the user wants to log today's
+      // first occurrence, start = today (server inline-materializes the
+      // first txn). Otherwise start = next cycle so the rule kicks in
+      // later without double-logging today.
+      let recurrence: VoiceCommandDraft["recurrence"] = null;
+      if (draft.isRecurring) {
+        recurrence = {
+          frequency: draft.frequency,
+          interval,
+          start_date: draft.logFirstOccurrence
+            ? todayIso()
+            : nextCycleIso(draft.frequency, interval),
+        };
+      }
+
+      const commitDraft: VoiceCommandDraft = {
+        ...state.parsed.draft,
         merchant_name: draft.merchantName.trim(),
         amount: amountNum,
         transaction_type: draft.type,
-      } as const;
+        recurrence,
+      };
 
-      if (txnRaw?.id) {
-        await updateTransaction(txnRaw.id, txnPatch);
-      }
-
-      if (recurring) {
-        if (!draft.isRecurring) {
-          // Demote to one-off: delete the rule, leave first txn.
-          await deleteRecurring(recurring.id);
-        } else {
-          const intervalNum = parseInt(draft.interval, 10);
-          await updateRecurring(recurring.id, {
-            merchant_name: draft.merchantName.trim(),
-            amount: amountNum,
-            transaction_type: draft.type,
-            frequency: draft.frequency,
-            interval:
-              Number.isFinite(intervalNum) && intervalNum > 0
-                ? intervalNum
-                : 1,
-          });
-        }
-      } else if (draft.isRecurring) {
-        // Voice didn't detect a cadence but the user flipped the toggle on
-        // post-hoc. Create the rule now. log_first_occurrence is false
-        // because the existing one-off txn IS the first occurrence — we
-        // don't want the backend to generate a duplicate.
-        const intervalNum = parseInt(draft.interval, 10);
-        await createRecurring({
-          merchant_name: draft.merchantName.trim(),
-          amount: amountNum,
-          transaction_type: draft.type,
-          payment_method: "card",
-          frequency: draft.frequency,
-          interval:
-            Number.isFinite(intervalNum) && intervalNum > 0
-              ? intervalNum
-              : 1,
-          log_first_occurrence: false,
-        });
-      }
-
+      await commitVoiceCommand(commitDraft);
       bumpRefresh();
       close();
     } catch (err) {
@@ -363,17 +333,9 @@ export default function VoiceModal() {
     }
   }
 
-  // "Re-record" — wipe whatever the server saved so we don't leave orphan
-  // rows behind, then drop back to a fresh recording state.
+  // Re-record / discard / start-over. Parse wrote nothing to the DB, so
+  // these all collapse to a local-state reset.
   async function onReRecord() {
-    if (state) {
-      try {
-        await rollbackResult(state.result);
-        bumpRefresh();
-      } catch {
-        // best-effort cleanup; carry on with re-record
-      }
-    }
     setState(null);
     setDraft(null);
     setError(null);
@@ -421,9 +383,9 @@ export default function VoiceModal() {
               : phase === "discarding"
                 ? "Discarding…"
                 : phase === "done"
-                  ? state?.result.recurring
+                  ? state?.parsed.draft?.recurrence
                     ? "Review recurring rule"
-                    : state?.result.transaction
+                    : state?.parsed.draft
                       ? "Review transaction"
                       : "Got it"
                   : permissionDenied
@@ -602,7 +564,7 @@ async function startRecording(
   }
 }
 
-async function uploadVoiceCommand(uri: string): Promise<VoiceCommandResult> {
+async function uploadVoiceCommand(uri: string): Promise<VoiceParseResponse> {
   // In Expo Go, expo-audio writes the recording to its own private cache
   // (/data/user/0/host.exp.exponent/cache/Audio/...). Expo-file-system's
   // native uploader can't open that path cross-module and bails with
@@ -610,7 +572,7 @@ async function uploadVoiceCommand(uri: string): Promise<VoiceCommandResult> {
   // (a path expo-file-system DOES have access to), then upload from
   // there. Clean up after either outcome.
   const token = getAccessToken();
-  const url = `${BASE_URL}/voice/command`;
+  const url = `${BASE_URL}/voice/command/parse`;
 
   if (!cacheDirectory) {
     throw new Error("FileSystem.cacheDirectory unavailable on this platform.");
@@ -682,7 +644,7 @@ async function uploadVoiceCommand(uri: string): Promise<VoiceCommandResult> {
       `Server returned ${result.status} with non-JSON body: ${result.body.slice(0, 200)}`,
     );
   }
-  const json = parsed as VoiceCommandResult & {
+  const json = parsed as VoiceParseResponse & {
     detail?: { code?: string; message?: string };
   } | null;
 
@@ -701,10 +663,10 @@ async function uploadVoiceCommand(uri: string): Promise<VoiceCommandResult> {
       `Voice command failed (HTTP ${result.status})`,
     );
   }
-  return json as VoiceCommandResult;
+  return json as VoiceParseResponse;
 }
 
-async function uploadFileCommand(file: PickedFile): Promise<VoiceCommandResult> {
+async function uploadFileCommand(file: PickedFile): Promise<VoiceParseResponse> {
   // Receipt / bill upload. Same multipart shape as voice but the field
   // is "file" (matches the backend `UploadFile = File(...)` param name)
   // and the URL is the new /command/file endpoint.
@@ -713,7 +675,7 @@ async function uploadFileCommand(file: PickedFile): Promise<VoiceCommandResult> 
   // already copied the selection into our cache dir, so the URI passed
   // in is one we can read from cross-module.
   const token = getAccessToken();
-  const url = `${BASE_URL}/voice/command/file`;
+  const url = `${BASE_URL}/voice/command/parse`;
 
   // Sanity-check size before we ship it across the LAN. Matches the
   // backend's MAX_FILE_BYTES so the user gets a clean local error
@@ -748,7 +710,7 @@ async function uploadFileCommand(file: PickedFile): Promise<VoiceCommandResult> 
     );
   }
   const json = parsed as
-    | (VoiceCommandResult & {
+    | (VoiceParseResponse & {
         detail?: { code?: string; message?: string };
       })
     | null;
@@ -768,7 +730,7 @@ async function uploadFileCommand(file: PickedFile): Promise<VoiceCommandResult> 
       `File command failed (HTTP ${result.status})`,
     );
   }
-  return json as VoiceCommandResult;
+  return json as VoiceParseResponse;
 }
 
 // -- pieces ------------------------------------------------------------------
@@ -1169,52 +1131,34 @@ function Waveform({ active }: { active: boolean }) {
   );
 }
 
-function buildDraft(result: VoiceCommandResult): VoiceDraft {
-  // Result shapes: a transaction-only result has `transaction` set; a
-  // cadence-detected result has both `transaction` (first occurrence) AND
-  // `recurring`. We prefer the recurring row's fields for the shared
-  // pieces because they're typed (RecurringResponse) vs the loose
-  // Record<string, unknown> on transaction.
-  const txn = result.transaction as
-    | {
-        merchant_name?: string;
-        amount?: number | string;
-        transaction_type?: string;
-      }
-    | null
-    | undefined;
-  const r = result.recurring;
-  const merchant = r?.merchant_name ?? txn?.merchant_name ?? "";
-  const amount = String(r?.amount ?? txn?.amount ?? "0");
-  const type =
-    (r?.transaction_type as "expense" | "income" | undefined) ??
-    (txn?.transaction_type as "expense" | "income" | undefined) ??
-    "expense";
+function buildDraft(parsed: VoiceParseResponse): VoiceDraft {
+  // The parse response carries either a fully-resolved draft (when
+  // intent=add_transaction) or no draft (unknown intent, error). Map
+  // the draft's flat shape into the modal's editable VoiceDraft and
+  // surface any detected recurrence via the isRecurring toggle.
+  const d = parsed.draft;
+  if (!d) {
+    return {
+      merchantName: "",
+      amount: "0",
+      type: "expense",
+      isRecurring: false,
+      frequency: "monthly",
+      interval: "1",
+      logFirstOccurrence: true,
+    };
+  }
   return {
-    merchantName: merchant,
-    amount,
-    type,
-    isRecurring: !!r,
+    merchantName: d.merchant_name,
+    amount: String(d.amount),
+    type: d.transaction_type,
+    isRecurring: !!d.recurrence,
     frequency:
-      (r?.frequency as VoiceDraft["frequency"] | undefined) ?? "monthly",
-    interval: String(r?.interval ?? 1),
+      (d.recurrence?.frequency as VoiceDraft["frequency"] | undefined) ??
+      "monthly",
+    interval: String(d.recurrence?.interval ?? 1),
     logFirstOccurrence: true,
   };
-}
-
-// Undo the server-side records this voice command produced. Used for
-// both Discard and Re-record.
-async function rollbackResult(result: VoiceCommandResult): Promise<void> {
-  const txn = result.transaction as { id?: string } | null | undefined;
-  const recurring = result.recurring;
-  // Delete recurring first so the cascade doesn't double-delete the
-  // first-occurrence transaction.
-  if (recurring?.id) {
-    await deleteRecurring(recurring.id).catch(() => {});
-  }
-  if (txn?.id) {
-    await deleteTransaction(txn.id).catch(() => {});
-  }
 }
 
 interface ReviewFormProps {
@@ -1228,13 +1172,13 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   const [freqOpen, setFreqOpen] = useState(false);
 
-  if (state.result.error && !state.result.transaction && !state.result.recurring) {
+  if (state.parsed.error && !state.parsed.draft) {
     return (
       <View style={styles.resultWrap}>
         {state.transcript ? (
           <Text style={styles.transcript}>"{state.transcript}"</Text>
         ) : null}
-        <Text style={styles.errorInline}>{state.result.error}</Text>
+        <Text style={styles.errorInline}>{state.parsed.error}</Text>
       </View>
     );
   }
@@ -1290,7 +1234,7 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
 
       <View style={styles.formField}>
         <Text style={text.label}>
-          Amount · {state.result.currency || "USD"}
+          Amount · {state.parsed.currency || "USD"}
         </Text>
         <TextInput
           value={draft.amount}

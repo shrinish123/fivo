@@ -18,8 +18,13 @@ import {
   type ChatSessionResponse,
 } from "./schemas/chat";
 import {
+  voiceCommitResponse,
+  voiceParseResponse,
   voiceRecordListResponse,
   voiceTranscriptionResponse,
+  type VoiceCommandDraft,
+  type VoiceCommitResponse,
+  type VoiceParseResponse,
   type VoiceRecordListResponse,
   type VoiceTranscriptionResponse,
 } from "./schemas/voice";
@@ -415,67 +420,38 @@ export async function streamAssistantReply(
 }
 
 // === Voice ===
+//
+// Parse-then-commit flow. The single /voice/command/parse endpoint
+// handles text, audio, and file inputs uniformly and returns a Draft
+// (no DB writes). /voice/commit then persists the final edited draft.
+// /voice/transcribe stays as a chat-only speech-to-text helper.
 
-export interface VoiceCommandResult {
-  transcription: VoiceTranscriptionResponse;
-  intent: "add_transaction" | "query" | "unknown" | string;
-  slots: Record<string, unknown>;
-  transaction: Record<string, unknown> | null;
-  /** Set when the voice command spelled out a cadence ("monthly 200 netflix").
-   *  Includes the newly-created RecurringTransaction row. The first
-   *  occurrence is also materialized as a normal Transaction (linked via
-   *  recurring_transaction_id) but is not surfaced separately here. */
-  recurring?: RecurringResponse | null;
-  /** Currency the transaction was stored in (always = account currency).
-   *  Single-currency mode: spoken currency is intentionally ignored. */
-  currency: string | null;
-  error: string | null;
-}
-
-export async function sendVoiceCommand(
-  blob: Blob,
-  options?: { language?: string; filename?: string },
-): Promise<VoiceCommandResult> {
+export async function parseVoiceCommand(
+  input:
+    | { transcript: string }
+    | { audio: Blob; language?: string; filename?: string }
+    | { file: Blob; filename?: string },
+): Promise<VoiceParseResponse> {
   const form = new FormData();
-  const filename = options?.filename ?? guessFilename(blob.type);
-  form.append("audio", blob, filename);
-  if (options?.language) form.append("language", options.language);
-
-  // axios picks up the multipart boundary header automatically when given
-  // FormData. Auth + 401 refresh are handled by the shared interceptors.
-  const res = await http.post("/voice/command", form);
-  return res.data as VoiceCommandResult;
+  if ("transcript" in input) {
+    form.append("transcript", input.transcript);
+  } else if ("audio" in input) {
+    const filename = input.filename ?? guessFilename(input.audio.type);
+    form.append("audio", input.audio, filename);
+    if (input.language) form.append("language", input.language);
+  } else {
+    const filename = input.filename ?? guessFilename(input.file.type);
+    form.append("file", input.file, filename);
+  }
+  const res = await http.post("/voice/command/parse", form);
+  return voiceParseResponse.parse(res.data);
 }
 
-/**
- * Text equivalent of sendVoiceCommand — same downstream pipeline,
- * just skips the audio transcription step. Returns the same shape so
- * the review UI doesn't need to branch on input mode.
- */
-export async function sendTextCommand(
-  text: string,
-): Promise<VoiceCommandResult> {
-  const res = await http.post("/voice/command/text", { text });
-  return res.data as VoiceCommandResult;
-}
-
-/**
- * File-based command for web (receipt image / single-page PDF bill).
- * Mobile uses its own multipart uploader (`uploadAsync` from
- * `expo-file-system/legacy`) because RN's FormData refuses the
- * `{ uri, name, type }` shape that file URIs come back as, so this
- * axios-based path is web-only. Same result shape across all entry
- * points so the review UI doesn't branch.
- */
-export async function sendFileCommand(
-  blob: Blob,
-  options?: { filename?: string },
-): Promise<VoiceCommandResult> {
-  const form = new FormData();
-  const filename = options?.filename ?? guessFilename(blob.type);
-  form.append("file", blob, filename);
-  const res = await http.post("/voice/command/file", form);
-  return res.data as VoiceCommandResult;
+export async function commitVoiceCommand(
+  draft: VoiceCommandDraft,
+): Promise<VoiceCommitResponse> {
+  const res = await http.post("/voice/commit", { draft });
+  return voiceCommitResponse.parse(res.data);
 }
 
 export async function transcribeAudio(

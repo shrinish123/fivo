@@ -1,11 +1,23 @@
-"""Turn a transcript into a structured command (and optionally execute it)."""
+"""Parse-then-commit voice/text/file command pipeline.
+
+The flow is:
+  /voice/command/parse  → parse_voice_command()  → VoiceParseResponse (NO writes)
+  modal mutates draft locally
+  /voice/commit          → commit_voice_command() → VoiceCommitResponse (writes)
+
+Splitting this lets the modal show, edit, and discard a draft without
+ever creating orphan DB rows. The previous write-on-parse architecture
+caused duplicates whenever the modal grew new write surfaces (e.g.
+toggling Recurring on after voice didn't detect cadence) — the modal
+was editing live DB state, not local state.
+"""
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import uuid
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -13,6 +25,7 @@ from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import NotFoundError
 from app.models.account import Account
 from app.models.category import Category
 from app.schemas.recurring import (
@@ -23,6 +36,12 @@ from app.schemas.transaction import (
     PaymentMethod,
     TransactionCreate,
     TransactionType,
+)
+from app.schemas.voice import (
+    VoiceCommandDraft,
+    VoiceCommandRecurrence,
+    VoiceCommitResponse,
+    VoiceParseResponse,
 )
 from app.services import ai_service, recurring_service, transaction_service
 
@@ -279,20 +298,24 @@ async def _pick_category(
     return None
 
 
-async def execute_command(
+async def parse_voice_command(
     session: AsyncSession,
     user_id: uuid.UUID,
     transcript: str,
     *,
     user_default_currency: str = "USD",
-) -> dict[str, Any]:
-    """Parse + (best-effort) create a transaction. Returns:
-        { intent, slots, transaction (optional), error (optional) }
+) -> VoiceParseResponse:
+    """Parse a transcript into a fully-resolved VoiceCommandDraft.
+
+    NO DB WRITES — this is purely a proposal. The client edits the draft
+    in the review modal and POSTs it back to /commit to persist.
+
+    Account + category are resolved server-side so the draft is ready to
+    write as-is if the user just hits Save.
     """
-    # Fetch this user's visible categories (default + their own) up front so
-    # the LLM can pick `category_hint` verbatim from the real list. Without
-    # this, the LLM invented names like "Coffee" that _pick_category's
-    # substring search could never match against "Food & Dining".
+    # Pull category names for the LLM so it picks one verbatim from the
+    # real list instead of inventing "Coffee" that _pick_category's
+    # substring search can never match against "Food & Dining".
     cat_name_rows = await session.execute(
         select(Category.name).where(
             (Category.user_id == user_id) | (Category.user_id.is_(None))
@@ -303,35 +326,44 @@ async def execute_command(
     slots = await parse_intent(
         transcript, allowed_categories=allowed_category_names
     )
-    intent = slots.get("intent")
-    out: dict[str, Any] = {"intent": intent, "slots": slots, "transaction": None}
+    intent = slots.get("intent") or "unknown"
+
+    account = await _pick_account(session, user_id)
+    currency = account.currency if account else user_default_currency
+
+    response = VoiceParseResponse(
+        intent=intent,
+        draft=None,
+        transcript=transcript.strip(),
+        currency=currency,
+        error=None,
+    )
 
     if intent != "add_transaction":
-        return out
+        return response
+
+    if account is None:
+        response.error = "No active account to attach this transaction to."
+        return response
 
     raw_amount = slots.get("amount")
     if raw_amount is None or raw_amount <= 0:
-        out["error"] = "Could not determine an amount."
-        return out
+        response.error = "Could not determine an amount."
+        return response
 
-    # Coerce to a 2-decimal Decimal. LLMs sometimes hand back high-precision
-    # floats (e.g. 235439.4391) that violate `TransactionCreate.amount`'s
-    # decimal_places=2 constraint and would 500 the request otherwise.
+    # Coerce to a 2-decimal Decimal. LLMs sometimes return high-precision
+    # floats (e.g. 235439.4391) that violate TransactionCreate.amount's
+    # decimal_places=2 constraint.
     try:
         amount = Decimal(str(raw_amount)).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
     except (InvalidOperation, ValueError):
-        out["error"] = f"Could not parse amount '{raw_amount}'."
-        return out
+        response.error = f"Could not parse amount '{raw_amount}'."
+        return response
     if amount <= 0:
-        out["error"] = "Could not determine an amount."
-        return out
-
-    account = await _pick_account(session, user_id)
-    if account is None:
-        out["error"] = "No active account to attach this transaction to."
-        return out
+        response.error = "Could not determine an amount."
+        return response
 
     category = await _pick_category(session, user_id, slots.get("category_hint"))
     txn_type = slots.get("transaction_type") or "expense"
@@ -341,12 +373,11 @@ async def execute_command(
     except ValueError:
         ttype = TransactionType.EXPENSE
 
-    # Merchant fallback chain:
+    # Merchant fallback chain (unchanged):
     #   1) LLM-extracted merchant
-    #   2) LLM-extracted category hint (e.g. "Dinner" if user said "of dinner")
-    #   3) Heuristic re-parse from transcript (catches "of/on X" + first
-    #      content word patterns)
-    #   4) Income default ("Salary") or generic "Voice entry"
+    #   2) LLM category hint (e.g. "Dinner" → "Dinner")
+    #   3) Heuristic re-parse from transcript
+    #   4) Income default "Salary" or generic "Voice entry"
     merchant_label = (
         (slots.get("merchant") and str(slots["merchant"]).strip())
         or (slots.get("category_hint") and str(slots["category_hint"]).strip().title())
@@ -355,75 +386,119 @@ async def execute_command(
     )
 
     description = (slots.get("note") or transcript.strip())[:500]
-    recurrence = slots.get("recurrence")
 
-    # Recurring path — when the user explicitly mentioned a cadence we set up
-    # a rule AND (per the user's default) log today's occurrence as the first
-    # transaction. The frontend confirm modal can still surface this and let
-    # the user opt out before sending.
-    if isinstance(recurrence, dict) and recurrence.get("frequency"):
+    # Build the recurrence sub-object iff the LLM detected a cadence.
+    # start_date defaults to today; the modal can override (move forward
+    # for "schedule for later", same-day for "log + recur from today").
+    recurrence_obj: VoiceCommandRecurrence | None = None
+    rec = slots.get("recurrence")
+    if isinstance(rec, dict) and rec.get("frequency"):
         try:
-            freq = RecurrenceFrequency(str(recurrence["frequency"]).lower())
+            freq = RecurrenceFrequency(str(rec["frequency"]).lower())
         except ValueError:
             freq = None
         try:
-            interval = max(1, int(recurrence.get("interval") or 1))
+            interval = max(1, int(rec.get("interval") or 1))
         except (TypeError, ValueError):
             interval = 1
-
         if freq is not None:
-            try:
-                rule_data = RecurringCreate(
-                    account_id=account.id,
-                    merchant_name=merchant_label,
-                    category_id=(category.id if category else None),
-                    amount=amount,
-                    transaction_type=ttype,
-                    payment_method=PaymentMethod.CARD,
-                    description=description,
-                    frequency=freq,
-                    interval=interval,
-                    log_first_occurrence=True,
-                )
-                rule, first_txn = await recurring_service.create_recurring(
-                    session, user_id, rule_data
-                )
-            except PydanticValidationError as exc:
-                logger.warning("voice recurring validation failed: %s", exc)
-                out["error"] = (
-                    "Sorry, that recurring command couldn't be parsed cleanly."
-                )
-                return out
-
-            await session.commit()
-            out["recurring"] = json.loads(rule.model_dump_json())
-            # Surface the materialized first transaction so the modal can
-            # offer edit + discard alongside the rule.
-            if first_txn is not None:
-                out["transaction"] = json.loads(first_txn.model_dump_json())
-            out["currency"] = account.currency
-            return out
+            recurrence_obj = VoiceCommandRecurrence(
+                frequency=freq,
+                interval=interval,
+                start_date=datetime.now(UTC).date(),
+            )
 
     try:
-        create = TransactionCreate(
+        response.draft = VoiceCommandDraft(
             account_id=account.id,
-            merchant_name=merchant_label,
             category_id=(category.id if category else None),
+            merchant_name=merchant_label,
             amount=amount,
             transaction_type=ttype,
+            payment_method=PaymentMethod.CARD,
             description=description,
+            occurred_at=datetime.now(UTC),
+            recurrence=recurrence_obj,
         )
     except PydanticValidationError as exc:
-        # Surface schema errors as a user-facing message instead of 500ing
-        logger.warning("voice command validation failed: %s", exc)
-        out["error"] = "Sorry, that voice command couldn't be parsed cleanly."
-        return out
+        logger.warning("voice draft validation failed: %s", exc)
+        response.error = "Sorry, that voice command couldn't be parsed cleanly."
+        return response
 
-    txn = await transaction_service.create_transaction(session, user_id, create)
+    return response
+
+
+async def commit_voice_command(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    draft: VoiceCommandDraft,
+) -> VoiceCommitResponse:
+    """Persist a VoiceCommandDraft.
+
+    Outcomes:
+      - no recurrence → 1 txn (unlinked)
+      - recurrence with start_date <= today → 1 rule + 1 txn (linked, the
+        rule's inline-materialized first occurrence)
+      - recurrence with start_date > today → 1 rule (future) + 1 standalone
+        unlinked txn for the current expense the user is logging now
+    """
+    today = datetime.now(UTC).date()
+
+    # Ownership check on account.
+    owner_ok = await session.scalar(
+        select(Account.id).where(
+            Account.id == draft.account_id,
+            Account.user_id == user_id,
+            Account.is_active.is_(True),
+        )
+    )
+    if not owner_ok:
+        raise NotFoundError("Account", str(draft.account_id))
+
+    txn_create = TransactionCreate(
+        account_id=draft.account_id,
+        merchant_name=draft.merchant_name,
+        category_id=draft.category_id,
+        amount=draft.amount,
+        transaction_type=draft.transaction_type,
+        payment_method=draft.payment_method,
+        description=draft.description,
+        occurred_at=draft.occurred_at,
+    )
+
+    if draft.recurrence is None:
+        # Plain one-off.
+        txn = await transaction_service.create_transaction(
+            session, user_id, txn_create
+        )
+        await session.commit()
+        return VoiceCommitResponse(transaction=txn, recurring=None)
+
+    # Recurring path. Build the rule. start_date drives whether the rule
+    # also inline-materializes its first occurrence.
+    rule_data = RecurringCreate(
+        account_id=draft.account_id,
+        merchant_name=draft.merchant_name,
+        category_id=draft.category_id,
+        amount=draft.amount,
+        transaction_type=draft.transaction_type,
+        payment_method=draft.payment_method,
+        description=draft.description,
+        frequency=draft.recurrence.frequency,
+        interval=draft.recurrence.interval,
+        start_date=draft.recurrence.start_date,
+    )
+    rule, first_txn = await recurring_service.create_recurring(
+        session, user_id, rule_data
+    )
+
+    if first_txn is None:
+        # Rule scheduled to start later. The user is logging today's
+        # expense NOW, so persist that as a standalone (unlinked) txn.
+        # The rule will start firing on its own when start_date arrives.
+        first_txn = await transaction_service.create_transaction(
+            session, user_id, txn_create
+        )
+
     await session.commit()
-
-    out["transaction"] = json.loads(txn.model_dump_json())
-    # Single-currency mode: the amount is always in the account's currency.
-    # We no longer detect a spoken currency — see voice_command_service prompt.
-    out["currency"] = account.currency
-    return out
+    return VoiceCommitResponse(transaction=first_txn, recurring=rule)
