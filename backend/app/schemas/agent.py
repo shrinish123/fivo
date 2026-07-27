@@ -1,0 +1,73 @@
+"""Agent API schemas — request bodies + session/message responses.
+
+SSE events flow over the wire as ``event: <type>\\ndata: <json>\\n\\n``
+frames; the per-event payload shapes live here as TypedDicts on the
+JS side (``packages/api/src/schemas/agent.ts``) and as constants here
+on the Python side so the router stays type-safe.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AgentSessionCreate(BaseModel):
+    """POST /agent/sessions body. Title auto-generates on first user msg."""
+
+    title: str | None = Field(default=None, max_length=200)
+
+
+class AgentSessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str | None
+    kind: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentMessageResponse(BaseModel):
+    """Full replay shape — basic chat fields plus the agent tool trace."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    session_id: uuid.UUID
+    role: str
+    content: str
+    tool_uses: list[dict[str, Any]] | None
+    tool_results: list[dict[str, Any]] | None
+    created_at: datetime
+
+
+class AgentMessageListResponse(BaseModel):
+    session_id: uuid.UUID
+    messages: list[AgentMessageResponse]
+
+
+class AgentTurnRequest(BaseModel):
+    """POST /agent/messages body. ``session_id`` may be omitted on the
+    very first turn — the service creates a new session and returns it
+    in the first ``message.created`` event."""
+
+    session_id: uuid.UUID | None = None
+    content: str = Field(min_length=1, max_length=8000)
+
+
+# SSE event type literals — kept here for symmetry with the zod schema
+# in ``packages/api/src/schemas/agent.ts``.
+SSEEventType = Literal[
+    "message.created",
+    "text.delta",
+    "tool.start",
+    "tool.result",
+    "card.proposal",
+    "workspace.update",
+    "error",
+    "done",
+]

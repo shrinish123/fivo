@@ -29,8 +29,18 @@ celery_app.conf.update(
         "fivo.index_transaction": {"queue": "fivo"},
         "fivo.reindex_user": {"queue": "fivo"},
         "fivo.regenerate_insights": {"queue": "fivo"},
+        "fivo.expire_agent_proposals": {"queue": "fivo"},
     },
     task_always_eager=os.environ.get("FIVO_CELERY_EAGER") == "1",
+    # Nightly cleanup: flip stale 'proposed' agent proposals to 'expired'.
+    # 02:30 UTC keeps us well clear of the daily recurring-materialize tick.
+    beat_schedule={
+        "expire-agent-proposals-nightly": {
+            "task": "fivo.expire_agent_proposals",
+            "schedule": 24 * 60 * 60,  # seconds
+            "options": {"queue": "fivo"},
+        },
+    },
 )
 
 
@@ -70,9 +80,7 @@ def reindex_user_task(user_id: str, limit: int | None = None) -> int:
 
     async def _do() -> int:
         async with async_session_factory() as session:
-            return await indexer.index_user_transactions(
-                session, uuid.UUID(user_id), limit=limit
-            )
+            return await indexer.index_user_transactions(session, uuid.UUID(user_id), limit=limit)
 
     return _run_sync(_do())
 
@@ -88,5 +96,19 @@ def regenerate_insights_task(user_id: str, month: str | None = None) -> int:
                 session, uuid.UUID(user_id), month=month
             )
             return len(items)
+
+    return _run_sync(_do())
+
+
+@celery_app.task(name="fivo.expire_agent_proposals")
+def expire_agent_proposals_task() -> int:
+    """Nightly sweep: flip status='proposed' AND expires_at < now() to
+    'expired'. Returns the count of rows flipped."""
+    from app.core.database import async_session_factory
+    from app.services import agent_service
+
+    async def _do() -> int:
+        async with async_session_factory() as session:
+            return await agent_service.expire_stale_proposals(session)
 
     return _run_sync(_do())

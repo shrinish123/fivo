@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.accounts import router as accounts_router
+from app.api.agent import router as agent_router
 from app.api.analytics import router as analytics_router
 from app.api.auth import router as auth_router
 from app.api.budgets import router as budgets_router
@@ -28,6 +29,7 @@ api_router.include_router(transactions_router)
 api_router.include_router(onboarding_budget_router)
 api_router.include_router(budgets_router)
 api_router.include_router(chat_router)
+api_router.include_router(agent_router)
 api_router.include_router(voice_router)
 api_router.include_router(analytics_router)
 api_router.include_router(insights_router)

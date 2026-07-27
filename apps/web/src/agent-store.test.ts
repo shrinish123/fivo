@@ -1,0 +1,317 @@
+/**
+ * Agent store reducer tests.
+ *
+ * The store lives in `@fivo/store/agent-store` but we host its unit tests
+ * here because web already has vitest wired up. We exercise the reducer
+ * by mocking `@fivo/api`'s `streamAgentTurn` to drive synthetic SSE events
+ * through the store, then asserting the resulting state.
+ */
+import { act } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentEvent, AgentStreamHandlers } from "@fivo/api";
+
+vi.mock("@fivo/api", async () => {
+  return {
+    streamAgentTurn: vi.fn(),
+    listAgentSessions: vi.fn(async () => []),
+    listAgentMessages: vi.fn(),
+    commitAgentProposal: vi.fn(),
+    cancelAgentProposal: vi.fn(),
+  };
+});
+
+import {
+  cancelAgentProposal,
+  commitAgentProposal,
+  listAgentMessages,
+  streamAgentTurn,
+} from "@fivo/api";
+import { useAgentStore } from "@fivo/store";
+
+const mockedStream = vi.mocked(streamAgentTurn);
+const mockedList = vi.mocked(listAgentMessages);
+const mockedCommit = vi.mocked(commitAgentProposal);
+const mockedCancel = vi.mocked(cancelAgentProposal);
+
+function driveStream(events: AgentEvent[]) {
+  mockedStream.mockImplementationOnce(
+    async (_req, handlers: AgentStreamHandlers) => {
+      for (const e of events) handlers.onEvent(e);
+    },
+  );
+}
+
+beforeEach(() => {
+  useAgentStore.setState({
+    sessionId: null,
+    sessions: [],
+    messages: [],
+    currentTurn: null,
+  });
+  mockedStream.mockReset();
+  mockedList.mockReset();
+  mockedCommit.mockReset();
+  mockedCancel.mockReset();
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("agent store reducer", () => {
+  it("accumulates text.delta into currentTurn.text", async () => {
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000aaa",
+        session_id: "00000000-0000-0000-0000-000000000bbb",
+      },
+      { type: "text.delta", delta: "Hello " },
+      { type: "text.delta", delta: "world." },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000aaa" },
+    ]);
+
+    await act(async () => {
+      await useAgentStore.getState().startTurn("hi there");
+    });
+
+    const state = useAgentStore.getState();
+    expect(state.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(state.messages[1].content).toBe("Hello world.");
+    expect(state.currentTurn).toBeNull();
+    expect(state.sessionId).toBe("00000000-0000-0000-0000-000000000bbb");
+  });
+
+  it("pairs tool.start + tool.result by tool_id", async () => {
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000ccc",
+        session_id: "00000000-0000-0000-0000-000000000ddd",
+      },
+      {
+        type: "tool.start",
+        tool_id: "t1",
+        name: "list_transactions",
+        args_preview: { limit: 5 },
+        step_summary: "Looking at recent spends",
+      },
+      {
+        type: "tool.result",
+        tool_id: "t1",
+        summary: "Found 5 transactions",
+        ok: true,
+      },
+      { type: "text.delta", delta: "Here you go." },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000ccc" },
+    ]);
+
+    await act(async () => {
+      await useAgentStore.getState().startTurn("show last 5");
+    });
+
+    const assistant = useAgentStore.getState().messages[1];
+    expect(assistant.toolSteps).toHaveLength(1);
+    expect(assistant.toolSteps[0]).toMatchObject({
+      toolId: "t1",
+      name: "list_transactions",
+      status: "ok",
+      resultSummary: "Found 5 transactions",
+    });
+  });
+
+  it("captures error events on currentTurn before done", async () => {
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000eee",
+        session_id: "00000000-0000-0000-0000-000000000fff",
+      },
+      {
+        type: "error",
+        code: "groq_error",
+        message: "upstream 500",
+        retriable: true,
+      },
+    ]);
+
+    await act(async () => {
+      await useAgentStore.getState().startTurn("hello");
+    });
+
+    const state = useAgentStore.getState();
+    expect(state.currentTurn?.error).toMatchObject({
+      code: "groq_error",
+      message: "upstream 500",
+      retriable: true,
+    });
+    // No `done` arrived — currentTurn stays non-null, no assistant
+    // message gets appended.
+    expect(state.messages.map((m) => m.role)).toEqual(["user"]);
+  });
+
+  it("flips proposal status on confirmProposal success", async () => {
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000aaa",
+        session_id: "00000000-0000-0000-0000-000000000bbb",
+      },
+      {
+        type: "card.proposal",
+        proposal_id: "00000000-0000-0000-0000-000000000ccc",
+        kind: "recurring",
+        payload: {
+          merchant_name: "Netflix",
+          amount: "199",
+          frequency: "monthly",
+        },
+      },
+      { type: "text.delta", delta: "Drafted." },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000aaa" },
+    ]);
+
+    await act(async () => {
+      await useAgentStore.getState().startTurn("netflix 199 monthly");
+    });
+
+    const assistantMsg = useAgentStore.getState().messages[1];
+    expect(assistantMsg.proposal?.status).toBe("proposed");
+    expect(assistantMsg.proposal?.proposalId).toBe(
+      "00000000-0000-0000-0000-000000000ccc",
+    );
+
+    mockedCommit.mockResolvedValueOnce({
+      proposal: {
+        id: "00000000-0000-0000-0000-000000000ccc",
+        session_id: "00000000-0000-0000-0000-000000000bbb",
+        message_id: "00000000-0000-0000-0000-000000000aaa",
+        kind: "recurring",
+        payload: {},
+        status: "committed",
+        result_id: "00000000-0000-0000-0000-000000000ddd",
+        committed_at: "2026-06-14T12:00:00Z",
+        expires_at: "2026-06-15T12:00:00Z",
+        created_at: "2026-06-14T11:00:00Z",
+      },
+      resource: { id: "00000000-0000-0000-0000-000000000ddd" },
+    });
+
+    await act(async () => {
+      await useAgentStore
+        .getState()
+        .confirmProposal("00000000-0000-0000-0000-000000000ccc", {
+          amount: "229",
+        });
+    });
+
+    expect(mockedCommit).toHaveBeenCalledWith(
+      "00000000-0000-0000-0000-000000000ccc",
+      { amount: "229" },
+    );
+    const updated = useAgentStore.getState().messages[1];
+    expect(updated.proposal?.status).toBe("committed");
+  });
+
+  it("flips proposal status on cancelProposal success", async () => {
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000eee",
+        session_id: "00000000-0000-0000-0000-000000000fff",
+      },
+      {
+        type: "card.proposal",
+        proposal_id: "00000000-0000-0000-0000-000000000111",
+        kind: "recurring",
+        payload: {},
+      },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000eee" },
+    ]);
+    await act(async () => {
+      await useAgentStore.getState().startTurn("draft something");
+    });
+
+    mockedCancel.mockResolvedValueOnce({
+      proposal: {
+        id: "00000000-0000-0000-0000-000000000111",
+        session_id: "00000000-0000-0000-0000-000000000fff",
+        message_id: null,
+        kind: "recurring",
+        payload: {},
+        status: "cancelled",
+        result_id: null,
+        committed_at: null,
+        expires_at: "2026-06-15T12:00:00Z",
+        created_at: "2026-06-14T11:00:00Z",
+      },
+    });
+
+    await act(async () => {
+      await useAgentStore
+        .getState()
+        .cancelProposal("00000000-0000-0000-0000-000000000111");
+    });
+
+    const msg = useAgentStore.getState().messages[1];
+    expect(msg.proposal?.status).toBe("cancelled");
+    expect(mockedCancel).toHaveBeenCalledWith(
+      "00000000-0000-0000-0000-000000000111",
+    );
+  });
+
+  it("hydrates a session replay through loadSession", async () => {
+    mockedList.mockResolvedValueOnce({
+      session_id: "00000000-0000-0000-0000-000000000111",
+      messages: [
+        {
+          id: "00000000-0000-0000-0000-000000000222",
+          session_id: "00000000-0000-0000-0000-000000000111",
+          role: "user",
+          content: "what did I spend?",
+          tool_uses: null,
+          tool_results: null,
+          created_at: "2026-06-14T10:00:00Z",
+        },
+        {
+          id: "00000000-0000-0000-0000-000000000333",
+          session_id: "00000000-0000-0000-0000-000000000111",
+          role: "assistant",
+          content: "You spent ₹1,200.",
+          tool_uses: [
+            {
+              tool_use_id: "u1",
+              name: "list_transactions",
+              args: {},
+              step_summary: "Reading spends",
+            },
+          ],
+          tool_results: [
+            {
+              tool_use_id: "u1",
+              result: { summary: "Found 3 transactions" },
+              ok: true,
+            },
+          ],
+          created_at: "2026-06-14T10:00:05Z",
+        },
+      ],
+    });
+
+    await act(async () => {
+      await useAgentStore
+        .getState()
+        .loadSession("00000000-0000-0000-0000-000000000111");
+    });
+
+    const state = useAgentStore.getState();
+    expect(state.sessionId).toBe("00000000-0000-0000-0000-000000000111");
+    expect(state.messages).toHaveLength(2);
+    expect(state.messages[1].toolSteps[0]).toMatchObject({
+      toolId: "u1",
+      name: "list_transactions",
+      status: "ok",
+      resultSummary: "Found 3 transactions",
+    });
+  });
+});
