@@ -145,7 +145,8 @@ export function OnboardingModal({ onComplete }: Props) {
               Set a monthly budget?
             </h2>
             <p className="text-sm text-on-surface-variant mb-6 leading-relaxed">
-              Optional. We'll show your spend vs this number on the dashboard.
+              Optional. We&apos;ll show your spend vs this number on the
+              dashboard.
               You can add per-category and weekly budgets later from the
               Budgets page.
             </p>

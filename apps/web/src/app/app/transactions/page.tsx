@@ -14,7 +14,7 @@ import {
   type TransactionUpdate,
   type TransactionResponse,
 } from "@fivo/api";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { InsightsFeedCard } from "@/components/insights-feed-card";
 import { Tooltip } from "@/components/tooltip";
@@ -965,7 +965,7 @@ function EditTransactionModal({
                 Distribute budget impact
               </p>
               <p className="text-[11px] text-on-surface-variant">
-                Spread the budget effect across months. Doesn't change the
+                Spread the budget effect across months. Doesn&apos;t change the
                 amount, date, or balance.
               </p>
             </div>

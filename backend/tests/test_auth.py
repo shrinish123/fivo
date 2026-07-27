@@ -34,9 +34,7 @@ async def test_signup_login_me_round_trip(client):
     assert login.status_code == 200
     token = login.json()["access_token"]
 
-    me = await client.get(
-        "/api/v1/users/me", headers={"Authorization": f"Bearer {token}"}
-    )
+    me = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert me.json()["email"] == email
 
@@ -52,23 +50,17 @@ async def test_google_signin_disabled_without_client_id(client, monkeypatch):
     from app.services import auth_service
 
     monkeypatch.setattr(auth_service.settings, "google_client_id", "")
-    resp = await client.post(
-        "/api/v1/auth/google", json={"id_token": "fake-token-too-short"}
-    )
+    resp = await client.post("/api/v1/auth/google", json={"id_token": "fake-token-too-short"})
     assert resp.status_code == 503
     assert resp.json()["detail"]["code"] == "GOOGLE_AUTH_DISABLED"
 
 
-async def test_google_signin_creates_new_user_from_verified_token(
-    client, monkeypatch
-):
+async def test_google_signin_creates_new_user_from_verified_token(client, monkeypatch):
     """First Google sign-in: no existing user with this email → creates the
     user + default account and returns tokens."""
     from app.services import auth_service
 
-    monkeypatch.setattr(
-        auth_service.settings, "google_client_id", "test-client-id"
-    )
+    monkeypatch.setattr(auth_service.settings, "google_client_id", "test-client-id")
 
     def fake_verify(token: str) -> dict:
         # Pretend Google verified this token and gave us back claims
@@ -82,9 +74,7 @@ async def test_google_signin_creates_new_user_from_verified_token(
 
     monkeypatch.setattr(auth_service, "_verify_google_id_token", fake_verify)
 
-    resp = await client.post(
-        "/api/v1/auth/google", json={"id_token": "any-token-since-mocked"}
-    )
+    resp = await client.post("/api/v1/auth/google", json={"id_token": "any-token-since-mocked"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["user"]["email"] == "new-google-user@example.com"
@@ -110,9 +100,7 @@ async def test_google_signin_links_to_existing_email(client, monkeypatch):
     assert signup.status_code == 201
     user_id_before = signup.json()["user"]["id"]
 
-    monkeypatch.setattr(
-        auth_service.settings, "google_client_id", "test-client-id"
-    )
+    monkeypatch.setattr(auth_service.settings, "google_client_id", "test-client-id")
 
     def fake_verify(token: str) -> dict:
         return {
@@ -125,9 +113,7 @@ async def test_google_signin_links_to_existing_email(client, monkeypatch):
 
     monkeypatch.setattr(auth_service, "_verify_google_id_token", fake_verify)
 
-    resp = await client.post(
-        "/api/v1/auth/google", json={"id_token": "any-token-since-mocked"}
-    )
+    resp = await client.post("/api/v1/auth/google", json={"id_token": "any-token-since-mocked"})
     assert resp.status_code == 200
     # Same user, no duplicate created
     assert resp.json()["user"]["id"] == user_id_before
@@ -138,9 +124,7 @@ async def test_google_signin_rejects_unverified_email(client, monkeypatch):
     since email is our matching key."""
     from app.services import auth_service
 
-    monkeypatch.setattr(
-        auth_service.settings, "google_client_id", "test-client-id"
-    )
+    monkeypatch.setattr(auth_service.settings, "google_client_id", "test-client-id")
 
     def fake_verify(token: str) -> dict:
         # google.oauth2 won't ever raise on email_verified=False, but our
@@ -152,7 +136,5 @@ async def test_google_signin_rejects_unverified_email(client, monkeypatch):
 
     monkeypatch.setattr(auth_service, "_verify_google_id_token", fake_verify)
 
-    resp = await client.post(
-        "/api/v1/auth/google", json={"id_token": "any-token-since-mocked"}
-    )
+    resp = await client.post("/api/v1/auth/google", json={"id_token": "any-token-since-mocked"})
     assert resp.status_code == 401

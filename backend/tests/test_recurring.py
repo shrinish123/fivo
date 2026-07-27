@@ -6,23 +6,27 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-
 # ---------- heuristic recurrence parser ----------
+
 
 def test_detect_recurrence_core_keywords():
     from app.services.voice_command_service import _detect_recurrence
 
     assert _detect_recurrence("monthly 200 netflix") == {
-        "frequency": "monthly", "interval": 1,
+        "frequency": "monthly",
+        "interval": 1,
     }
     assert _detect_recurrence("weekly grocery 1500") == {
-        "frequency": "weekly", "interval": 1,
+        "frequency": "weekly",
+        "interval": 1,
     }
     assert _detect_recurrence("daily coffee 5") == {
-        "frequency": "daily", "interval": 1,
+        "frequency": "daily",
+        "interval": 1,
     }
     assert _detect_recurrence("yearly insurance 12000") == {
-        "frequency": "yearly", "interval": 1,
+        "frequency": "yearly",
+        "interval": 1,
     }
 
 
@@ -30,19 +34,24 @@ def test_detect_recurrence_extras():
     from app.services.voice_command_service import _detect_recurrence
 
     assert _detect_recurrence("biweekly paycheck 50000") == {
-        "frequency": "weekly", "interval": 2,
+        "frequency": "weekly",
+        "interval": 2,
     }
     assert _detect_recurrence("fortnightly 100") == {
-        "frequency": "weekly", "interval": 2,
+        "frequency": "weekly",
+        "interval": 2,
     }
     assert _detect_recurrence("quarterly tax 5000") == {
-        "frequency": "monthly", "interval": 3,
+        "frequency": "monthly",
+        "interval": 3,
     }
     assert _detect_recurrence("annually domain 1500") == {
-        "frequency": "yearly", "interval": 1,
+        "frequency": "yearly",
+        "interval": 1,
     }
     assert _detect_recurrence("every other week 300") == {
-        "frequency": "weekly", "interval": 2,
+        "frequency": "weekly",
+        "interval": 2,
     }
 
 
@@ -50,10 +59,12 @@ def test_detect_recurrence_every_n_units():
     from app.services.voice_command_service import _detect_recurrence
 
     assert _detect_recurrence("every 3 months mutual fund 5000") == {
-        "frequency": "monthly", "interval": 3,
+        "frequency": "monthly",
+        "interval": 3,
     }
     assert _detect_recurrence("every two weeks salary") == {
-        "frequency": "weekly", "interval": 2,
+        "frequency": "weekly",
+        "interval": 2,
     }
     # No cadence -> None
     assert _detect_recurrence("spent 432 on dominos") is None
@@ -77,6 +88,7 @@ def test_heuristic_parse_no_recurrence_when_none_spoken():
 
 # ---------- service: _advance respects interval ----------
 
+
 def test_advance_monthly_interval_3():
     from app.services.recurring_service import _advance
 
@@ -99,6 +111,7 @@ def test_advance_month_end_edge_case():
 
 
 # ---------- end-to-end: CRUD via the API ----------
+
 
 async def _make_account(client) -> str:
     resp = await client.post(
@@ -141,8 +154,7 @@ async def test_create_recurring_with_first_occurrence(auth_client):
     txns = (await client.get("/api/v1/transactions")).json()
     rows = [t for g in txns["groups"] for t in g["transactions"]]
     assert any(
-        t["merchant_name"] == "Netflix"
-        and t["recurring_transaction_id"] == rule["id"]
+        t["merchant_name"] == "Netflix" and t["recurring_transaction_id"] == rule["id"]
         for t in rows
     )
 
@@ -157,9 +169,7 @@ async def test_create_recurring_with_future_start_does_not_log_today(auth_client
     await _make_account(client)
 
     today = datetime.utcnow().date()
-    next_month = (today.replace(day=1) + timedelta(days=32)).replace(
-        day=min(today.day, 28)
-    )
+    next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=min(today.day, 28))
 
     resp = await client.post(
         "/api/v1/recurring",
@@ -191,9 +201,7 @@ async def test_update_pause_resume_clamps_next_run(auth_client):
     await _make_account(client)
 
     today = datetime.utcnow().date()
-    next_month = (today.replace(day=1) + timedelta(days=32)).replace(
-        day=min(today.day, 28)
-    )
+    next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=min(today.day, 28))
 
     resp = await client.post(
         "/api/v1/recurring",
@@ -207,18 +215,14 @@ async def test_update_pause_resume_clamps_next_run(auth_client):
     rule_id = resp.json()["id"]
 
     # Pause it.
-    paused = await client.patch(
-        f"/api/v1/recurring/{rule_id}", json={"is_active": False}
-    )
+    paused = await client.patch(f"/api/v1/recurring/{rule_id}", json={"is_active": False})
     assert paused.json()["is_active"] is False
 
     # Manually back-date next_run_date by setting end_date in the past would
     # require a direct DB hit. Instead, verify reactivate alone doesn't push
     # the date *backwards*. (Today is already next_run_date, so this is a
     # weak check — kept as a regression guard for the clamp logic.)
-    resumed = await client.patch(
-        f"/api/v1/recurring/{rule_id}", json={"is_active": True}
-    )
+    resumed = await client.patch(f"/api/v1/recurring/{rule_id}", json={"is_active": True})
     assert resumed.json()["is_active"] is True
     today = datetime.utcnow().date().isoformat()
     assert resumed.json()["next_run_date"] >= today
@@ -284,8 +288,5 @@ async def test_materialize_due_is_idempotent(auth_client):
     assert r2.status_code == 200
 
     txns = (await client.get("/api/v1/transactions")).json()
-    rows = [
-        t for g in txns["groups"] for t in g["transactions"]
-        if t["merchant_name"] == "Idempo"
-    ]
+    rows = [t for g in txns["groups"] for t in g["transactions"] if t["merchant_name"] == "Idempo"]
     assert len(rows) == 1

@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(kane-cli:*)",
+      "Bash(npx kane-cli:*)",
+      "Bash(npx @testmuai/kane-cli-skill:*)",
+      "Bash(npx @testmuai/kane-cli:*)",
+      "Bash(eas-cli:*)",
+      "Bash(npx eas-cli:*)"
+    ]
+  }
+}

@@ -10,31 +10,17 @@ from app.core.database import Base, TimestampMixin, generate_uuid
 class User(TimestampMixin, Base):
     __tablename__ = "users"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        primary_key=True, default=generate_uuid
-    )
-    email: Mapped[str] = mapped_column(
-        String(255), unique=True, index=True, nullable=False
-    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    tier: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="free"
-    )
-    preferred_currency: Mapped[str] = mapped_column(
-        String(3), nullable=False, default="INR"
-    )
-    timezone: Mapped[str] = mapped_column(
-        String(50), nullable=False, default="UTC"
-    )
+    tier: Mapped[str] = mapped_column(String(30), nullable=False, default="free")
+    preferred_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
+    timezone: Mapped[str] = mapped_column(String(50), nullable=False, default="UTC")
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
-    )
-    onboarded_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Relationships
     accounts = relationship("Account", back_populates="user", lazy="selectin")

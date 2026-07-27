@@ -1,4 +1,3 @@
-import calendar
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -35,9 +34,7 @@ async def complete(
     - `monthly_budget_amount` upserts a single category_id=NULL Budget row
       for the user (the "overall monthly budget").
     """
-    user = (
-        await session.execute(select(User).where(User.id == user_id))
-    ).scalar_one()
+    user = (await session.execute(select(User).where(User.id == user_id))).scalar_one()
 
     # Locate the primary (or first) active account
     account_q = (
@@ -51,19 +48,14 @@ async def complete(
 
     if data.preferred_currency is not None:
         new_currency = data.preferred_currency.upper()
-        is_change = (
-            new_currency != user.preferred_currency
-            or new_currency != primary.currency
-        )
+        is_change = new_currency != user.preferred_currency or new_currency != primary.currency
         # Only block when the value would actually change. Submitting the
         # SAME currency must be a no-op even if the user has txns — the
         # modal sends this field on every submit, so a strict block makes
         # onboarding impossible for users who already recorded a txn.
         if is_change:
             if await _user_has_transactions(session, user_id):
-                raise ValidationError(
-                    "Cannot change currency after recording transactions."
-                )
+                raise ValidationError("Cannot change currency after recording transactions.")
             user.preferred_currency = new_currency
             primary.currency = new_currency
 
@@ -104,36 +96,40 @@ async def overall_budget_progress(
     session: AsyncSession, user_id: uuid.UUID
 ) -> BudgetOverallProgressResponse:
     # User + primary account (for currency)
-    user = (
-        await session.execute(select(User).where(User.id == user_id))
-    ).scalar_one()
+    user = (await session.execute(select(User).where(User.id == user_id))).scalar_one()
     primary = (
-        await session.execute(
-            select(Account)
-            .where(Account.user_id == user_id, Account.is_active.is_(True))
-            .order_by(Account.is_primary.desc(), Account.created_at)
+        (
+            await session.execute(
+                select(Account)
+                .where(Account.user_id == user_id, Account.is_active.is_(True))
+                .order_by(Account.is_primary.desc(), Account.created_at)
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     currency = primary.currency if primary else user.preferred_currency
 
     budget = (
-        await session.execute(
-            select(Budget)
-            .where(
-                Budget.user_id == user_id,
-                Budget.category_id.is_(None),
-                Budget.period == "monthly",
-                Budget.is_active.is_(True),
+        (
+            await session.execute(
+                select(Budget)
+                .where(
+                    Budget.user_id == user_id,
+                    Budget.category_id.is_(None),
+                    Budget.period == "monthly",
+                    Budget.is_active.is_(True),
+                )
+                .order_by(Budget.start_date.desc())
+                .limit(1)
             )
-            .order_by(Budget.start_date.desc())
-            .limit(1)
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
 
     if budget is None:
-        return BudgetOverallProgressResponse(
-            has_budget=False, currency=currency
-        )
+        return BudgetOverallProgressResponse(has_budget=False, currency=currency)
 
     # Current month expense total — uses effective amounts so a distributed
     # vacation's per-month chunk counts (not the full source amount).

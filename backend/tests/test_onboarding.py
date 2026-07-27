@@ -93,9 +93,7 @@ async def test_onboarding_succeeds_when_currency_unchanged_even_with_txns(
     # Seed a txn the user might already have from previous usage
     async with async_session_factory() as session:
         acc = (
-            await session.execute(
-                select(Account).where(Account.user_id == user_id).limit(1)
-            )
+            await session.execute(select(Account).where(Account.user_id == user_id).limit(1))
         ).scalar_one()
         session.add(
             Transaction(
@@ -130,19 +128,18 @@ async def test_currency_change_rejected_after_a_transaction(auth_client):
     from datetime import UTC, datetime
     from decimal import Decimal
 
+    from sqlalchemy import select
+
     from app.core.database import async_session_factory
     from app.models.account import Account
     from app.models.transaction import Transaction
-    from sqlalchemy import select
 
     client, user = auth_client
     user_id = uuid.UUID(user["id"])
 
     async with async_session_factory() as session:
         acc = (
-            await session.execute(
-                select(Account).where(Account.user_id == user_id).limit(1)
-            )
+            await session.execute(select(Account).where(Account.user_id == user_id).limit(1))
         ).scalar_one()
         session.add(
             Transaction(
@@ -212,9 +209,10 @@ async def test_overall_progress_reflects_current_month_expenses(auth_client):
 async def test_resubmit_onboarding_updates_budget_to_new_amount(auth_client):
     """Re-running onboarding (or letting the user edit later) deactivates the
     old overall budget and creates a fresh one. No duplicate active budgets."""
+    from sqlalchemy import select
+
     from app.core.database import async_session_factory
     from app.models.budget import Budget
-    from sqlalchemy import select
 
     client, user = auth_client
     await client.post(
@@ -228,14 +226,18 @@ async def test_resubmit_onboarding_updates_budget_to_new_amount(auth_client):
 
     async with async_session_factory() as session:
         rows = (
-            await session.execute(
-                select(Budget).where(
-                    Budget.user_id == uuid.UUID(user["id"]),
-                    Budget.category_id.is_(None),
-                    Budget.period == "monthly",
+            (
+                await session.execute(
+                    select(Budget).where(
+                        Budget.user_id == uuid.UUID(user["id"]),
+                        Budget.category_id.is_(None),
+                        Budget.period == "monthly",
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     active = [b for b in rows if b.is_active]
     assert len(active) == 1
     assert float(active[0].amount) == 7500.0

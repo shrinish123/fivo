@@ -60,7 +60,10 @@ class SentenceTransformersBackend:
     name = "sentence-transformers/all-MiniLM-L6-v2"
 
     def __init__(self) -> None:
-        from sentence_transformers import SentenceTransformer  # noqa: import-at-runtime
+        # Imported lazily: sentence-transformers pulls in torch, which costs
+        # seconds of import time and is only needed when this backend is
+        # actually selected.
+        from sentence_transformers import SentenceTransformer
 
         self._model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 

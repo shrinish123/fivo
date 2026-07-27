@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
-import pytest
 import pytest_asyncio
 
 from app.core.database import async_session_factory
 from app.models.account import Account
 from app.models.category import Category
 from app.models.transaction import Transaction
-from decimal import Decimal
-from datetime import UTC, date, datetime
 
 
 async def _seed_minimal(user_id: uuid.UUID) -> None:
@@ -27,9 +26,7 @@ async def _seed_minimal(user_id: uuid.UUID) -> None:
             is_primary=True,
             is_active=True,
         )
-        groceries = Category(
-            user_id=user_id, name="Groceries", icon="🛒", color="#0f0"
-        )
+        groceries = Category(user_id=user_id, name="Groceries", icon="🛒", color="#0f0")
         session.add_all([account, groceries])
         await session.flush()
 
@@ -106,12 +103,10 @@ async def test_regenerate_dismisses_prior_active(seeded):
     second = await client.post("/api/v1/insights/generate", json={})
     assert first.status_code == second.status_code == 201
 
-    actives = (
-        await client.get("/api/v1/insights", params={"status": "active"})
-    ).json()["items"]
-    dismissed = (
-        await client.get("/api/v1/insights", params={"status": "dismissed"})
-    ).json()["items"]
+    actives = (await client.get("/api/v1/insights", params={"status": "active"})).json()["items"]
+    dismissed = (await client.get("/api/v1/insights", params={"status": "dismissed"})).json()[
+        "items"
+    ]
     assert len(actives) == second.json()["generated"]
     assert len(dismissed) == first.json()["generated"]
 
@@ -121,15 +116,11 @@ async def test_update_status(seeded):
     gen = await client.post("/api/v1/insights/generate", json={})
     insight_id = gen.json()["items"][0]["id"]
 
-    patched = await client.patch(
-        f"/api/v1/insights/{insight_id}", json={"status": "executed"}
-    )
+    patched = await client.patch(f"/api/v1/insights/{insight_id}", json={"status": "executed"})
     assert patched.status_code == 200
     assert patched.json()["status"] == "executed"
 
-    listing = (
-        await client.get("/api/v1/insights", params={"status": "executed"})
-    ).json()["items"]
+    listing = (await client.get("/api/v1/insights", params={"status": "executed"})).json()["items"]
     assert any(i["id"] == insight_id for i in listing)
 
 
@@ -160,9 +151,7 @@ async def test_stub_insights_use_account_currency_not_dollar(auth_client):
     # Force the user's account to INR so stub picks INR as the currency
     async with async_session_factory() as session:
         await session.execute(
-            update(Account)
-            .where(Account.user_id == user_id)
-            .values(currency="INR")
+            update(Account).where(Account.user_id == user_id).values(currency="INR")
         )
         await session.commit()
 
@@ -183,7 +172,5 @@ async def test_stub_insights_use_account_currency_not_dollar(auth_client):
 async def test_patch_unknown_insight_404(auth_client):
     client, _ = auth_client
     missing = uuid.uuid4()
-    resp = await client.patch(
-        f"/api/v1/insights/{missing}", json={"status": "dismissed"}
-    )
+    resp = await client.patch(f"/api/v1/insights/{missing}", json={"status": "dismissed"})
     assert resp.status_code == 404

@@ -31,9 +31,7 @@ def _stub_storage(monkeypatch):
     monkeypatch.setattr(storage, "ensure_bucket", fake_ensure)
 
 
-async def test_transcribe_retries_once_on_connect_error_then_succeeds(
-    auth_client, monkeypatch
-):
+async def test_transcribe_retries_once_on_connect_error_then_succeeds(auth_client, monkeypatch):
     """The real DNS hiccup we hit: Groq Whisper failed with httpx.ConnectError
     on the first attempt. The service should retry once and succeed."""
     import httpx
@@ -77,9 +75,7 @@ async def test_transcribe_retries_once_on_connect_error_then_succeeds(
     assert calls["n"] == 2, "should have retried exactly once"
 
 
-async def test_transcribe_returns_503_when_groq_unreachable(
-    auth_client, monkeypatch
-):
+async def test_transcribe_returns_503_when_groq_unreachable(auth_client, monkeypatch):
     """Both attempts fail → user-visible 503 with a clear message, not a
     raw 500 from an uncaught httpx exception."""
     import httpx
@@ -112,9 +108,7 @@ async def test_transcribe_returns_503_when_groq_unreachable(
     assert "temporarily unavailable" in body["detail"]["message"]
 
 
-async def test_command_parse_returns_503_when_transcription_fails(
-    auth_client, monkeypatch
-):
+async def test_command_parse_returns_503_when_transcription_fails(auth_client, monkeypatch):
     """Same shape on /voice/command/parse — broken transcription should
     surface as 503, not 500."""
     import httpx

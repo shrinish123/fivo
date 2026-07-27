@@ -19,9 +19,7 @@ from app.schemas.budget import (
 from app.schemas.category import CategoryResponse
 
 
-async def list_budgets(
-    session: AsyncSession, user_id: uuid.UUID
-) -> list[BudgetResponse]:
+async def list_budgets(session: AsyncSession, user_id: uuid.UUID) -> list[BudgetResponse]:
     result = await session.execute(
         select(Budget)
         .where(Budget.user_id == user_id, Budget.is_active.is_(True))
@@ -72,17 +70,13 @@ async def update_budget(
     return BudgetResponse.model_validate(budget)
 
 
-async def delete_budget(
-    session: AsyncSession, user_id: uuid.UUID, budget_id: uuid.UUID
-) -> None:
+async def delete_budget(session: AsyncSession, user_id: uuid.UUID, budget_id: uuid.UUID) -> None:
     budget = await _get_budget_or_404(session, user_id, budget_id)
     budget.is_active = False
     await session.flush()
 
 
-async def get_budget_overview(
-    session: AsyncSession, user_id: uuid.UUID
-) -> BudgetOverviewResponse:
+async def get_budget_overview(session: AsyncSession, user_id: uuid.UUID) -> BudgetOverviewResponse:
     result = await session.execute(
         select(Budget)
         .where(Budget.user_id == user_id, Budget.is_active.is_(True))
@@ -103,11 +97,7 @@ async def get_budget_overview(
         total_allocated += Decimal(str(budget.amount))
         total_spent += actual
 
-    overall_pct = (
-        (total_spent / total_allocated * 100)
-        if total_allocated > 0
-        else Decimal("0.00")
-    )
+    overall_pct = (total_spent / total_allocated * 100) if total_allocated > 0 else Decimal("0.00")
 
     return BudgetOverviewResponse(
         budgets=items,
@@ -124,14 +114,11 @@ async def _compute_actual_spending(
     start_date: date,
     end_date: date | None,
 ) -> Decimal:
-    query = (
-        select(func.coalesce(func.sum(Transaction.amount), 0))
-        .where(
-            Transaction.user_id == user_id,
-            Transaction.category_id == category_id,
-            Transaction.transaction_type == "expense",
-            func.date(Transaction.occurred_at) >= start_date,
-        )
+    query = select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+        Transaction.user_id == user_id,
+        Transaction.category_id == category_id,
+        Transaction.transaction_type == "expense",
+        func.date(Transaction.occurred_at) >= start_date,
     )
     if end_date:
         query = query.where(func.date(Transaction.occurred_at) <= end_date)

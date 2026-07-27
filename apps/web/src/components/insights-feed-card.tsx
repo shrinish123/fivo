@@ -27,27 +27,41 @@ interface Props {
  * Caller refreshes by bumping `refreshKey`.
  */
 export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
-  const [items, setItems] = useState<InsightResponse[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  // The fetched payload is tagged with the inputs it was fetched for, so
+  // `loading` is DERIVED ("what I hold doesn't match what was asked for")
+  // rather than set synchronously at the top of the effect. Setting it
+  // there triggered a second render pass on every mount and dep change.
+  const requestKey = `${refreshKey}:${limit}`;
+  const [data, setData] = useState<{
+    key: string;
+    items: InsightResponse[];
+    refreshing: boolean;
+  } | null>(null);
+
+  const loading = data?.key !== requestKey;
+  const items = data?.key === requestKey ? data.items : [];
+  const refreshing = data?.key === requestKey ? data.refreshing : false;
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
     getInsightsFeed(limit)
       .then((res) => {
         if (!alive) return;
-        setItems(res.items);
-        setRefreshing(res.refreshing);
-        setLoading(false);
+        setData({
+          key: requestKey,
+          items: res.items,
+          refreshing: res.refreshing,
+        });
       })
       .catch(() => {
-        if (alive) setLoading(false);
+        // Failure still resolves the request — otherwise the card would
+        // sit in a permanent loading state.
+        if (alive) setData({ key: requestKey, items: [], refreshing: false });
       });
     return () => {
       alive = false;
     };
-  }, [refreshKey, limit]);
+  }, [requestKey, limit]);
 
   // Nothing to show: hide the section entirely (dashboard stays clean)
   if (!loading && items.length === 0) return null;

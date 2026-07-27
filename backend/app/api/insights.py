@@ -34,18 +34,14 @@ async def list_insights(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> InsightListResponse:
-    items = await insight_service.list_for_user(
-        session, user.id, status=status, limit=limit
-    )
+    items = await insight_service.list_for_user(session, user.id, status=status, limit=limit)
     return InsightListResponse(items=items)
 
 
 @router.get("/feed", response_model=InsightFeedResponse)
 async def insights_feed(
     limit: int = Query(3, ge=1, le=10),
-    max_age_seconds: int = Query(
-        INSIGHT_MAX_AGE_SECONDS, ge=300, le=7 * 24 * 60 * 60
-    ),
+    max_age_seconds: int = Query(INSIGHT_MAX_AGE_SECONDS, ge=300, le=7 * 24 * 60 * 60),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> InsightFeedResponse:
@@ -58,9 +54,7 @@ async def insights_feed(
       the fresh batch.
     - Otherwise: just return the cache. Zero LLM cost.
     """
-    items = await insight_service.list_for_user(
-        session, user.id, status="active", limit=limit
-    )
+    items = await insight_service.list_for_user(session, user.id, status="active", limit=limit)
 
     if not items:
         # No insights at all — first-visit. Generate inline so the user sees
@@ -107,9 +101,7 @@ async def generate_insights(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> InsightGenerationResponse:
-    items = await insight_service.generate_for_user(
-        session, user.id, month=data.month
-    )
+    items = await insight_service.generate_for_user(session, user.id, month=data.month)
     return InsightGenerationResponse(generated=len(items), items=items)
 
 
@@ -120,6 +112,4 @@ async def update_insight_status(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> InsightResponse:
-    return await insight_service.update_status(
-        session, user.id, insight_id, data.status
-    )
+    return await insight_service.update_status(session, user.id, insight_id, data.status)

@@ -31,25 +31,42 @@ async def user_with_seed_data(auth_client):
 
     async with async_session_factory() as session:
         account = Account(
-            user_id=user_id, name="Checking", account_type="bank",
-            currency="USD", balance=Decimal("0"), is_primary=True, is_active=True,
+            user_id=user_id,
+            name="Checking",
+            account_type="bank",
+            currency="USD",
+            balance=Decimal("0"),
+            is_primary=True,
+            is_active=True,
         )
         category = Category(
-            user_id=user_id, name="Lunch", icon="restaurant", color="#fa0",
+            user_id=user_id,
+            name="Lunch",
+            icon="restaurant",
+            color="#fa0",
             is_default=False,
         )
         session.add_all([account, category])
         await session.flush()
 
         txn = Transaction(
-            user_id=user_id, account_id=account.id, category_id=category.id,
-            amount=Decimal("10"), transaction_type="expense", merchant_name="Cafe",
-            payment_method="card", status="completed",
+            user_id=user_id,
+            account_id=account.id,
+            category_id=category.id,
+            amount=Decimal("10"),
+            transaction_type="expense",
+            merchant_name="Cafe",
+            payment_method="card",
+            status="completed",
             occurred_at=datetime.now(UTC),
         )
         budget = Budget(
-            user_id=user_id, category_id=category.id, amount=Decimal("200"),
-            period="monthly", start_date=date.today(), is_active=True,
+            user_id=user_id,
+            category_id=category.id,
+            amount=Decimal("200"),
+            period="monthly",
+            start_date=date.today(),
+            is_active=True,
         )
         session.add_all([txn, budget])
         await session.commit()
@@ -115,9 +132,7 @@ async def test_patch_users_me_updates_name(auth_client):
 
 
 async def test_patch_users_me_requires_auth(client):
-    resp = await client.patch(
-        "/api/v1/users/me", json={"preferred_currency": "INR"}
-    )
+    resp = await client.patch("/api/v1/users/me", json={"preferred_currency": "INR"})
     assert resp.status_code in (401, 422)
 
 
@@ -149,9 +164,7 @@ async def test_patch_account_updates_and_returns_account(user_with_seed_data):
     assert target["name"] == "Renamed Checking"
 
 
-async def test_patch_account_404_for_other_users_account(
-    user_with_seed_data, make_user
-):
+async def test_patch_account_404_for_other_users_account(user_with_seed_data, make_user):
     s = user_with_seed_data
     token_b, _ = await make_user()
     resp = await s["client"].patch(
@@ -178,21 +191,18 @@ async def test_patch_category_updates_and_returns_category(user_with_seed_data):
 
 async def test_patch_default_category_is_rejected(auth_client):
     """Default (seeded) categories belong to no user and are immutable."""
-    from app.models.category import Category
     from sqlalchemy import select
+
+    from app.models.category import Category
 
     client, _ = auth_client
     async with async_session_factory() as session:
         default_cat = (
-            await session.execute(
-                select(Category).where(Category.is_default.is_(True)).limit(1)
-            )
+            await session.execute(select(Category).where(Category.is_default.is_(True)).limit(1))
         ).scalar_one()
         default_id = default_cat.id
 
-    resp = await client.patch(
-        f"/api/v1/categories/{default_id}", json={"name": "hijack"}
-    )
+    resp = await client.patch(f"/api/v1/categories/{default_id}", json={"name": "hijack"})
     # Default categories have user_id=NULL, so a user request can't even find
     # one belonging to them — _get_category_or_404 returns 404 first.
     assert resp.status_code in (403, 404)
@@ -244,8 +254,7 @@ async def test_patch_transaction_refreshes_embedding_when_merchant_changes(
         emb = (
             await session.execute(
                 select(TransactionEmbedding).where(
-                    TransactionEmbedding.transaction_id
-                    == uuid.UUID(s["transaction_id"])
+                    TransactionEmbedding.transaction_id == uuid.UUID(s["transaction_id"])
                 )
             )
         ).scalar_one_or_none()
@@ -260,9 +269,7 @@ async def test_patch_endpoints_all_require_auth(user_with_seed_data):
     from app.main import app
 
     s = user_with_seed_data
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as anon:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
         for path, body in [
             (f"/api/v1/accounts/{s['account_id']}", {"name": "x"}),
             (f"/api/v1/categories/{s['category_id']}", {"name": "x"}),

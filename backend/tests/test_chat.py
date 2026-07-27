@@ -14,9 +14,7 @@ async def test_create_session_requires_auth(client):
 async def test_create_and_list_sessions(auth_client):
     client, _ = auth_client
 
-    create = await client.post(
-        "/api/v1/chat/sessions", json={"title": "Coffee budget"}
-    )
+    create = await client.post("/api/v1/chat/sessions", json={"title": "Coffee budget"})
     assert create.status_code == 201, create.text
     created = create.json()
     assert created["title"] == "Coffee budget"
@@ -32,9 +30,7 @@ async def test_create_and_list_sessions(auth_client):
 async def test_post_message_and_list(auth_client):
     client, _ = auth_client
 
-    session = (
-        await client.post("/api/v1/chat/sessions", json={})
-    ).json()
+    session = (await client.post("/api/v1/chat/sessions", json={})).json()
     sid = session["id"]
 
     posted = await client.post(
@@ -64,9 +60,7 @@ async def test_send_message_streams_deltas(auth_client):
 
     deltas: list[str] = []
     done_payload: dict | None = None
-    async with client.stream(
-        "POST", f"/api/v1/chat/sessions/{sid}/stream"
-    ) as resp:
+    async with client.stream("POST", f"/api/v1/chat/sessions/{sid}/stream") as resp:
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/event-stream")
         event_name: str | None = None

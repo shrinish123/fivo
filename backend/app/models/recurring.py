@@ -13,9 +13,7 @@ class RecurringTransaction(TimestampMixin, Base):
         Index("idx_recurring_user_active_next", "user_id", "is_active", "next_run_date"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        primary_key=True, default=generate_uuid
-    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -28,9 +26,7 @@ class RecurringTransaction(TimestampMixin, Base):
     merchant_name: Mapped[str] = mapped_column(String(200), nullable=False)
     amount: Mapped[float] = mapped_column(Numeric(15, 2), nullable=False)
     transaction_type: Mapped[str] = mapped_column(String(10), nullable=False)
-    payment_method: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="card"
-    )
+    payment_method: Mapped[str] = mapped_column(String(20), nullable=False, default="card")
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     frequency: Mapped[str] = mapped_column(
         String(10), nullable=False
@@ -44,9 +40,7 @@ class RecurringTransaction(TimestampMixin, Base):
     # Updated after each materialize step.
     next_run_date: Mapped[date] = mapped_column(Date, nullable=False)
     last_run_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     user = relationship("User")
     account = relationship("Account")

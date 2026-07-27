@@ -207,6 +207,9 @@ importers:
 
   packages/store:
     dependencies:
+      '@fivo/api':
+        specifier: workspace:*
+        version: link:../api
       react:
         specifier: 19.2.3
         version: 19.2.3

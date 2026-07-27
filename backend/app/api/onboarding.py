@@ -29,9 +29,7 @@ async def complete_onboarding(
 budget_router = APIRouter(prefix="/budgets", tags=["budgets"])
 
 
-@budget_router.get(
-    "/overall-progress", response_model=BudgetOverallProgressResponse
-)
+@budget_router.get("/overall-progress", response_model=BudgetOverallProgressResponse)
 async def overall_budget_progress(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),

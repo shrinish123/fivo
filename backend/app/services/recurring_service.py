@@ -4,6 +4,7 @@ A `RecurringTransaction` is a template; the worker (or a lazy call from any
 read endpoint) materializes it into ordinary `Transaction` rows whenever
 `next_run_date <= today`.
 """
+
 from __future__ import annotations
 
 import logging
@@ -63,9 +64,7 @@ def _advance(d: date, freq: str, interval: int = 1) -> date:
     raise ValidationError(f"Unknown frequency: {freq}")
 
 
-async def _pick_default_account(
-    session: AsyncSession, user_id: uuid.UUID
-) -> Account | None:
+async def _pick_default_account(session: AsyncSession, user_id: uuid.UUID) -> Account | None:
     stmt = (
         select(Account)
         .where(Account.user_id == user_id, Account.is_active.is_(True))
@@ -78,7 +77,7 @@ async def create_recurring(
     session: AsyncSession,
     user_id: uuid.UUID,
     data: RecurringCreate,
-) -> tuple[RecurringResponse, "TransactionResponse | None"]:
+) -> tuple[RecurringResponse, TransactionResponse | None]:
     """Create a recurring rule and (optionally) the first transaction.
 
     Returns the rule plus the first-occurrence transaction (or None when
@@ -155,7 +154,8 @@ async def create_recurring(
             await session.flush()
         except Exception:  # noqa: BLE001
             logger.warning(
-                "first-occurrence materialize failed for rule %s", rule.id,
+                "first-occurrence materialize failed for rule %s",
+                rule.id,
                 exc_info=True,
             )
 
@@ -164,9 +164,7 @@ async def create_recurring(
     return RecurringResponse.model_validate(rule), first_txn
 
 
-async def list_recurring(
-    session: AsyncSession, user_id: uuid.UUID
-) -> list[RecurringResponse]:
+async def list_recurring(session: AsyncSession, user_id: uuid.UUID) -> list[RecurringResponse]:
     stmt = (
         select(RecurringTransaction)
         .where(RecurringTransaction.user_id == user_id)
@@ -207,9 +205,7 @@ async def update_recurring(
     return RecurringResponse.model_validate(rule)
 
 
-async def delete_recurring(
-    session: AsyncSession, user_id: uuid.UUID, rule_id: uuid.UUID
-) -> None:
+async def delete_recurring(session: AsyncSession, user_id: uuid.UUID, rule_id: uuid.UUID) -> None:
     rule = await _get_rule_or_404(session, user_id, rule_id)
     await session.delete(rule)
     await session.flush()
@@ -283,15 +279,15 @@ async def materialize_due(
             except Exception:  # noqa: BLE001
                 logger.warning(
                     "materialize failed for rule %s @ %s",
-                    rule.id, rule.next_run_date, exc_info=True,
+                    rule.id,
+                    rule.next_run_date,
+                    exc_info=True,
                 )
                 # Don't loop forever on a broken rule.
                 break
 
             rule.last_run_date = rule.next_run_date
-            rule.next_run_date = _advance(
-                rule.next_run_date, rule.frequency, rule.interval
-            )
+            rule.next_run_date = _advance(rule.next_run_date, rule.frequency, rule.interval)
             steps += 1
 
         # Deactivate if past end_date

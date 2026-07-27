@@ -78,7 +78,5 @@ def format_context_block(hits: list[Hit]) -> str:
     for h in hits:
         sign = "-" if h.transaction_type == "expense" else "+"
         cat = h.category or "Uncategorized"
-        lines.append(
-            f"- {h.occurred_at[:10]} {sign}${h.amount:.2f} {h.merchant} [{cat}]"
-        )
+        lines.append(f"- {h.occurred_at[:10]} {sign}${h.amount:.2f} {h.merchant} [{cat}]")
     return "\n".join(lines)

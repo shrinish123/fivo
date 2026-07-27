@@ -44,12 +44,17 @@ export default function AssistantPage() {
     };
   }, []);
 
+  // Extracted so the dependency is a plain value the linter can check —
+  // streaming deltas mutate the last message's content in place, so
+  // messages.length alone wouldn't re-trigger the scroll.
+  const lastMessageContent = messages[messages.length - 1]?.content;
+
   useEffect(() => {
     const el = scrollRef.current;
     if (el && typeof el.scrollTo === "function") {
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     }
-  }, [messages.length, messages[messages.length - 1]?.content]);
+  }, [messages.length, lastMessageContent]);
 
   const ensureSession = useCallback(async (): Promise<string> => {
     if (sessionId) return sessionId;

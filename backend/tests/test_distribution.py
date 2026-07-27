@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 
 import pytest
 
@@ -97,9 +97,7 @@ async def test_set_distribution_replaces_existing(auth_client):
     dist = resp.json()["distribution"]
     assert dist["months"] == 6
     assert len(dist["allocations"]) == 6
-    assert sum(float(a["amount"]) for a in dist["allocations"]) == pytest.approx(
-        3000.0, abs=1e-9
-    )
+    assert sum(float(a["amount"]) for a in dist["allocations"]) == pytest.approx(3000.0, abs=1e-9)
 
 
 @pytest.mark.asyncio
@@ -117,7 +115,7 @@ async def test_clear_distribution(auth_client):
     assert resp.json()["distribution"] is None
 
     # Subsequent fetch confirms it's gone.
-    fetched = await client.get(f"/api/v1/transactions?per_page=10")
+    fetched = await client.get("/api/v1/transactions?per_page=10")
     rows = [t for g in fetched.json()["groups"] for t in g["transactions"]]
     target = next(t for t in rows if t["id"] == txn["id"])
     assert target["distribution"] is None
@@ -127,7 +125,7 @@ async def test_clear_distribution(auth_client):
 async def test_distribution_disallowed_on_recurring(auth_client):
     """Recurring-derived txns shouldn't be re-distributable."""
     client, _ = auth_client
-    acct = await _make_account(client)
+    await _make_account(client)  # the recurring rule needs an active account
     # Create a recurring rule with start_date=today so the first
     # occurrence is inline-materialized as part of the same request.
     today_iso = datetime.utcnow().date().isoformat()

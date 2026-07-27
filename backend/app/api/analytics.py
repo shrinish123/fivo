@@ -79,9 +79,7 @@ async def get_budget_vs_actual(
         raise ValidationError(str(exc)) from None
 
 
-@router.get(
-    "/budgets/contributions", response_model=BudgetContributionsResponse
-)
+@router.get("/budgets/contributions", response_model=BudgetContributionsResponse)
 async def get_budget_contributions(
     month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
     # Empty string / omitted => Overall (cross-category) budget.

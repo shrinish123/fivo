@@ -26,14 +26,10 @@ DEFAULT_CATEGORIES = [
 ]
 
 
-async def list_categories(
-    session: AsyncSession, user_id: uuid.UUID
-) -> list[CategoryResponse]:
+async def list_categories(session: AsyncSession, user_id: uuid.UUID) -> list[CategoryResponse]:
     result = await session.execute(
         select(Category)
-        .where(
-            or_(Category.user_id == user_id, Category.user_id.is_(None))
-        )
+        .where(or_(Category.user_id == user_id, Category.user_id.is_(None)))
         .order_by(Category.is_default.desc(), Category.name)
     )
     categories = result.scalars().all()

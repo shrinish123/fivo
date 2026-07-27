@@ -11,14 +11,14 @@ class Budget(TimestampMixin, Base):
     __tablename__ = "budgets"
     __table_args__ = (
         UniqueConstraint(
-            "user_id", "category_id", "period",
+            "user_id",
+            "category_id",
+            "period",
             name="uq_budget_user_category_period",
         ),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        primary_key=True, default=generate_uuid
-    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -33,9 +33,7 @@ class Budget(TimestampMixin, Base):
     )  # monthly | quarterly | yearly
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     # Relationships
     user = relationship("User", back_populates="budgets")

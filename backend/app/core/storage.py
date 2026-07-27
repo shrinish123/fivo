@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 
 
 @lru_cache(maxsize=1)
-def _client() -> "S3Client":
+def _client() -> S3Client:
     return boto3.client(
         "s3",
         endpoint_url=settings.s3_endpoint_url,
@@ -48,12 +49,10 @@ def _ensure_bucket_sync() -> None:
             }
         ],
     }
-    try:
-        c.put_bucket_policy(
-            Bucket=settings.s3_bucket_name, Policy=json.dumps(policy)
-        )
-    except Exception:
-        pass
+    # Best-effort: a bucket policy is a nicety for local MinIO, and real S3
+    # often denies PutBucketPolicy outright. Never let it break startup.
+    with contextlib.suppress(Exception):
+        c.put_bucket_policy(Bucket=settings.s3_bucket_name, Policy=json.dumps(policy))
 
 
 def _put_object_sync(key: str, data: bytes, content_type: str) -> str:

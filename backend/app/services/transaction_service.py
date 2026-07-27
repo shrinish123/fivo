@@ -1,7 +1,6 @@
 import logging
 import uuid
 from datetime import UTC, date, datetime
-
 from decimal import Decimal
 
 from sqlalchemy import Select, func, select, update
@@ -35,9 +34,7 @@ def _to_response(txn: Transaction) -> TransactionResponse:
     return response
 
 
-async def _embed_transaction(
-    session: AsyncSession, transaction_id: uuid.UUID
-) -> None:
+async def _embed_transaction(session: AsyncSession, transaction_id: uuid.UUID) -> None:
     """Index/refresh the embedding row for a transaction.
 
     Runs inline in the request's session so a freshly-created transaction is
@@ -50,9 +47,7 @@ async def _embed_transaction(
 
         await indexer.index_transaction(session, transaction_id)
     except Exception:  # noqa: BLE001
-        logger.warning(
-            "inline embedding failed for transaction %s", transaction_id, exc_info=True
-        )
+        logger.warning("inline embedding failed for transaction %s", transaction_id, exc_info=True)
 
 
 async def list_transactions(
@@ -81,18 +76,34 @@ async def list_transactions(
         .options(selectinload(Transaction.category))
     )
     count_query = (
-        select(func.count())
-        .select_from(Transaction)
-        .where(Transaction.user_id == user_id)
+        select(func.count()).select_from(Transaction).where(Transaction.user_id == user_id)
     )
 
     query = _apply_filters(
-        query, category_id, transaction_type, payment_method,
-        status, date_from, date_to, amount_min, amount_max, merchant, search,
+        query,
+        category_id,
+        transaction_type,
+        payment_method,
+        status,
+        date_from,
+        date_to,
+        amount_min,
+        amount_max,
+        merchant,
+        search,
     )
     count_query = _apply_filters(
-        count_query, category_id, transaction_type, payment_method,
-        status, date_from, date_to, amount_min, amount_max, merchant, search,
+        count_query,
+        category_id,
+        transaction_type,
+        payment_method,
+        status,
+        date_from,
+        date_to,
+        amount_min,
+        amount_max,
+        merchant,
+        search,
     )
 
     total_result = await session.execute(count_query)
@@ -149,9 +160,7 @@ async def _apply_to_balance(
     """
     delta = amount if transaction_type == "income" else -amount
     await session.execute(
-        update(Account)
-        .where(Account.id == account_id)
-        .values(balance=Account.balance + delta)
+        update(Account).where(Account.id == account_id).values(balance=Account.balance + delta)
     )
 
 
@@ -198,9 +207,7 @@ async def create_transaction(
     )
     session.add(txn)
 
-    await _apply_to_balance(
-        session, data.account_id, data.transaction_type, data.amount
-    )
+    await _apply_to_balance(session, data.account_id, data.transaction_type, data.amount)
 
     await session.flush()
     await session.refresh(txn)
@@ -232,17 +239,18 @@ async def update_transaction(
     # A pure description/category/notes edit is balance-neutral.
     if update_data.keys() & {"amount", "transaction_type"}:
         await _reverse_balance(session, txn.account_id, old_type, old_amount)
-        await _apply_to_balance(
-            session, txn.account_id, txn.transaction_type, txn.amount
-        )
+        await _apply_to_balance(session, txn.account_id, txn.transaction_type, txn.amount)
 
     await session.flush()
     await session.refresh(txn)
     await session.refresh(txn, ["category", "allocations"])
     # Re-embed if any of the embedded-text fields changed
     if update_data.keys() & {
-        "merchant_name", "description", "category_id",
-        "transaction_type", "payment_method",
+        "merchant_name",
+        "description",
+        "category_id",
+        "transaction_type",
+        "payment_method",
     }:
         await _embed_transaction(session, txn.id)
     return _to_response(txn)
@@ -252,9 +260,7 @@ async def delete_transaction(
     session: AsyncSession, user_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> None:
     txn = await _get_transaction_or_404(session, user_id, transaction_id)
-    await _reverse_balance(
-        session, txn.account_id, txn.transaction_type, txn.amount
-    )
+    await _reverse_balance(session, txn.account_id, txn.transaction_type, txn.amount)
     await session.delete(txn)
     await session.flush()
 

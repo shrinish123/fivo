@@ -45,12 +45,8 @@ async def _seed_user_data(user_id: uuid.UUID) -> dict:
             is_primary=True,
             is_active=True,
         )
-        groceries = Category(
-            user_id=user_id, name="Groceries", icon="🛒", color="#0f0"
-        )
-        coffee = Category(
-            user_id=user_id, name="Coffee", icon="☕", color="#a52"
-        )
+        groceries = Category(user_id=user_id, name="Groceries", icon="🛒", color="#0f0")
+        coffee = Category(user_id=user_id, name="Coffee", icon="☕", color="#a52")
         session.add_all([account, groceries, coffee])
         await session.flush()
 
@@ -237,9 +233,7 @@ async def test_trend(seeded):
 
 async def test_budget_vs_actual(seeded):
     client, _, ids = seeded
-    resp = await client.get(
-        "/api/v1/analytics/budgets", params={"month": _today_month()}
-    )
+    resp = await client.get("/api/v1/analytics/budgets", params={"month": _today_month()})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert len(body["items"]) == 1

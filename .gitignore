@@ -36,3 +36,15 @@ backend/keys/*
 # personal/per-user: .claude/settings.local.json)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# TestMuAI / kane-cli: the authored *_test.md scenarios and .tcg-suite.json
+# are source and ARE committed. Everything under an output-*/ directory is
+# per-run capture (Result.md, actions.ndjson, session/commit ids) and would
+# churn on every run.
+.testmuai/**/output-*/
+apps/web/.testmuai/**/output-*/
+
+# SmartUI: the runner (auth.js, capture.js, pages.js, constants.js) is
+# source. Per-run results are not.
+e2e/smartui/smartui-results.json
+e2e/smartui/*-*-*-*-*.json

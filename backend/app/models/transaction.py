@@ -24,9 +24,7 @@ class Transaction(TimestampMixin, Base):
         Index("idx_txn_user_type", "user_id", "transaction_type"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        primary_key=True, default=generate_uuid
-    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -38,9 +36,7 @@ class Transaction(TimestampMixin, Base):
     )
     merchant_name: Mapped[str] = mapped_column(String(200), nullable=False)
     amount: Mapped[float] = mapped_column(Numeric(15, 2), nullable=False)
-    transaction_type: Mapped[str] = mapped_column(
-        String(10), nullable=False
-    )  # income | expense
+    transaction_type: Mapped[str] = mapped_column(String(10), nullable=False)  # income | expense
     payment_method: Mapped[str] = mapped_column(
         String(20), nullable=False, default="card"
     )  # upi | card | bank_transfer | cash | wallet
@@ -49,9 +45,7 @@ class Transaction(TimestampMixin, Base):
         String(15), nullable=False, default="completed"
     )  # completed | pending | failed | cancelled
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    tags: Mapped[list[str] | None] = mapped_column(
-        ARRAY(String), nullable=True, default=list
-    )
+    tags: Mapped[list[str] | None] = mapped_column(ARRAY(String), nullable=True, default=list)
     receipt_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

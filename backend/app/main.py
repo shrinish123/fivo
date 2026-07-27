@@ -34,9 +34,7 @@ def _init_sentry() -> None:
     if not settings.sentry_dsn:
         return
     if settings.sentry_environment == "development":
-        logger.info(
-            "sentry_dsn is set but sentry_environment=development; skipping init"
-        )
+        logger.info("sentry_dsn is set but sentry_environment=development; skipping init")
         return
     sentry_sdk.init(
         dsn=settings.sentry_dsn,

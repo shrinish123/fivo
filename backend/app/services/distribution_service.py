@@ -4,6 +4,7 @@ The source transaction is left intact (amount, date, balance impact). We
 only create per-month `TransactionAllocation` rows that analytics queries
 sum in place of the source amount when present.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -30,15 +31,13 @@ def _first_of_month(d: date) -> date:
 
 def _last_of_month(d: date) -> date:
     """Last calendar day of d's month."""
-    return (_first_of_month(d) + relativedelta(months=1, days=-1))
+    return _first_of_month(d) + relativedelta(months=1, days=-1)
 
 
 async def _get_transaction(
     session: AsyncSession, user_id: uuid.UUID, txn_id: uuid.UUID
 ) -> Transaction:
-    stmt = select(Transaction).where(
-        Transaction.id == txn_id, Transaction.user_id == user_id
-    )
+    stmt = select(Transaction).where(Transaction.id == txn_id, Transaction.user_id == user_id)
     row = (await session.execute(stmt)).scalar_one_or_none()
     if row is None:
         raise NotFoundError("Transaction", str(txn_id))
@@ -80,9 +79,7 @@ async def set_distribution(
 
     # Drop existing allocations on this txn.
     await session.execute(
-        delete(TransactionAllocation).where(
-            TransactionAllocation.transaction_id == txn_id
-        )
+        delete(TransactionAllocation).where(TransactionAllocation.transaction_id == txn_id)
     )
 
     for i in range(months):
@@ -108,9 +105,7 @@ async def clear_distribution(
 ) -> Transaction:
     txn = await _get_transaction(session, user_id, txn_id)
     await session.execute(
-        delete(TransactionAllocation).where(
-            TransactionAllocation.transaction_id == txn_id
-        )
+        delete(TransactionAllocation).where(TransactionAllocation.transaction_id == txn_id)
     )
     await session.flush()
     await session.refresh(txn, ["allocations"])

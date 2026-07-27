@@ -22,7 +22,6 @@ from decimal import Decimal
 
 import pytest
 
-
 # ----- helpers -------------------------------------------------------------
 
 
@@ -87,9 +86,7 @@ async def test_create_income_increases_balance(auth_client):
     client, _ = auth_client
     acct = await _create_account(client, name="Primary", balance="1000")
 
-    await _create_txn(
-        client, account_id=acct["id"], amount="500", transaction_type="income"
-    )
+    await _create_txn(client, account_id=acct["id"], amount="500", transaction_type="income")
 
     assert await _balance(client, acct["id"]) == Decimal("1500.00")
 
@@ -103,9 +100,7 @@ async def test_update_amount_reconciles_balance(auth_client):
     txn = await _create_txn(client, account_id=acct["id"], amount="200")
     # balance is 800 here
 
-    resp = await client.patch(
-        f"/api/v1/transactions/{txn['id']}", json={"amount": "100"}
-    )
+    resp = await client.patch(f"/api/v1/transactions/{txn['id']}", json={"amount": "100"})
     assert resp.status_code == 200, resp.text
 
     # 1000 - 100 (the corrected amount), NOT 800 - 100 = 700
@@ -178,5 +173,3 @@ async def test_delete_reverses_balance(auth_client):
     assert resp.status_code in (200, 204), resp.text
 
     assert await _balance(client, acct["id"]) == Decimal("1000.00")
-
-

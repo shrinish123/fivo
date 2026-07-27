@@ -7,7 +7,6 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-import pytest
 import pytest_asyncio
 
 from app.core.database import async_session_factory
@@ -16,7 +15,6 @@ from app.models.category import Category
 from app.models.embedding import EMBEDDING_DIM
 from app.models.transaction import Transaction
 from app.rag import embeddings, indexer, retriever
-
 
 # Make Celery sync inside the API process for the /rag/reindex test
 os.environ["FIVO_CELERY_EAGER"] = "1"
@@ -41,22 +39,37 @@ async def _seed_txns(user_id: uuid.UUID) -> dict[str, uuid.UUID]:
         ts = datetime(date.today().year, date.today().month, 15, 12, tzinfo=UTC)
         rows = [
             Transaction(
-                user_id=user_id, account_id=account.id, category_id=coffee.id,
-                amount=Decimal("8.00"), transaction_type="expense",
-                merchant_name="Starbucks", payment_method="card", status="completed",
+                user_id=user_id,
+                account_id=account.id,
+                category_id=coffee.id,
+                amount=Decimal("8.00"),
+                transaction_type="expense",
+                merchant_name="Starbucks",
+                payment_method="card",
+                status="completed",
                 occurred_at=ts,
             ),
             Transaction(
-                user_id=user_id, account_id=account.id, category_id=coffee.id,
-                amount=Decimal("12.00"), transaction_type="expense",
-                merchant_name="Blue Bottle Coffee", payment_method="card",
-                status="completed", occurred_at=ts,
+                user_id=user_id,
+                account_id=account.id,
+                category_id=coffee.id,
+                amount=Decimal("12.00"),
+                transaction_type="expense",
+                merchant_name="Blue Bottle Coffee",
+                payment_method="card",
+                status="completed",
+                occurred_at=ts,
             ),
             Transaction(
-                user_id=user_id, account_id=account.id, category_id=groceries.id,
-                amount=Decimal("87.50"), transaction_type="expense",
-                merchant_name="Whole Foods", payment_method="card",
-                status="completed", occurred_at=ts,
+                user_id=user_id,
+                account_id=account.id,
+                category_id=groceries.id,
+                amount=Decimal("87.50"),
+                transaction_type="expense",
+                merchant_name="Whole Foods",
+                payment_method="card",
+                status="completed",
+                occurred_at=ts,
             ),
         ]
         session.add_all(rows)
@@ -158,13 +171,17 @@ async def test_create_transaction_auto_embeds(auth_client):
 
     client, _ = auth_client
 
-    acc = (await client.post(
-        "/api/v1/accounts",
-        json={
-            "name": "Test", "account_type": "bank",
-            "currency": "USD", "balance": "0",
-        },
-    )).json()
+    acc = (
+        await client.post(
+            "/api/v1/accounts",
+            json={
+                "name": "Test",
+                "account_type": "bank",
+                "currency": "USD",
+                "balance": "0",
+            },
+        )
+    ).json()
     txn_resp = await client.post(
         "/api/v1/transactions",
         json={
@@ -197,19 +214,23 @@ async def test_update_transaction_re_embeds_when_merchant_changes(auth_client):
 
     client, _ = auth_client
 
-    acc = (await client.post(
-        "/api/v1/accounts",
-        json={"name": "T", "account_type": "bank", "currency": "USD", "balance": "0"},
-    )).json()
-    txn = (await client.post(
-        "/api/v1/transactions",
-        json={
-            "account_id": acc["id"],
-            "merchant_name": "Old Name",
-            "amount": 9,
-            "transaction_type": "expense",
-        },
-    )).json()
+    acc = (
+        await client.post(
+            "/api/v1/accounts",
+            json={"name": "T", "account_type": "bank", "currency": "USD", "balance": "0"},
+        )
+    ).json()
+    txn = (
+        await client.post(
+            "/api/v1/transactions",
+            json={
+                "account_id": acc["id"],
+                "merchant_name": "Old Name",
+                "amount": 9,
+                "transaction_type": "expense",
+            },
+        )
+    ).json()
     txn_id = uuid.UUID(txn["id"])
 
     patched = await client.patch(
@@ -221,9 +242,7 @@ async def test_update_transaction_re_embeds_when_merchant_changes(auth_client):
     async with async_session_factory() as session:
         row = (
             await session.execute(
-                select(TransactionEmbedding).where(
-                    TransactionEmbedding.transaction_id == txn_id
-                )
+                select(TransactionEmbedding).where(TransactionEmbedding.transaction_id == txn_id)
             )
         ).scalar_one()
     assert "Brand New Cafe" in row.text
@@ -233,7 +252,7 @@ async def test_update_transaction_re_embeds_when_merchant_changes(auth_client):
 async def test_chat_stream_includes_rag_block_in_system_prompt(seeded, monkeypatch):
     """Confirm chat assembly threads RAG context into the system prompt
     handed to ai_service.stream_chat."""
-    from app.services import ai_service, chat_service
+    from app.services import ai_service
 
     client, _, _ = seeded
     # First ensure transactions are indexed
@@ -259,6 +278,4 @@ async def test_chat_stream_includes_rag_block_in_system_prompt(seeded, monkeypat
 
     assert "Relevant recent transactions" in captured.get("system", "")
     # The retrieval should surface at least one coffee-related row.
-    assert ("Starbucks" in captured["system"]) or (
-        "Blue Bottle" in captured["system"]
-    )
+    assert ("Starbucks" in captured["system"]) or ("Blue Bottle" in captured["system"])

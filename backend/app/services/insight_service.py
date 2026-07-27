@@ -54,28 +54,29 @@ async def _resolve_currency(session: AsyncSession, user_id: uuid.UUID) -> str:
     from app.models.user import User
 
     primary = (
-        await session.execute(
-            select(Account)
-            .where(Account.user_id == user_id, Account.is_active.is_(True))
-            .order_by(Account.is_primary.desc(), Account.created_at)
-            .limit(1)
+        (
+            await session.execute(
+                select(Account)
+                .where(Account.user_id == user_id, Account.is_active.is_(True))
+                .order_by(Account.is_primary.desc(), Account.created_at)
+                .limit(1)
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     if primary:
         return primary.currency
-    user = (
-        await session.execute(select(User).where(User.id == user_id))
-    ).scalar_one_or_none()
+    user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     return user.preferred_currency if user else "USD"
 
 
-async def _build_context(
-    session: AsyncSession, user_id: uuid.UUID, *, month: str
-) -> dict:
+async def _build_context(session: AsyncSession, user_id: uuid.UUID, *, month: str) -> dict:
     summary = await analytics_service.monthly_summary(session, user_id, month=month)
     today = date.today()
     year, m = int(month.split("-")[0]), int(month.split("-")[1])
     import calendar
+
     last_day = calendar.monthrange(year, m)[1]
     breakdown = await analytics_service.category_breakdown(
         session,
@@ -85,9 +86,7 @@ async def _build_context(
         transaction_type="expense",
         limit=20,
     )
-    budget_view = await analytics_service.budget_vs_actual(
-        session, user_id, month=month
-    )
+    budget_view = await analytics_service.budget_vs_actual(session, user_id, month=month)
     trend = await analytics_service.spending_trend(session, user_id, months=6, ending=today)
     currency = await _resolve_currency(session, user_id)
     return {
@@ -198,9 +197,7 @@ async def generate_for_user(
 
     if replace_active:
         existing = await session.execute(
-            select(Insight).where(
-                Insight.user_id == user_id, Insight.status == "active"
-            )
+            select(Insight).where(Insight.user_id == user_id, Insight.status == "active")
         )
         for row in existing.scalars().all():
             row.status = "dismissed"
@@ -252,9 +249,7 @@ async def update_status(
     if new_status not in INSIGHT_STATUSES:
         raise ValidationError(f"Invalid status '{new_status}'")
     result = await session.execute(
-        select(Insight).where(
-            Insight.id == insight_id, Insight.user_id == user_id
-        )
+        select(Insight).where(Insight.id == insight_id, Insight.user_id == user_id)
     )
     insight = result.scalar_one_or_none()
     if not insight:

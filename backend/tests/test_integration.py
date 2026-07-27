@@ -18,7 +18,6 @@ import uuid
 
 import pytest
 
-
 # ----- helpers -------------------------------------------------------------
 
 
@@ -81,9 +80,7 @@ async def _voice_command(client, *, audio: bytes | None = None, text: str | None
         files = {"audio": ("a.wav", io.BytesIO(audio), "audio/wav")}
         parse_resp = await client.post("/api/v1/voice/command/parse", files=files)
     else:
-        parse_resp = await client.post(
-            "/api/v1/voice/command/parse", data={"transcript": text}
-        )
+        parse_resp = await client.post("/api/v1/voice/command/parse", data={"transcript": text})
     assert parse_resp.status_code == 200, parse_resp.text
     parsed = parse_resp.json()
 
@@ -97,9 +94,7 @@ async def _voice_command(client, *, audio: bytes | None = None, text: str | None
         "recurring": None,
     }
     if parsed.get("draft") is not None:
-        commit_resp = await client.post(
-            "/api/v1/voice/commit", json={"draft": parsed["draft"]}
-        )
+        commit_resp = await client.post("/api/v1/voice/commit", json={"draft": parsed["draft"]})
         assert commit_resp.status_code == 201, commit_resp.text
         committed = commit_resp.json()
         out["transaction"] = committed["transaction"]
@@ -110,9 +105,7 @@ async def _voice_command(client, *, audio: bytes | None = None, text: str | None
 # ----- the integration tests we should have had from day one ---------------
 
 
-async def test_voice_note_creates_transaction_visible_to_user(
-    auth_client, monkeypatch
-):
+async def test_voice_note_creates_transaction_visible_to_user(auth_client, monkeypatch):
     """The bug report flow: record a voice note for 432 rupees at Dominos →
     transaction must show up wherever the user looks for it."""
     client, _ = auth_client
@@ -172,9 +165,7 @@ async def test_voice_command_with_unknown_intent_does_not_silently_create(
     assert flat == [], "unknown intent must not create transactions"
 
 
-async def test_voice_command_with_no_active_account_returns_useful_error(
-    auth_client, monkeypatch
-):
+async def test_voice_command_with_no_active_account_returns_useful_error(auth_client, monkeypatch):
     """If a user has deactivated every account, voice command returns a
     helpful error, not a 500."""
     from sqlalchemy import update
@@ -185,9 +176,7 @@ async def test_voice_command_with_no_active_account_returns_useful_error(
     client, user = auth_client
     async with async_session_factory() as session:
         await session.execute(
-            update(Account)
-            .where(Account.user_id == uuid.UUID(user["id"]))
-            .values(is_active=False)
+            update(Account).where(Account.user_id == uuid.UUID(user["id"])).values(is_active=False)
         )
         await session.commit()
 
@@ -219,9 +208,7 @@ async def test_api_created_transaction_appears_in_all_downstream_surfaces(
     txn_id = resp.json()["id"]
 
     listed = (await client.get("/api/v1/transactions")).json()
-    assert any(
-        t["id"] == txn_id for g in listed["groups"] for t in g["transactions"]
-    )
+    assert any(t["id"] == txn_id for g in listed["groups"] for t in g["transactions"])
 
     recent = (await client.get("/api/v1/transactions/recent")).json()
     assert any(t["id"] == txn_id for t in recent)
@@ -230,9 +217,7 @@ async def test_api_created_transaction_appears_in_all_downstream_surfaces(
     assert summary["expense"] >= 87.50
 
     # RAG search should also find it — proves the auto-embed integration works
-    search = (await client.get(
-        "/api/v1/rag/search", params={"q": "whole foods"}
-    )).json()
+    search = (await client.get("/api/v1/rag/search", params={"q": "whole foods"})).json()
     assert any(h["transaction_id"] == txn_id for h in search["hits"])
 
 
@@ -262,9 +247,7 @@ async def test_voice_command_makes_chat_assistant_aware(auth_client, monkeypatch
         f"/api/v1/chat/sessions/{sid}/messages",
         json={"content": "How much did I spend at Dominos?"},
     )
-    async with client.stream(
-        "POST", f"/api/v1/chat/sessions/{sid}/stream"
-    ) as r:
+    async with client.stream("POST", f"/api/v1/chat/sessions/{sid}/stream") as r:
         async for _ in r.aiter_lines():
             pass
 
@@ -273,9 +256,7 @@ async def test_voice_command_makes_chat_assistant_aware(auth_client, monkeypatch
     )
 
 
-async def test_fresh_user_can_voice_log_without_setting_up_an_account(
-    auth_client, monkeypatch
-):
+async def test_fresh_user_can_voice_log_without_setting_up_an_account(auth_client, monkeypatch):
     """The exact friction the user hit: brand-new user, no manual setup,
     just says "spent 432 rupees at Dominos" and expects it to land.
     Signup auto-creates a primary 'Cash' account so this works."""
@@ -309,9 +290,7 @@ async def test_account_summary_currency_matches_primary_account(auth_client):
     client, user = auth_client
     async with async_session_factory() as session:
         await session.execute(
-            update(Account)
-            .where(Account.user_id == uuid.UUID(user["id"]))
-            .values(currency="INR")
+            update(Account).where(Account.user_id == uuid.UUID(user["id"])).values(currency="INR")
         )
         await session.commit()
 
@@ -323,6 +302,7 @@ async def test_account_summary_currency_matches_primary_account(auth_client):
 async def test_signup_creates_default_primary_account(client):
     """Signup must yield a usable account out of the box."""
     import uuid as _uuid
+
     email = f"acct-{_uuid.uuid4().hex[:8]}@example.com"
     signup = await client.post(
         "/api/v1/auth/signup",
@@ -365,9 +345,7 @@ async def test_signup_login_refresh_full_auth_journey(client):
 
     # Access token from signup should work immediately
     access = signup.json()["access_token"]
-    me = await client.get(
-        "/api/v1/users/me", headers={"Authorization": f"Bearer {access}"}
-    )
+    me = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {access}"})
     assert me.status_code == 200
     assert me.json()["email"] == email
 
@@ -379,8 +357,6 @@ async def test_signup_login_refresh_full_auth_journey(client):
     assert login.json()["user"]["email"] == email
 
     # Refresh exchange works
-    refreshed = await client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": refresh_token}
-    )
+    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
     assert refreshed.status_code == 200
     assert refreshed.json()["access_token"]

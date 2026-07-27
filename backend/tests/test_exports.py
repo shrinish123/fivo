@@ -130,9 +130,7 @@ async def test_summary_pdf(seeded):
     today = date.today()
     month = f"{today.year:04d}-{today.month:02d}"
     try:
-        resp = await client.get(
-            "/api/v1/exports/summary.pdf", params={"month": month}
-        )
+        resp = await client.get("/api/v1/exports/summary.pdf", params={"month": month})
     except OSError:
         pytest.skip("WeasyPrint native libs not available locally")
     if resp.status_code == 503:

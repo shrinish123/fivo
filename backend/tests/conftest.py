@@ -7,7 +7,6 @@ import uuid
 from collections.abc import AsyncIterator
 
 import asyncpg
-import pytest
 import pytest_asyncio
 
 # Must set DATABASE_URL BEFORE the app package is imported so the engine
@@ -41,9 +40,7 @@ async def _ensure_database() -> None:
         database="postgres",
     )
     try:
-        exists = await conn.fetchval(
-            "SELECT 1 FROM pg_database WHERE datname = $1", TEST_DB_NAME
-        )
+        exists = await conn.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", TEST_DB_NAME)
         if not exists:
             await conn.execute(f'CREATE DATABASE "{TEST_DB_NAME}"')
     finally:
@@ -56,9 +53,12 @@ async def _initialize_schema() -> AsyncIterator[None]:
     await _ensure_database()
 
     # Import here so DATABASE_URL is already set.
+    from sqlalchemy import text
+
     from app.core.database import Base, async_session_factory, engine
     from app.models import (  # noqa: F401 - register model metadata
         account,
+        agent_proposal,
         budget,
         category,
         chat,
@@ -70,7 +70,6 @@ async def _initialize_schema() -> AsyncIterator[None]:
         voice_record,
     )
     from app.services.category_service import seed_default_categories
-    from sqlalchemy import text
 
     async with engine.begin() as conn:
         # pgvector extension is required for the embeddings table
@@ -113,9 +112,7 @@ async def client() -> AsyncIterator:
 
     from app.main import app
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
 
 

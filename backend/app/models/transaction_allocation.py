@@ -28,15 +28,14 @@ class TransactionAllocation(TimestampMixin, Base):
         # One allocation per (transaction, period) — replace-style edits
         # rely on this to prevent dupes.
         UniqueConstraint(
-            "transaction_id", "period_start",
+            "transaction_id",
+            "period_start",
             name="uq_alloc_txn_period",
         ),
         Index("idx_alloc_period_start", "period_start"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        primary_key=True, default=generate_uuid
-    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
     transaction_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("transactions.id", ondelete="CASCADE"),
         nullable=False,

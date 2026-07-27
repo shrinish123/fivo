@@ -1,3 +1,6 @@
+/* eslint-disable @typescript-eslint/ban-ts-comment -- the file below is
+   entirely describe.skip'd and references APIs that no longer exist, so it
+   cannot type-check until it is rewritten. See the TODO. */
 // @ts-nocheck
 // TODO: rewrite for the new parse → commit voice flow. These tests target
 // the old write-on-parse API (sendVoiceCommand, updateTransaction,

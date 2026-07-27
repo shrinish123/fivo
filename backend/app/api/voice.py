@@ -88,9 +88,7 @@ async def parse_command(
     if transcript is not None:
         final_transcript = await _ingest_text(session, user.id, transcript)
     elif audio is not None:
-        final_transcript = await _ingest_audio(
-            session, user.id, audio, language=language
-        )
+        final_transcript = await _ingest_audio(session, user.id, audio, language=language)
     else:
         assert file is not None
         final_transcript = await _ingest_file(session, user.id, file)
@@ -118,9 +116,7 @@ async def commit_command(
     in the future, the transaction is a standalone one-off for today's
     expense + a separate rule that fires later.
     """
-    return await voice_command_service.commit_voice_command(
-        session, user.id, body.draft
-    )
+    return await voice_command_service.commit_voice_command(session, user.id, body.draft)
 
 
 @router.get("/records", response_model=VoiceRecordListResponse)
@@ -138,9 +134,7 @@ async def list_records(
 # the transcript string that parse_voice_command will consume.
 
 
-async def _ingest_text(
-    session: AsyncSession, user_id, transcript: str
-) -> str:
+async def _ingest_text(session: AsyncSession, user_id, transcript: str) -> str:
     text = (transcript or "").strip()
     if not text:
         raise ValidationError("transcript must not be empty")
@@ -179,9 +173,7 @@ async def _ingest_audio(
     return transcription.transcript
 
 
-async def _ingest_file(
-    session: AsyncSession, user_id, file: UploadFile
-) -> str:
+async def _ingest_file(session: AsyncSession, user_id, file: UploadFile) -> str:
     data = await file.read()
     if not data:
         raise ValidationError("Empty file upload")
@@ -195,9 +187,7 @@ async def _ingest_file(
 
     try:
         if mime in _IMAGE_MIMES:
-            vision_payload = await ai_service.parse_receipt_image(
-                data, content_type=mime
-            )
+            vision_payload = await ai_service.parse_receipt_image(data, content_type=mime)
         elif mime in _PDF_MIMES:
             extracted = pdf_service.extract_text(data)
             if extracted:

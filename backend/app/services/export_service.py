@@ -35,9 +35,7 @@ async def transactions_csv(
         # Inclusive end-of-day
         from datetime import datetime, time
 
-        stmt = stmt.where(
-            Transaction.occurred_at <= datetime.combine(date_to, time.max)
-        )
+        stmt = stmt.where(Transaction.occurred_at <= datetime.combine(date_to, time.max))
 
     rows = (await session.execute(stmt)).all()
 
@@ -139,19 +137,22 @@ async def monthly_summary_pdf(
         transaction_type="expense",
         limit=20,
     )
-    budgets = await analytics_service.budget_vs_actual(
-        session, user_id, month=month
+    budgets = await analytics_service.budget_vs_actual(session, user_id, month=month)
+
+    cat_rows_html = (
+        "".join(
+            f"<tr><td>{escape(item.category_name)}</td>"
+            f"<td class='amount'>{_fmt(item.amount)}</td>"
+            f"<td class='amount'>{item.percentage:.0f}%</td></tr>"
+            for item in breakdown.items
+        )
+        or "<tr><td colspan='3' style='color:#888;text-align:center;padding:16px'>No expenses recorded</td></tr>"
     )
 
-    cat_rows_html = "".join(
-        f"<tr><td>{escape(item.category_name)}</td>"
-        f"<td class='amount'>{_fmt(item.amount)}</td>"
-        f"<td class='amount'>{item.percentage:.0f}%</td></tr>"
-        for item in breakdown.items
-    ) or "<tr><td colspan='3' style='color:#888;text-align:center;padding:16px'>No expenses recorded</td></tr>"
-
     if not budgets.items:
-        budget_block = "<div class='sub' style='margin-top:0'>No active budgets for this month.</div>"
+        budget_block = (
+            "<div class='sub' style='margin-top:0'>No active budgets for this month.</div>"
+        )
     else:
         rows = "".join(
             f"<tr><td>{escape(b.category_name)}</td>"

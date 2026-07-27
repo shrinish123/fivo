@@ -3,8 +3,6 @@ import secrets
 import uuid
 from decimal import Decimal
 
-logger = logging.getLogger(__name__)
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,11 +19,11 @@ from app.models.account import Account
 from app.models.user import User
 from app.schemas.user import TokenResponse, UserCreate, UserResponse
 
+logger = logging.getLogger(__name__)
+
 
 async def signup(session: AsyncSession, data: UserCreate) -> TokenResponse:
-    existing = await session.execute(
-        select(User).where(User.email == data.email)
-    )
+    existing = await session.execute(select(User).where(User.email == data.email))
     if existing.scalar_one_or_none():
         raise ConflictError(f"User with email '{data.email}' already exists")
 
@@ -143,9 +141,7 @@ def _verify_google_id_token(id_token_str: str) -> dict:
     return info
 
 
-async def google_signin(
-    session: AsyncSession, id_token_str: str
-) -> TokenResponse:
+async def google_signin(session: AsyncSession, id_token_str: str) -> TokenResponse:
     """Exchange a Google ID token for our access + refresh tokens.
 
     Matches by email — if a user with this email exists, we link silently

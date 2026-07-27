@@ -50,33 +50,35 @@ async def stream_chat(
     }
 
     timeout = httpx.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        async with client.stream(
+    async with (
+        httpx.AsyncClient(timeout=timeout) as client,
+        client.stream(
             "POST",
             f"{settings.groq_base_url}/chat/completions",
             json=payload,
             headers=headers,
-        ) as resp:
-            if resp.status_code >= 400:
-                body = await resp.aread()
-                raise AIServiceError(
-                    f"groq upstream {resp.status_code}: {body.decode(errors='replace')[:500]}"
-                )
-            async for line in resp.aiter_lines():
-                if not line or not line.startswith("data:"):
-                    continue
-                data = line[len("data:"):].strip()
-                if data == "[DONE]":
-                    break
-                try:
-                    obj = json.loads(data)
-                except json.JSONDecodeError:
-                    continue
-                for choice in obj.get("choices", []):
-                    delta = choice.get("delta", {})
-                    text = delta.get("content")
-                    if text:
-                        yield text
+        ) as resp,
+    ):
+        if resp.status_code >= 400:
+            body = await resp.aread()
+            raise AIServiceError(
+                f"groq upstream {resp.status_code}: {body.decode(errors='replace')[:500]}"
+            )
+        async for line in resp.aiter_lines():
+            if not line or not line.startswith("data:"):
+                continue
+            data = line[len("data:") :].strip()
+            if data == "[DONE]":
+                break
+            try:
+                obj = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            for choice in obj.get("choices", []):
+                delta = choice.get("delta", {})
+                text = delta.get("content")
+                if text:
+                    yield text
 
 
 def _chunk(s: str, *, size: int) -> list[str]:
@@ -118,9 +120,7 @@ async def complete_json(
             headers=headers,
         )
         if resp.status_code >= 400:
-            raise AIServiceError(
-                f"groq json {resp.status_code}: {resp.text[:500]}"
-            )
+            raise AIServiceError(f"groq json {resp.status_code}: {resp.text[:500]}")
         body = resp.json()
         try:
             content = body["choices"][0]["message"]["content"]
@@ -129,9 +129,7 @@ async def complete_json(
         try:
             return json.loads(content)
         except json.JSONDecodeError as exc:
-            raise AIServiceError(
-                f"groq returned non-JSON content: {content[:200]}"
-            ) from exc
+            raise AIServiceError(f"groq returned non-JSON content: {content[:200]}") from exc
 
 
 RECEIPT_VISION_SYSTEM = (
@@ -145,7 +143,7 @@ RECEIPT_VISION_SYSTEM = (
     "  description (string, optional) — one short line describing what was purchased\n"
     "  confidence ('high' | 'medium' | 'low', required) — how sure you are about the extraction\n"
     "If the image is not a receipt/invoice/bill, or you cannot extract the total amount with "
-    "any confidence, return: {\"error\": \"<short reason>\", \"confidence\": \"low\"}. "
+    'any confidence, return: {"error": "<short reason>", "confidence": "low"}. '
     "Do NOT invent values. Do NOT include any prose outside the JSON."
 )
 
@@ -210,9 +208,7 @@ async def parse_receipt_image(
             headers=headers,
         )
         if resp.status_code >= 400:
-            raise AIServiceError(
-                f"groq vision {resp.status_code}: {resp.text[:500]}"
-            )
+            raise AIServiceError(f"groq vision {resp.status_code}: {resp.text[:500]}")
         body = resp.json()
         try:
             content = body["choices"][0]["message"]["content"]
@@ -222,9 +218,7 @@ async def parse_receipt_image(
             parsed: dict[str, object] = json.loads(content)
             return parsed
         except json.JSONDecodeError as exc:
-            raise AIServiceError(
-                f"groq vision returned non-JSON: {content[:200]}"
-            ) from exc
+            raise AIServiceError(f"groq vision returned non-JSON: {content[:200]}") from exc
 
 
 async def transcribe_audio(
@@ -264,13 +258,9 @@ async def transcribe_audio(
     for _ in range(2):
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.post(
-                    url, headers=headers, data=data, files=files
-                )
+                resp = await client.post(url, headers=headers, data=data, files=files)
                 if resp.status_code >= 400:
-                    raise AIServiceError(
-                        f"groq whisper {resp.status_code}: {resp.text[:500]}"
-                    )
+                    raise AIServiceError(f"groq whisper {resp.status_code}: {resp.text[:500]}")
                 body = resp.json()
                 return {
                     "text": body.get("text", ""),

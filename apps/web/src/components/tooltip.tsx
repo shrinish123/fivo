@@ -1,7 +1,22 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
+
+// "Are we on the client?" as an external store. The portal target
+// (document.body) doesn't exist during SSR, so the server snapshot is
+// false and the client snapshot is true. This replaces the classic
+// `useState(false)` + `useEffect(() => setMounted(true))` pair, which
+// costs an extra render pass on every tooltip on the page.
+const subscribeToNothing = () => () => {};
+const onClient = () => true;
+const onServer = () => false;
 
 interface TooltipProps {
   /** Text shown in the tooltip. */
@@ -39,10 +54,12 @@ export function Tooltip({
     top: number;
     placement: "top" | "bottom";
   } | null>(null);
-  const [mounted, setMounted] = useState(false);
-
   // Avoid SSR mismatch (portal must wait for document).
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(
+    subscribeToNothing,
+    onClient,
+    onServer,
+  );
 
   function clearTimer() {
     if (showTimer.current != null) {

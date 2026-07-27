@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from typing import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,9 +24,7 @@ def _text_for(t: Transaction) -> str:
     return " | ".join(p for p in parts if p)
 
 
-async def index_transaction(
-    session: AsyncSession, transaction_id: uuid.UUID
-) -> bool:
+async def index_transaction(session: AsyncSession, transaction_id: uuid.UUID) -> bool:
     """Upsert the embedding row for one transaction. Returns True on success."""
     result = await session.execute(
         select(Transaction)
@@ -43,9 +40,7 @@ async def index_transaction(
     model = embeddings.model_name()
 
     existing_q = await session.execute(
-        select(TransactionEmbedding).where(
-            TransactionEmbedding.transaction_id == txn.id
-        )
+        select(TransactionEmbedding).where(TransactionEmbedding.transaction_id == txn.id)
     )
     existing = existing_q.scalar_one_or_none()
     if existing:
@@ -86,9 +81,7 @@ async def index_user_transactions(
     return indexed
 
 
-async def remove_user_embeddings(
-    session: AsyncSession, user_id: uuid.UUID
-) -> int:
+async def remove_user_embeddings(session: AsyncSession, user_id: uuid.UUID) -> int:
     """Drop every embedding row owned by `user_id`. Returns rows deleted."""
     from sqlalchemy import delete
 

@@ -41,7 +41,7 @@ describe("SignupPage", () => {
     fireEvent.change(screen.getByLabelText(/email/i), {
       target: { value: "u@example.com" },
     });
-    const password = screen.getByLabelText(/password/i) as HTMLInputElement;
+    const password = screen.getByLabelText(/password/i, { selector: "input" }) as HTMLInputElement;
     fireEvent.change(password, { target: { value: "Sup3rSecret!" } });
 
     fireEvent.submit(password.closest("form")!);

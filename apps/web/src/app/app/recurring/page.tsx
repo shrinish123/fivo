@@ -153,7 +153,8 @@ export default function RecurringPage() {
           </h1>
           <p className="text-sm text-on-surface-variant mt-2 max-w-xl">
             Rules that auto-create transactions on a schedule. Try the voice
-            mic too — "monthly 200 netflix" sets up a rule instantly.
+            mic too — &ldquo;monthly 200 netflix&rdquo; sets up a rule
+            instantly.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -377,7 +378,9 @@ function EmptyState() {
     <div className="bg-surface-container rounded-3xl p-10 border border-dashed border-outline-variant/40 text-center">
       <p className="text-on-surface-variant text-sm">
         No recurring rules yet. Add one above, or say{" "}
-        <span className="font-mono text-on-surface">"monthly 200 netflix"</span>{" "}
+        <span className="font-mono text-on-surface">
+          &ldquo;monthly 200 netflix&rdquo;
+        </span>{" "}
         on the mic.
       </p>
     </div>

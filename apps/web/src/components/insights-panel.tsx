@@ -79,7 +79,7 @@ export function InsightsPanel({ currency }: { currency: string }) {
         <div>
           <h3 className="text-xl font-bold font-headline">AI Insights</h3>
           <p className="text-xs text-on-surface-variant mt-1">
-            Targeted observations based on this month's activity.
+            Targeted observations based on this month&apos;s activity.
           </p>
         </div>
         <button
@@ -102,7 +102,8 @@ export function InsightsPanel({ currency }: { currency: string }) {
         <p className="text-sm text-on-surface-variant">Loading…</p>
       ) : items.length === 0 ? (
         <p className="text-sm text-on-surface-variant" data-testid="insights-empty">
-          No insights yet. Click "Generate" to analyze your recent activity.
+          No insights yet. Click &ldquo;Generate&rdquo; to analyze your recent
+          activity.
         </p>
       ) : (
         <ul className="space-y-3">

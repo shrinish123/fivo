@@ -14,9 +14,7 @@ from app.schemas.account import (
 )
 
 
-async def list_accounts(
-    session: AsyncSession, user_id: uuid.UUID
-) -> list[AccountResponse]:
+async def list_accounts(session: AsyncSession, user_id: uuid.UUID) -> list[AccountResponse]:
     result = await session.execute(
         select(Account)
         .where(Account.user_id == user_id, Account.is_active.is_(True))
@@ -65,17 +63,13 @@ async def update_account(
     return AccountResponse.model_validate(account)
 
 
-async def delete_account(
-    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID
-) -> None:
+async def delete_account(session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID) -> None:
     account = await _get_account_or_404(session, user_id, account_id)
     account.is_active = False
     await session.flush()
 
 
-async def get_account_summary(
-    session: AsyncSession, user_id: uuid.UUID
-) -> AccountSummaryResponse:
+async def get_account_summary(session: AsyncSession, user_id: uuid.UUID) -> AccountSummaryResponse:
     result = await session.execute(
         select(Account)
         .where(Account.user_id == user_id, Account.is_active.is_(True))
@@ -84,8 +78,9 @@ async def get_account_summary(
     accounts = result.scalars().all()
 
     total_result = await session.execute(
-        select(func.coalesce(func.sum(Account.balance), 0))
-        .where(Account.user_id == user_id, Account.is_active.is_(True))
+        select(func.coalesce(func.sum(Account.balance), 0)).where(
+            Account.user_id == user_id, Account.is_active.is_(True)
+        )
     )
     total_balance = total_result.scalar() or Decimal("0.00")
 

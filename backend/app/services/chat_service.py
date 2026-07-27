@@ -27,9 +27,7 @@ async def create_session(
     return ChatSessionResponse.model_validate(chat)
 
 
-async def list_sessions(
-    session: AsyncSession, user_id: uuid.UUID
-) -> list[ChatSessionResponse]:
+async def list_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[ChatSessionResponse]:
     result = await session.execute(
         select(ChatSession)
         .where(ChatSession.user_id == user_id)
@@ -42,9 +40,7 @@ async def _get_session_for_user(
     session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
 ) -> ChatSession:
     result = await session.execute(
-        select(ChatSession).where(
-            ChatSession.id == session_id, ChatSession.user_id == user_id
-        )
+        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
     )
     chat = result.scalar_one_or_none()
     if not chat:
@@ -78,9 +74,7 @@ async def add_user_message(
     return msg
 
 
-async def _load_history(
-    session: AsyncSession, session_id: uuid.UUID
-) -> list[dict[str, str]]:
+async def _load_history(session: AsyncSession, session_id: uuid.UUID) -> list[dict[str, str]]:
     result = await session.execute(
         select(ChatMessage)
         .where(ChatMessage.session_id == session_id)
@@ -132,9 +126,7 @@ async def stream_assistant_reply(
         yield ("delta", chunk)
 
     final_text = "".join(pieces).strip() or "(no response)"
-    assistant_msg = ChatMessage(
-        session_id=session_id, role="assistant", content=final_text
-    )
+    assistant_msg = ChatMessage(session_id=session_id, role="assistant", content=final_text)
     session.add(assistant_msg)
     await session.flush()
     await session.commit()
