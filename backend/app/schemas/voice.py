@@ -65,9 +65,18 @@ class VoiceCommandDraft(BaseModel):
 
 class VoiceParseResponse(BaseModel):
     """Response from /voice/command/parse. Nothing was written to the DB
-    when this is returned — the draft is purely a proposal."""
+    when this is returned — the draft is purely a proposal.
 
-    intent: str  # "add_transaction" | "query" | "unknown"
+    Hybrid routing: when intent == 'agent_handoff', the caller should
+    navigate to the agent screen, attach to `agent_session_id`, and
+    auto-send `transcript` as the next user turn. This branch fires when
+    the simple voice parser is too uncertain (intent='unknown' or
+    confidence < 0.55) — the agent handles the long tail.
+    """
+
+    intent: str  # "add_transaction" | "query" | "unknown" | "agent_handoff"
+    confidence: float | None = None
+    agent_session_id: uuid.UUID | None = None
     draft: VoiceCommandDraft | None = None
     # The text the parser saw. For text input this echoes the request;
     # for audio it's the STT output; for image/PDF it's the extracted

@@ -43,7 +43,13 @@ from app.schemas.voice import (
     VoiceCommitResponse,
     VoiceParseResponse,
 )
-from app.services import ai_service, recurring_service, transaction_service
+from app.services import agent_service, ai_service, recurring_service, transaction_service
+
+# Confidence below this hands the transcript off to the agent. Anything
+# the simple voice parser can't ground (no merchant, no amount) is more
+# productive for the agent to negotiate than for the modal to surface as
+# an error.
+AGENT_HANDOFF_THRESHOLD = 0.55
 
 logger = logging.getLogger(__name__)
 
@@ -110,17 +116,54 @@ Rules:
 
 # Words that are filler / connectives — not useful as a merchant label.
 _MERCHANT_STOPWORDS = {
-    "a", "an", "the", "for", "at", "to", "from", "of", "on", "in", "and",
-    "or", "with", "my", "i", "spent", "paid", "bought", "got", "ordered",
-    "order", "expense", "income", "salary", "credit", "credited", "refund",
-    "received", "earned", "today", "yesterday", "tomorrow",
+    "a",
+    "an",
+    "the",
+    "for",
+    "at",
+    "to",
+    "from",
+    "of",
+    "on",
+    "in",
+    "and",
+    "or",
+    "with",
+    "my",
+    "i",
+    "spent",
+    "paid",
+    "bought",
+    "got",
+    "ordered",
+    "order",
+    "expense",
+    "income",
+    "salary",
+    "credit",
+    "credited",
+    "refund",
+    "received",
+    "earned",
+    "today",
+    "yesterday",
+    "tomorrow",
 }
 
 
 _NUMBER_WORDS = {
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-    "eleven": 11, "twelve": 12,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
 }
 
 
@@ -153,15 +196,15 @@ def _detect_recurrence(text: str) -> dict[str, Any] | None:
     )
     if m:
         n_raw, unit = m.group(1), m.group(2)
-        if n_raw.isdigit():
-            n = int(n_raw)
-        else:
-            n = _NUMBER_WORDS.get(n_raw, 0)
+        n = int(n_raw) if n_raw.isdigit() else _NUMBER_WORDS.get(n_raw, 0)
         if n >= 1:
             freq = (
-                "daily" if unit.startswith("day")
-                else "weekly" if unit.startswith("week")
-                else "monthly" if unit.startswith("month")
+                "daily"
+                if unit.startswith("day")
+                else "weekly"
+                if unit.startswith("week")
+                else "monthly"
+                if unit.startswith("month")
                 else "yearly"
             )
             return {"frequency": freq, "interval": n}
@@ -188,7 +231,8 @@ def _heuristic_parse(transcript: str) -> dict[str, Any]:
     merchant: str | None = None
     m = re.search(
         # Common transaction prepositions: "for/at/to/from/of/on X"
-        r"(?:for|at|to|from|of|on)\s+([A-Za-z][A-Za-z0-9 &'\-]{1,40})", text
+        r"(?:for|at|to|from|of|on)\s+([A-Za-z][A-Za-z0-9 &'\-]{1,40})",
+        text,
     )
     if m:
         merchant = m.group(1).strip().title()
@@ -254,9 +298,7 @@ async def parse_intent(
                     result["amount"] = None
             # Backstop: heuristically detect cadence if the LLM missed it.
             # Helps with cheap models that sometimes drop the recurrence field.
-            if result.get("intent") == "add_transaction" and not result.get(
-                "recurrence"
-            ):
+            if result.get("intent") == "add_transaction" and not result.get("recurrence"):
                 hit = _detect_recurrence(transcript.lower())
                 if hit is not None:
                     result["recurrence"] = hit
@@ -317,15 +359,11 @@ async def parse_voice_command(
     # real list instead of inventing "Coffee" that _pick_category's
     # substring search can never match against "Food & Dining".
     cat_name_rows = await session.execute(
-        select(Category.name).where(
-            (Category.user_id == user_id) | (Category.user_id.is_(None))
-        )
+        select(Category.name).where((Category.user_id == user_id) | (Category.user_id.is_(None)))
     )
     allowed_category_names = list(cat_name_rows.scalars().all())
 
-    slots = await parse_intent(
-        transcript, allowed_categories=allowed_category_names
-    )
+    slots = await parse_intent(transcript, allowed_categories=allowed_category_names)
     intent = slots.get("intent") or "unknown"
 
     account = await _pick_account(session, user_id)
@@ -340,7 +378,9 @@ async def parse_voice_command(
     )
 
     if intent != "add_transaction":
-        return response
+        # Anything that isn't a clean add_transaction — query, unknown,
+        # or anything we couldn't ground — gets handed off to the agent.
+        return await _agent_handoff(session, user_id, response, confidence=None)
 
     if account is None:
         response.error = "No active account to attach this transaction to."
@@ -348,16 +388,16 @@ async def parse_voice_command(
 
     raw_amount = slots.get("amount")
     if raw_amount is None or raw_amount <= 0:
-        response.error = "Could not determine an amount."
-        return response
+        # Amount-less utterances go to the agent — could be a query, a
+        # half-spoken command, or a clarification request. The agent's
+        # broader tools handle it better than a modal error.
+        return await _agent_handoff(session, user_id, response, confidence=0.3)
 
     # Coerce to a 2-decimal Decimal. LLMs sometimes return high-precision
     # floats (e.g. 235439.4391) that violate TransactionCreate.amount's
     # decimal_places=2 constraint.
     try:
-        amount = Decimal(str(raw_amount)).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        amount = Decimal(str(raw_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError):
         response.error = f"Could not parse amount '{raw_amount}'."
         return response
@@ -423,8 +463,36 @@ async def parse_voice_command(
     except PydanticValidationError as exc:
         logger.warning("voice draft validation failed: %s", exc)
         response.error = "Sorry, that voice command couldn't be parsed cleanly."
-        return response
+        return await _agent_handoff(session, user_id, response, confidence=0.2)
 
+    # Soft heuristic confidence: we got an amount + a non-fallback merchant.
+    # "Voice entry" is the catch-all when the LLM gave nothing usable, so
+    # treat that as low confidence even if everything else parsed.
+    if merchant_label == "Voice entry":
+        return await _agent_handoff(session, user_id, response, confidence=0.4)
+    response.confidence = 0.9
+    return response
+
+
+async def _agent_handoff(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    response: VoiceParseResponse,
+    *,
+    confidence: float | None,
+) -> VoiceParseResponse:
+    """Flip the response into an agent_handoff. Creates an agent session
+    so the frontend can attach to it without a second round-trip. The
+    request-scoped session commits the row at end-of-request (via
+    get_session in app.core.database)."""
+    chat = await agent_service.create_session(
+        session,
+        user_id,
+        title=response.transcript[:80] if response.transcript else None,
+    )
+    response.agent_session_id = chat.id
+    response.confidence = confidence
+    response.intent = "agent_handoff"
     return response
 
 
@@ -442,8 +510,6 @@ async def commit_voice_command(
       - recurrence with start_date > today → 1 rule (future) + 1 standalone
         unlinked txn for the current expense the user is logging now
     """
-    today = datetime.now(UTC).date()
-
     # Ownership check on account.
     owner_ok = await session.scalar(
         select(Account.id).where(
@@ -468,9 +534,7 @@ async def commit_voice_command(
 
     if draft.recurrence is None:
         # Plain one-off.
-        txn = await transaction_service.create_transaction(
-            session, user_id, txn_create
-        )
+        txn = await transaction_service.create_transaction(session, user_id, txn_create)
         await session.commit()
         return VoiceCommitResponse(transaction=txn, recurring=None)
 
@@ -488,17 +552,13 @@ async def commit_voice_command(
         interval=draft.recurrence.interval,
         start_date=draft.recurrence.start_date,
     )
-    rule, first_txn = await recurring_service.create_recurring(
-        session, user_id, rule_data
-    )
+    rule, first_txn = await recurring_service.create_recurring(session, user_id, rule_data)
 
     if first_txn is None:
         # Rule scheduled to start later. The user is logging today's
         # expense NOW, so persist that as a standalone (unlinked) txn.
         # The rule will start firing on its own when start_date arrives.
-        first_txn = await transaction_service.create_transaction(
-            session, user_id, txn_create
-        )
+        first_txn = await transaction_service.create_transaction(session, user_id, txn_create)
 
     await session.commit()
     return VoiceCommitResponse(transaction=first_txn, recurring=rule)

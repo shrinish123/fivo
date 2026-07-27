@@ -66,6 +66,9 @@ export type VoiceCommandDraft = z.infer<typeof voiceCommandDraft>;
 
 export const voiceParseResponse = z.object({
   intent: z.string(),
+  // P7 hybrid voice routing — present when intent='agent_handoff'.
+  confidence: z.number().nullable().optional(),
+  agent_session_id: z.string().uuid().nullable().optional(),
   draft: voiceCommandDraft.nullable().optional(),
   transcript: z.string(),
   currency: z.string(),

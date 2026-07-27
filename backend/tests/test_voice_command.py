@@ -44,9 +44,7 @@ async def _voice_command(client, *, audio: bytes | None = None, text: str | None
         files = {"audio": ("a.wav", io.BytesIO(audio), "audio/wav")}
         parse_resp = await client.post("/api/v1/voice/command/parse", files=files)
     else:
-        parse_resp = await client.post(
-            "/api/v1/voice/command/parse", data={"transcript": text}
-        )
+        parse_resp = await client.post("/api/v1/voice/command/parse", data={"transcript": text})
 
     assert parse_resp.status_code == 200, parse_resp.text
     parsed = parse_resp.json()
@@ -57,14 +55,14 @@ async def _voice_command(client, *, audio: bytes | None = None, text: str | None
         "transcript": parsed.get("transcript"),
         "currency": parsed.get("currency"),
         "error": parsed.get("error"),
+        "confidence": parsed.get("confidence"),
+        "agent_session_id": parsed.get("agent_session_id"),
         "transaction": None,
         "recurring": None,
     }
 
     if parsed.get("draft") is not None:
-        commit_resp = await client.post(
-            "/api/v1/voice/commit", json={"draft": parsed["draft"]}
-        )
+        commit_resp = await client.post("/api/v1/voice/commit", json={"draft": parsed["draft"]})
         assert commit_resp.status_code == 201, (
             f"commit failed: {commit_resp.status_code} {commit_resp.text}"
         )
@@ -117,9 +115,7 @@ def test_heuristic_parser_handles_canonical_phrasings():
     assert res["transaction_type"] == "income"
 
 
-async def test_command_uses_category_hint_when_llm_returns_null_merchant(
-    auth_client, monkeypatch
-):
+async def test_command_uses_category_hint_when_llm_returns_null_merchant(auth_client, monkeypatch):
     """Real-world bug: user said '1500 of dinner', LLM correctly returned
     merchant=null (it's an activity not a vendor) + category_hint='Food'.
     Service must NOT store the txn as 'Voice entry' — it should use the
@@ -173,13 +169,18 @@ async def test_command_creates_transaction_from_voice(auth_client, monkeypatch):
 
     client, _ = auth_client
     # Seed a primary account, otherwise the command can't find one to attach to
-    acc = (await client.post(
-        "/api/v1/accounts",
-        json={
-            "name": "Primary", "account_type": "bank", "currency": "INR",
-            "balance": "0", "is_primary": True,
-        },
-    )).json()
+    acc = (
+        await client.post(
+            "/api/v1/accounts",
+            json={
+                "name": "Primary",
+                "account_type": "bank",
+                "currency": "INR",
+                "balance": "0",
+                "is_primary": True,
+            },
+        )
+    ).json()
 
     body = await _voice_command(client, audio=_wav())
 
@@ -196,9 +197,7 @@ async def test_command_creates_transaction_from_voice(auth_client, monkeypatch):
     assert any(t["id"] == body["transaction"]["id"] for t in flat)
 
 
-async def test_command_quantizes_high_precision_amount(
-    auth_client, monkeypatch
-):
+async def test_command_quantizes_high_precision_amount(auth_client, monkeypatch):
     """Real-world failure: Whisper transcribed a salary as '235,439', the LLM
     returned amount=235439.4391, and TransactionCreate's max-2-decimal rule
     blew up with a 500. The service should round to 2 decimals."""
@@ -228,9 +227,7 @@ async def test_command_quantizes_high_precision_amount(
     assert float(body["transaction"]["amount"]) == 235439.44
 
 
-async def test_command_unknown_intent_does_not_create_transaction(
-    auth_client, monkeypatch
-):
+async def test_command_unknown_intent_does_not_create_transaction(auth_client, monkeypatch):
     from app.services import ai_service, voice_service
 
     async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
@@ -241,17 +238,20 @@ async def test_command_unknown_intent_does_not_create_transaction(
 
     client, _ = auth_client
     body = await _voice_command(client, audio=_wav())
-    assert body["intent"] == "unknown"
+    # P7 hybrid voice routing: non-add intents are handed off to the
+    # agent. No draft is built and no transaction is created.
+    assert body["intent"] == "agent_handoff"
     assert body["transaction"] is None
+    assert body["draft"] is None
+    # The handoff includes an agent session id the modal can route into.
+    assert body.get("agent_session_id")
 
     listed = (await client.get("/api/v1/transactions")).json()
     flat = [t for g in listed["groups"] for t in g["transactions"]]
     assert flat == []
 
 
-async def test_command_without_active_account_returns_error(
-    auth_client, monkeypatch
-):
+async def test_command_without_active_account_returns_error(auth_client, monkeypatch):
     """If a user has deactivated every account, voice command should return
     a clean error, not a 500."""
     from sqlalchemy import update
@@ -269,9 +269,7 @@ async def test_command_without_active_account_returns_error(
     client, user = auth_client
     async with async_session_factory() as session:
         await session.execute(
-            update(Account)
-            .where(Account.user_id == uuid.UUID(user["id"]))
-            .values(is_active=False)
+            update(Account).where(Account.user_id == uuid.UUID(user["id"])).values(is_active=False)
         )
         await session.commit()
 
@@ -320,8 +318,11 @@ async def test_parse_then_commit_with_recurrence_produces_exactly_one_txn(
     await client.post(
         "/api/v1/accounts",
         json={
-            "name": "Primary", "account_type": "bank", "currency": "INR",
-            "balance": "0", "is_primary": True,
+            "name": "Primary",
+            "account_type": "bank",
+            "currency": "INR",
+            "balance": "0",
+            "is_primary": True,
         },
     )
 
@@ -334,9 +335,9 @@ async def test_parse_then_commit_with_recurrence_produces_exactly_one_txn(
     # Exactly ONE Netflix row in the list — no duplicate from materialize_due.
     listed = (await client.get("/api/v1/transactions")).json()
     rows = [
-        t for g in listed["groups"] for t in g["transactions"]
+        t
+        for g in listed["groups"]
+        for t in g["transactions"]
         if t["merchant_name"].lower() == "netflix"
     ]
-    assert len(rows) == 1, (
-        f"recurring voice command must yield exactly 1 txn, got {len(rows)}"
-    )
+    assert len(rows) == 1, f"recurring voice command must yield exactly 1 txn, got {len(rows)}"

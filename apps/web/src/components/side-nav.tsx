@@ -11,7 +11,7 @@ import { useVoice } from "./voice-provider";
 // silently sent users to the landing page.
 const navItems = [
   { href: "/app", icon: "home", label: "Home" },
-  { href: "/app/assistant", icon: "settings_voice", label: "Assistant" },
+  { href: "/app/agent", icon: "auto_awesome", label: "Agent" },
   { href: "/app/transactions", icon: "swap_horiz", label: "Transactions" },
   { href: "/app/recurring", icon: "event_repeat", label: "Recurring" },
   { href: "/app/analytics", icon: "analytics", label: "Analytics" },

@@ -9,6 +9,7 @@
     "lint": "echo 'no lint configured yet'"
   },
   "dependencies": {
+    "@fivo/api": "workspace:*",
     "zustand": "^5"
   },
   "peerDependencies": {

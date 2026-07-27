@@ -18,6 +18,21 @@ import {
   type ChatSessionResponse,
 } from "./schemas/chat";
 import {
+  agentEvent,
+  agentMessageListResponse,
+  agentProposalCommitResponse,
+  agentProposalResponse,
+  agentRecentAction,
+  agentSessionResponse,
+  type AgentEvent,
+  type AgentMessageListResponse,
+  type AgentProposalCommitResponse,
+  type AgentProposalResponse,
+  type AgentRecentAction,
+  type AgentSessionResponse,
+  type AgentTurnRequest,
+} from "./schemas/agent";
+import {
   voiceCommitResponse,
   voiceParseResponse,
   voiceRecordListResponse,
@@ -417,6 +432,113 @@ export async function streamAssistantReply(
       }
     }
   }
+}
+
+// === Agent ===
+//
+// Tool-calling agent. SSE wire format mirrors the backend's
+// agent_service.run_turn emitter — events carry discriminated payloads
+// shaped by agentEvent.
+
+export async function listAgentSessions(): Promise<AgentSessionResponse[]> {
+  const res = await http.get("/agent/sessions");
+  return z.array(agentSessionResponse).parse(res.data);
+}
+
+export async function listAgentMessages(
+  sessionId: string,
+): Promise<AgentMessageListResponse> {
+  const res = await http.get(`/agent/sessions/${sessionId}/messages`);
+  return agentMessageListResponse.parse(res.data);
+}
+
+export interface AgentStreamHandlers {
+  onEvent: (event: AgentEvent) => void;
+  onError?: (message: string) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Stream an agent turn. The caller doesn't pre-create a session: the
+ * first turn's `message.created` event carries the freshly-minted
+ * session_id, which subsequent calls in this session echo back via
+ * `request.session_id`.
+ */
+export async function streamAgentTurn(
+  request: AgentTurnRequest,
+  handlers: AgentStreamHandlers,
+): Promise<void> {
+  const res = await authedSSEFetch(`${BASE_URL}/agent/messages`, {
+    method: "POST",
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(request),
+    signal: handlers.signal,
+  });
+
+  if (!res.ok || !res.body) {
+    const detail = await res.text().catch(() => res.statusText);
+    throw new ApiError(res.status, "STREAM_FAILED", detail || "Stream failed");
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+
+    let idx: number;
+    while ((idx = buf.indexOf("\n\n")) !== -1) {
+      const raw = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      let eventName = "message";
+      let data = "";
+      for (const line of raw.split("\n")) {
+        if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trim();
+      }
+      if (!data) continue;
+      try {
+        const json = JSON.parse(data);
+        // Wire format puts event name in `event:` and payload in `data:`,
+        // but zod's discriminated union expects them merged on `type` —
+        // shim before parsing.
+        const event = agentEvent.parse({ type: eventName, ...json });
+        handlers.onEvent(event);
+      } catch (err) {
+        handlers.onError?.(
+          err instanceof Error ? err.message : "malformed agent event",
+        );
+      }
+    }
+  }
+}
+
+export async function commitAgentProposal(
+  proposalId: string,
+  edits?: Record<string, unknown>,
+): Promise<AgentProposalCommitResponse> {
+  const res = await http.post(`/agent/proposals/${proposalId}/commit`, {
+    edits: edits ?? null,
+  });
+  return agentProposalCommitResponse.parse(res.data);
+}
+
+export async function cancelAgentProposal(
+  proposalId: string,
+): Promise<{ proposal: AgentProposalResponse }> {
+  const res = await http.post(`/agent/proposals/${proposalId}/cancel`);
+  return z.object({ proposal: agentProposalResponse }).parse(res.data);
+}
+
+export async function listRecentAgentActions(): Promise<AgentRecentAction[]> {
+  const res = await http.get("/agent/actions/recent");
+  return z.array(agentRecentAction).parse(res.data);
 }
 
 // === Voice ===

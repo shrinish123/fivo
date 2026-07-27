@@ -9,6 +9,8 @@ import {
   type VoiceCommandDraft,
   type VoiceParseResponse,
 } from "@fivo/api";
+import { useAgentStore } from "@fivo/store";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Phase =
@@ -103,6 +105,36 @@ export function VoiceModal({
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
 
+  // P7 hybrid voice routing — low-confidence parses hand off to the
+  // agent. We close the modal, route to /app/agent, and auto-send the
+  // transcript via the agent store. The store's `sessionId` gets set
+  // either by the SSE message.created event or by our explicit
+  // pre-seeding from the parse response.
+  const router = useRouter();
+  const newAgentSession = useAgentStore((s) => s.newSession);
+  const agentSetSession = useAgentStore.setState;
+  const agentStartTurn = useAgentStore((s) => s.startTurn);
+
+  const handoffToAgent = useCallback(
+    (transcript: string, sessionId: string | null | undefined) => {
+      // Reset any stale chat state and pin the new session id so the
+      // first turn POSTs against the right session.
+      newAgentSession();
+      if (sessionId) {
+        agentSetSession({ sessionId });
+      }
+      onClose();
+      router.push("/app/agent");
+      // The /app/agent screen mounts after the push — kick off the turn
+      // on the next tick so the page's own newSession() (mount effect)
+      // doesn't race-clobber us.
+      setTimeout(() => {
+        void agentStartTurn(transcript);
+      }, 50);
+    },
+    [agentSetSession, agentStartTurn, newAgentSession, onClose, router],
+  );
+
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
@@ -183,6 +215,10 @@ export function VoiceModal({
           }
           const parsed = await parseVoiceCommand({ audio: blob });
           setState({ transcript: parsed.transcript, parsed });
+          if (parsed.intent === "agent_handoff") {
+            handoffToAgent(parsed.transcript, parsed.agent_session_id);
+            return;
+          }
           if (parsed.draft) {
             const d = parsed.draft;
             setDraft({
@@ -612,7 +648,7 @@ export function VoiceModal({
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-widest text-on-surface">
-                        Log today's first occurrence
+                        Log today&apos;s first occurrence
                       </p>
                       <p className="text-[11px] text-on-surface-variant">
                         Off = skip the charge today; the rule still kicks in
