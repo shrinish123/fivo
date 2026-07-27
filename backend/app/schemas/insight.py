@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,7 +28,7 @@ class InsightResponse(BaseModel):
     category: str | None = None
     action_type: str | None = None
     status: str
-    data: dict | None = None
+    data: dict[str, Any] | None = None
     created_at: datetime
 
 

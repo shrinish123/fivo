@@ -269,7 +269,7 @@ async def materialize_due(
                         category_id=rule.category_id,
                         amount=rule.amount,
                         transaction_type=ttype,
-                        payment_method=rule.payment_method,  # type: ignore[arg-type]
+                        payment_method=rule.payment_method,
                         description=rule.description,
                         occurred_at=_occurred_at_for(rule.next_run_date),
                     ),

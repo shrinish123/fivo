@@ -2,6 +2,7 @@ import logging
 import secrets
 import uuid
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -101,7 +102,7 @@ def _build_token_response(user: User) -> TokenResponse:
     )
 
 
-def _verify_google_id_token(id_token_str: str) -> dict:
+def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
     """Verify a Google ID token and return its claims dict.
 
     Validates the signature against Google's JWKS, checks audience matches
@@ -118,7 +119,9 @@ def _verify_google_id_token(id_token_str: str) -> dict:
         from google.auth.transport import requests as g_requests
         from google.oauth2 import id_token as g_id_token
 
-        info = g_id_token.verify_oauth2_token(
+        # google-auth ships no annotations for this call, so pin the shape
+        # here rather than letting Any leak into the return type.
+        info: dict[str, Any] = g_id_token.verify_oauth2_token(  # type: ignore[no-untyped-call]
             id_token_str,
             g_requests.Request(),
             settings.google_client_id,

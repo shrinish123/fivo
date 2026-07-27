@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,7 +29,7 @@ class ChatMessageResponse(BaseModel):
     session_id: uuid.UUID
     role: str
     content: str
-    visualization_data: dict | None
+    visualization_data: dict[str, Any] | None
     created_at: datetime
 
 

@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import Date, cast, exists, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Subquery
 
 from app.models.budget import Budget
 from app.models.category import Category
@@ -24,7 +25,7 @@ from app.schemas.analytics import (
 _COMPLETED = ("completed",)
 
 
-def _effective_amounts(user_id: uuid.UUID):
+def _effective_amounts(user_id: uuid.UUID) -> Subquery:
     """Subquery yielding one row per "effective" budget event for analytics.
 
     For a transaction WITHOUT allocations, emits a single row using its
@@ -57,8 +58,8 @@ def _effective_amounts(user_id: uuid.UUID):
             TransactionAllocation.amount.label("amount"),
         )
         .select_from(
-            TransactionAllocation.__table__.join(  # type: ignore[attr-defined]
-                Transaction.__table__,  # type: ignore[attr-defined]
+            TransactionAllocation.__table__.join(
+                Transaction.__table__,
                 Transaction.id == TransactionAllocation.transaction_id,
             )
         )
@@ -430,8 +431,8 @@ async def budget_contributions(
             .label("dist_end"),
         )
         .select_from(
-            TransactionAllocation.__table__.join(  # type: ignore[attr-defined]
-                Transaction.__table__,  # type: ignore[attr-defined]
+            TransactionAllocation.__table__.join(
+                Transaction.__table__,
                 Transaction.id == TransactionAllocation.transaction_id,
             )
         )
@@ -459,18 +460,20 @@ async def budget_contributions(
                 is_distributed=False,
             )
         )
-    for r in dist_rows:
+    # Distinct loop variable: these rows have a wider shape than
+    # non_dist_rows, so reusing `r` gave the name two incompatible types.
+    for dr in dist_rows:
         items.append(
             BudgetContributionItem(
-                transaction_id=r.id,
-                merchant_name=r.merchant_name,
-                occurred_at=r.occurred_at,
-                contribution=float(r.slice),
-                source_amount=float(r.source_amount),
+                transaction_id=dr.id,
+                merchant_name=dr.merchant_name,
+                occurred_at=dr.occurred_at,
+                contribution=float(dr.slice),
+                source_amount=float(dr.source_amount),
                 is_distributed=True,
-                distribution_months=int(r.months),
-                distribution_start_month=r.dist_start,
-                distribution_end_month=r.dist_end,
+                distribution_months=int(dr.months),
+                distribution_start_month=dr.dist_start,
+                distribution_end_month=dr.dist_end,
             )
         )
 

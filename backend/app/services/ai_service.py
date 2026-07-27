@@ -1,6 +1,7 @@
 import base64
 import json
 from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 import httpx
 
@@ -91,7 +92,7 @@ async def complete_json(
     system: str,
     model: str | None = None,
     temperature: float = 0.4,
-) -> dict | list:
+) -> dict[str, Any] | list[Any]:
     """Run a non-streaming Groq completion and parse the response as JSON.
 
     Caller is responsible for crafting prompts that ask the model to return
@@ -127,7 +128,8 @@ async def complete_json(
         except (KeyError, IndexError):
             raise AIServiceError("Unexpected response shape from groq") from None
         try:
-            return json.loads(content)
+            parsed: dict[str, Any] | list[Any] = json.loads(content)
+            return parsed
         except json.JSONDecodeError as exc:
             raise AIServiceError(f"groq returned non-JSON content: {content[:200]}") from exc
 

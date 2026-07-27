@@ -71,6 +71,10 @@ dev = [
     "factory-boy>=3.3",
     "ruff>=0.8",
     "mypy>=1.13",
+    # Type stubs. boto3-stubs backs the `mypy_boto3_s3.client` import that
+    # app/core/storage.py already makes under TYPE_CHECKING.
+    "types-python-dateutil>=2.9",
+    "boto3-stubs[s3]>=1.35",
 ]
 
 [tool.setuptools.packages.find]
@@ -116,3 +120,23 @@ testpaths = ["tests"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+
+# Third-party packages that ship neither inline types nor a stub package.
+# Nothing to fix on our side — without this, every import is an error.
+[[tool.mypy.overrides]]
+module = [
+    "celery.*",
+    "pgvector.*",
+    "weasyprint.*",
+    "sentence_transformers.*",
+    "google.oauth2.*",
+    "google.auth.*",
+]
+ignore_missing_imports = true
+
+# Celery's task decorator is untyped, so `strict` reports every task it
+# wraps as "untyped decorator makes function untyped". The task bodies
+# themselves are fully annotated and still checked.
+[[tool.mypy.overrides]]
+module = "app.tasks.*"
+disallow_untyped_decorators = false

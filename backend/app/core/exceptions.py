@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import HTTPException, status
 
 
@@ -7,7 +9,7 @@ class AppException(HTTPException):
         status_code: int,
         code: str,
         message: str,
-        details: list[dict] | None = None,
+        details: list[dict[str, Any]] | None = None,
     ):
         super().__init__(
             status_code=status_code,
@@ -55,7 +57,7 @@ class ForbiddenError(AppException):
 
 
 class ValidationError(AppException):
-    def __init__(self, message: str, details: list[dict] | None = None):
+    def __init__(self, message: str, details: list[dict[str, Any]] | None = None):
         super().__init__(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             code="VALIDATION_ERROR",

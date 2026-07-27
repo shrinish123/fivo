@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import JSONB
@@ -34,7 +35,7 @@ class AgentProposal(TimestampMixin, Base):
         ForeignKey("chat_messages.id", ondelete="CASCADE"), nullable=True
     )
     kind: Mapped[str] = mapped_column(String(20), nullable=False)
-    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="proposed", server_default="proposed"
     )

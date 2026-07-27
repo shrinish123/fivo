@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
+from collections.abc import Coroutine
+from typing import Any
 
 from celery import Celery
 
@@ -44,8 +46,12 @@ celery_app.conf.update(
 )
 
 
-def _run_sync(coro):
-    """Run an async coroutine to completion inside a Celery task body."""
+def _run_sync[T](coro: Coroutine[Any, Any, T]) -> T:
+    """Run an async coroutine to completion inside a Celery task body.
+
+    Generic in the coroutine's result so each task keeps its own return
+    type instead of decaying to Any at the call site.
+    """
     try:
         loop = asyncio.get_event_loop()
         if loop.is_running():

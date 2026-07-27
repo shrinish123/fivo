@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
-_backend: object | None = None
+_backend: _Backend | None = None
 
 
 class StubBackend:
@@ -72,7 +72,7 @@ class SentenceTransformersBackend:
         return [float(x) for x in vec]
 
 
-def _resolve_backend() -> object:
+def _resolve_backend() -> _Backend:
     requested = os.environ.get("FIVO_EMBED_BACKEND", "stub").lower()
     if requested in ("sentence-transformers", "st"):
         try:
@@ -85,7 +85,7 @@ def _resolve_backend() -> object:
     return StubBackend()
 
 
-def backend() -> object:
+def backend() -> _Backend:
     global _backend
     if _backend is None:
         with _lock:
@@ -95,11 +95,11 @@ def backend() -> object:
 
 
 def embed(text: str) -> list[float]:
-    return backend().embed(text)  # type: ignore[attr-defined]
+    return backend().embed(text)
 
 
 def model_name() -> str:
-    return backend().name  # type: ignore[attr-defined]
+    return backend().name
 
 
 # Test helper — wipe cached backend so monkeypatches stick across tests.

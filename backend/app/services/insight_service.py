@@ -2,6 +2,7 @@ import json
 import logging
 import uuid
 from datetime import date
+from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,7 +72,9 @@ async def _resolve_currency(session: AsyncSession, user_id: uuid.UUID) -> str:
     return user.preferred_currency if user else "USD"
 
 
-async def _build_context(session: AsyncSession, user_id: uuid.UUID, *, month: str) -> dict:
+async def _build_context(
+    session: AsyncSession, user_id: uuid.UUID, *, month: str
+) -> dict[str, Any]:
     summary = await analytics_service.monthly_summary(session, user_id, month=month)
     today = date.today()
     year, m = int(month.split("-")[0]), int(month.split("-")[1])
@@ -100,12 +103,12 @@ async def _build_context(session: AsyncSession, user_id: uuid.UUID, *, month: st
     }
 
 
-def _stub_insights(ctx: dict) -> list[dict]:
+def _stub_insights(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     """Deterministic fallback when no API key is configured. Uses the
     currency code from the context rather than a hardcoded $."""
     cur = str(ctx.get("currency") or "USD")
     cats = ctx.get("expense_by_category") or []
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     if cats:
         top = cats[0]
         out.append(
@@ -138,7 +141,7 @@ def _stub_insights(ctx: dict) -> list[dict]:
     return out
 
 
-def _coerce_insight_dict(raw: dict) -> dict | None:
+def _coerce_insight_dict(raw: dict[str, Any]) -> dict[str, Any] | None:
     itype = str(raw.get("insight_type") or "").strip()
     if itype not in INSIGHT_TYPES:
         return None
@@ -180,7 +183,7 @@ async def generate_for_user(
     ctx = await _build_context(session, user_id, month=target_month)
 
     # Ask the LLM, fall back to the stub if it's unreachable or the key is empty.
-    raw_items: list[dict] = []
+    raw_items: list[dict[str, Any]] = []
     try:
         response = await ai_service.complete_json(
             [{"role": "user", "content": json.dumps(ctx)}],

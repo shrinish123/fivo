@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -41,11 +42,11 @@ class ChatMessage(Base):
     )
     role: Mapped[str] = mapped_column(String(10), nullable=False)  # user | assistant
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    visualization_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    visualization_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     # Agent-only. Lists of {tool_use_id, name, args, step_summary} and
     # {tool_use_id, result, ok}. Null on basic-chat messages and on user turns.
-    tool_uses: Mapped[list | None] = mapped_column(JSONB, nullable=True)
-    tool_results: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    tool_uses: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    tool_results: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

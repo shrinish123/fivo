@@ -2,6 +2,7 @@ import logging
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -280,7 +281,7 @@ async def get_recent_transactions(
 
 
 def _apply_filters(
-    query: Select,
+    query: Select[Any],
     category_id: uuid.UUID | None,
     transaction_type: str | None,
     payment_method: str | None,
@@ -291,7 +292,7 @@ def _apply_filters(
     amount_max: float | None,
     merchant: str | None,
     search: str | None,
-) -> Select:
+) -> Select[Any]:
     if category_id:
         query = query.where(Transaction.category_id == category_id)
     if transaction_type:

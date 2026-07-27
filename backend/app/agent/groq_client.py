@@ -21,6 +21,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 import httpx
 
@@ -105,7 +106,8 @@ async def complete_json(
         payload["model"] = fallback_model
         body = await _post_with_retry("/chat/completions", payload)
     try:
-        return body["choices"][0]["message"]["content"]
+        content: str = body["choices"][0]["message"]["content"]
+        return content
     except (KeyError, IndexError) as exc:
         raise GroqError(f"unexpected planner response shape: {body!r}") from exc
 
@@ -198,7 +200,9 @@ async def stream_chat(
         raise GroqError(str(last_exc)) from last_exc
 
 
-async def _post_with_retry(path: str, payload: dict, *, max_attempts: int = 10) -> dict:
+async def _post_with_retry(
+    path: str, payload: dict[str, Any], *, max_attempts: int = 10
+) -> dict[str, Any]:
     """POST with the 10-attempt exponential-backoff stack."""
     timeout = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
     last_exc: Exception | None = None
@@ -233,7 +237,8 @@ async def _post_with_retry(path: str, payload: dict, *, max_attempts: int = 10) 
                 # 4xx (non-429) is a contract bug — don't retry.
                 raise GroqError(f"groq {resp.status_code}: {resp.text[:500]}")
             else:
-                return resp.json()
+                parsed: dict[str, Any] = resp.json()
+                return parsed
         except (httpx.ConnectError, httpx.ReadError, httpx.WriteError) as exc:
             logger.warning(
                 "groq %s connect failure (attempt %d/%d): %s",

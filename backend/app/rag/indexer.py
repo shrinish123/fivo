@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any, cast
 
 from sqlalchemy import select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -85,8 +87,13 @@ async def remove_user_embeddings(session: AsyncSession, user_id: uuid.UUID) -> i
     """Drop every embedding row owned by `user_id`. Returns rows deleted."""
     from sqlalchemy import delete
 
-    res = await session.execute(
-        delete(TransactionEmbedding).where(TransactionEmbedding.user_id == user_id)
+    # execute() is typed as returning Result, but a DML statement always
+    # yields a CursorResult — which is where rowcount lives.
+    res = cast(
+        "CursorResult[Any]",
+        await session.execute(
+            delete(TransactionEmbedding).where(TransactionEmbedding.user_id == user_id)
+        ),
     )
     await session.commit()
     return res.rowcount or 0

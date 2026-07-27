@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -134,7 +136,7 @@ async def list_records(
 # the transcript string that parse_voice_command will consume.
 
 
-async def _ingest_text(session: AsyncSession, user_id, transcript: str) -> str:
+async def _ingest_text(session: AsyncSession, user_id: uuid.UUID, transcript: str) -> str:
     text = (transcript or "").strip()
     if not text:
         raise ValidationError("transcript must not be empty")
@@ -146,7 +148,7 @@ async def _ingest_text(session: AsyncSession, user_id, transcript: str) -> str:
 
 async def _ingest_audio(
     session: AsyncSession,
-    user_id,
+    user_id: uuid.UUID,
     audio: UploadFile,
     *,
     language: str | None,
@@ -173,7 +175,7 @@ async def _ingest_audio(
     return transcription.transcript
 
 
-async def _ingest_file(session: AsyncSession, user_id, file: UploadFile) -> str:
+async def _ingest_file(session: AsyncSession, user_id: uuid.UUID, file: UploadFile) -> str:
     data = await file.read()
     if not data:
         raise ValidationError("Empty file upload")

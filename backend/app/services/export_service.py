@@ -178,4 +178,5 @@ async def monthly_summary_pdf(
         budget_block=budget_block,
     )
 
-    return HTML(string=html).write_pdf()
+    pdf: bytes = HTML(string=html).write_pdf()
+    return pdf
