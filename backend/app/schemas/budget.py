@@ -48,7 +48,9 @@ class BudgetWithActualResponse(BaseModel):
     model_config = {"from_attributes": True}
 
     id: uuid.UUID
-    category: CategoryResponse
+    # None for the user's overall (cross-category) budget, which is created
+    # during onboarding with category_id NULL.
+    category: CategoryResponse | None
     allocated: Decimal
     actual: Decimal
     percentage_used: Decimal

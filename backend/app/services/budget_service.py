@@ -110,16 +110,25 @@ async def get_budget_overview(session: AsyncSession, user_id: uuid.UUID) -> Budg
 async def _compute_actual_spending(
     session: AsyncSession,
     user_id: uuid.UUID,
-    category_id: uuid.UUID,
+    category_id: uuid.UUID | None,
     start_date: date,
     end_date: date | None,
 ) -> Decimal:
+    """Expense total for one budget's window.
+
+    ``category_id=None`` is the user's overall (cross-category) budget,
+    created during onboarding — it sums ALL expenses, matching
+    ``analytics_service.budget_vs_actual``. Passing None through as a
+    filter instead would compile to ``category_id IS NULL`` and quietly
+    count only uncategorized spend.
+    """
     query = select(func.coalesce(func.sum(Transaction.amount), 0)).where(
         Transaction.user_id == user_id,
-        Transaction.category_id == category_id,
         Transaction.transaction_type == "expense",
         func.date(Transaction.occurred_at) >= start_date,
     )
+    if category_id is not None:
+        query = query.where(Transaction.category_id == category_id)
     if end_date:
         query = query.where(func.date(Transaction.occurred_at) <= end_date)
 
@@ -141,7 +150,13 @@ def _build_budget_with_actual(budget: Budget, actual: Decimal) -> BudgetWithActu
 
     return BudgetWithActualResponse(
         id=budget.id,
-        category=CategoryResponse.model_validate(budget.category),
+        # None for the overall budget, which has no category row. Callers
+        # render it as "Overall".
+        category=(
+            CategoryResponse.model_validate(budget.category)
+            if budget.category is not None
+            else None
+        ),
         allocated=allocated,
         actual=actual,
         percentage_used=round(pct, 1),

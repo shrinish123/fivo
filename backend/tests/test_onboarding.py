@@ -248,3 +248,69 @@ async def test_resubmit_onboarding_updates_budget_to_new_amount(auth_client):
 async def test_onboarding_endpoint_requires_auth(client):
     resp = await client.post("/api/v1/onboarding/complete", json={})
     assert resp.status_code in (401, 422)
+
+
+async def test_budget_overview_survives_the_overall_budget(auth_client):
+    """Regression: onboarding creates a category_id=NULL "overall" budget,
+    and /budgets/overview loaded every active budget through a builder that
+    did CategoryResponse.model_validate(budget.category) unconditionally —
+    so the endpoint 500'd for every onboarded user. The agent's list_budgets
+    tool calls the same service directly, so it failed too.
+    """
+    client, _ = auth_client
+    acct = (
+        await client.post(
+            "/api/v1/accounts",
+            json={"name": "Main", "account_type": "bank", "balance": 1000.0},
+        )
+    ).json()["id"]
+    resp = await client.post(
+        "/api/v1/onboarding/complete",
+        json={"monthly_budget_amount": 5000, "preferred_currency": "USD"},
+    )
+    assert resp.status_code == 200, resp.text
+
+    categories = (await client.get("/api/v1/categories")).json()
+    resp = await client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": acct,
+            "category_id": categories[0]["id"],
+            "merchant_name": "Cafe",
+            "amount": 250,
+            "transaction_type": "expense",
+            "payment_method": "card",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+
+    resp = await client.get("/api/v1/budgets/overview")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    overall = [b for b in body["budgets"] if b["category"] is None]
+    assert len(overall) == 1, body
+    # The overall budget spans every category, so a categorised expense
+    # must count toward it — filtering on a NULL category_id would have
+    # matched only uncategorized rows and reported 0.
+    assert float(overall[0]["actual"]) == 250.0
+
+
+async def test_agent_list_budgets_tool_handles_overall_budget(auth_client):
+    """The agent reads budgets through budget_service directly, bypassing
+    the router — so it needs its own guard against the same crash."""
+    import uuid as _uuid
+
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+
+    client, user = auth_client
+    resp = await client.post(
+        "/api/v1/onboarding/complete",
+        json={"monthly_budget_amount": 5000, "preferred_currency": "USD"},
+    )
+    assert resp.status_code == 200, resp.text
+
+    async with async_session_factory() as db:
+        result = await dispatch("list_budgets", {}, session=db, user_id=_uuid.UUID(user["id"]))
+    assert result["ok"] is True, result
+    assert any(item["category"] is None for item in result["items"]), result

@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import Boolean, ForeignKey, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,7 +21,7 @@ class Account(TimestampMixin, Base):
     bank_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     mask_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
-    balance: Mapped[float] = mapped_column(Numeric(15, 2), nullable=False, default=0)
+    balance: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False, default=0)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 

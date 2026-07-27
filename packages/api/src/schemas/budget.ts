@@ -24,7 +24,8 @@ export type BudgetResponse = z.infer<typeof budgetResponse>;
 
 export const budgetWithActualResponse = z.object({
   id: z.string().uuid(),
-  category: categoryResponse,
+  // null for the overall (cross-category) budget created at onboarding.
+  category: categoryResponse.nullable(),
   allocated: moneyOut,
   actual: moneyOut,
   percentage_used: moneyOut,
