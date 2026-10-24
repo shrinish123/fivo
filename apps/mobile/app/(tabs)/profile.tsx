@@ -10,22 +10,22 @@ import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
   Keyboard,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { TextField } from "@/components/PasswordInput";
 import ScreenHeader, { setCachedInitial } from "@/components/ScreenHeader";
+import { Button, Chip, Label, Meta, Panel, PanelHeader, Row } from "@/components/ui";
 import { radius, spacing, useTheme } from "@/lib/theme";
-import type { ColorPalette, TextStyles } from "@/lib/theme";
+import type { ColorPalette } from "@/lib/theme";
 
 export default function ProfileScreen() {
   const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const [user, setUser] = useState<UserResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,82 +84,81 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       <ScreenHeader />
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.header}>
-          <Text style={text.pageTitle}>Profile</Text>
-        </View>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={text.pageTitle}>Profile</Text>
 
         {loading ? (
-          <ActivityIndicator color={colors.primary} style={{ marginTop: 60 }} />
+          <ActivityIndicator
+            color={colors.onSurfaceVariant}
+            style={{ marginTop: 60 }}
+          />
         ) : error ? (
           <Text style={styles.errorText}>{error}</Text>
         ) : user ? (
           <>
-            <View style={styles.userCard}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarInitial}>
-                  {(user.first_name?.[0] ?? "?").toUpperCase()}
-                </Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.userName}>
-                  {user.first_name} {user.last_name}
-                </Text>
-                <Text style={text.meta}>{user.email}</Text>
-              </View>
-            </View>
-
-            <Text style={[text.label, styles.sectionLabel]}>Edit profile</Text>
-            <View style={styles.card}>
-              <View style={styles.field}>
-                <Text style={text.label}>First name</Text>
-                <TextInput
-                  value={firstName}
-                  onChangeText={setFirstName}
-                  style={styles.input}
-                  placeholderTextColor={colors.onSurfaceVariant}
-                  autoCapitalize="words"
-                  maxLength={100}
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={text.label}>Last name</Text>
-                <TextInput
-                  value={lastName}
-                  onChangeText={setLastName}
-                  style={styles.input}
-                  placeholderTextColor={colors.onSurfaceVariant}
-                  autoCapitalize="words"
-                  maxLength={100}
-                />
-              </View>
-              <View style={styles.saveRow}>
-                <View style={{ flex: 1 }}>
-                  {saveStatus ? (
-                    <Text style={styles.statusOk}>{saveStatus}</Text>
-                  ) : saveError ? (
-                    <Text style={styles.statusErr}>{saveError}</Text>
-                  ) : null}
-                </View>
-                <Pressable
-                  onPress={onSaveName}
-                  disabled={!nameDirty || saving}
-                  style={({ pressed }) => [
-                    styles.saveBtn,
-                    (!nameDirty || saving) && { opacity: 0.4 },
-                    pressed && { opacity: 0.8 },
-                  ]}
-                >
-                  <Text style={styles.saveBtnText}>
-                    {saving ? "Saving…" : "Save"}
+            <Panel>
+              <Row first>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarInitial}>
+                    {(user.first_name?.[0] ?? "?").toUpperCase()}
                   </Text>
-                </Pressable>
-              </View>
-            </View>
+                </View>
+                <View style={styles.rowMain}>
+                  <Text style={styles.userName} numberOfLines={1}>
+                    {user.first_name} {user.last_name}
+                  </Text>
+                  <Meta numberOfLines={1}>{user.email}</Meta>
+                </View>
+                <Chip>{user.tier}</Chip>
+              </Row>
+            </Panel>
 
-            <Text style={[text.label, styles.sectionLabel]}>Account</Text>
-            <View style={styles.group}>
+            <Panel>
+              <PanelHeader title="Edit profile" />
+              <View style={styles.form}>
+                <View style={styles.field}>
+                  <Label>First name</Label>
+                  <TextField
+                    value={firstName}
+                    onChangeText={setFirstName}
+                    autoCapitalize="words"
+                    maxLength={100}
+                  />
+                </View>
+                <View style={styles.field}>
+                  <Label>Last name</Label>
+                  <TextField
+                    value={lastName}
+                    onChangeText={setLastName}
+                    autoCapitalize="words"
+                    maxLength={100}
+                  />
+                </View>
+                <View style={styles.saveRow}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    {saveStatus ? (
+                      <Text style={styles.statusOk}>{saveStatus}</Text>
+                    ) : saveError ? (
+                      <Text style={styles.statusErr}>{saveError}</Text>
+                    ) : null}
+                  </View>
+                  <Button
+                    title={saving ? "Saving…" : "Save"}
+                    variant="primary"
+                    onPress={onSaveName}
+                    disabled={!nameDirty || saving}
+                  />
+                </View>
+              </View>
+            </Panel>
+
+            <Panel>
+              <PanelHeader title="Account" />
               <InfoRow
+                first
                 icon={{
                   ios: "star.circle",
                   android: "workspace_premium",
@@ -177,11 +176,12 @@ export default function ProfileScreen() {
                 label="Joined"
                 value={formatJoinDate(user.created_at)}
               />
-            </View>
+            </Panel>
 
-            <Text style={[text.label, styles.sectionLabel]}>Manage</Text>
-            <View style={styles.group}>
+            <Panel>
+              <PanelHeader title="Manage" />
               <NavRow
+                first
                 icon={{
                   ios: "gearshape",
                   android: "settings",
@@ -199,7 +199,12 @@ export default function ProfileScreen() {
                 label="Recurring rules"
                 onPress={() => router.push("/(tabs)/recurring" as never)}
               />
-            </View>
+              <NavRow
+                icon={{ ios: "phone", android: "call", web: "call" }}
+                label="Calls"
+                onPress={() => router.push("/calls" as never)}
+              />
+            </Panel>
           </>
         ) : null}
       </ScrollView>
@@ -223,22 +228,23 @@ function InfoRow({
   icon,
   label,
   value,
+  first = false,
 }: {
   icon: ComponentProps<typeof SymbolView>["name"];
   label: string;
   value: string;
+  first?: boolean;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <View style={styles.row}>
-      <View style={styles.rowIconWrap}>
-        <SymbolView name={icon} tintColor={colors.primary} size={18} />
-      </View>
+    <Row first={first}>
+      <SymbolView name={icon} tintColor={colors.onSurfaceVariant} size={18} />
       <Text style={styles.rowLabel}>{label}</Text>
-      <View style={{ flex: 1 }} />
-      <Text style={styles.rowValue}>{value}</Text>
-    </View>
+      <Text style={styles.rowValue} numberOfLines={1}>
+        {value}
+      </Text>
+    </Row>
   );
 }
 
@@ -246,142 +252,83 @@ function NavRow({
   icon,
   label,
   onPress,
+  first = false,
 }: {
   icon: ComponentProps<typeof SymbolView>["name"];
   label: string;
   onPress: () => void;
+  first?: boolean;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => pressed && { opacity: 0.6 }}
-    >
-      <View style={styles.row}>
-        <View style={styles.rowIconWrap}>
-          <SymbolView name={icon} tintColor={colors.primary} size={18} />
-        </View>
-        <Text style={styles.rowLabel}>{label}</Text>
-        <View style={{ flex: 1 }} />
-        <SymbolView
-          name={{
-            ios: "chevron.right",
-            android: "chevron_right",
-            web: "chevron_right",
-          }}
-          tintColor={colors.onSurfaceVariant}
-          size={14}
-        />
-      </View>
-    </Pressable>
+    <Row first={first} onPress={onPress}>
+      <SymbolView name={icon} tintColor={colors.onSurfaceVariant} size={18} />
+      <Text style={styles.rowLabel}>{label}</Text>
+      <SymbolView
+        name={{
+          ios: "chevron.right",
+          android: "chevron_right",
+          web: "chevron_right",
+        }}
+        tintColor={colors.onSurfaceVariant}
+        size={13}
+      />
+    </Row>
   );
 }
 
-const makeStyles = (colors: ColorPalette, text: TextStyles) =>
+const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.xl, paddingBottom: 120 },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: 120,
+      gap: spacing.lg,
+    },
 
-  header: { marginBottom: spacing.xl },
+    avatar: {
+      width: 40,
+      height: 40,
+      borderRadius: radius.pill,
+      backgroundColor: colors.primaryContainer,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    avatarInitial: {
+      color: colors.onPrimaryContainer,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    rowMain: { flex: 1, minWidth: 0, gap: 2 },
+    userName: {
+      fontSize: 15,
+      fontWeight: "500",
+      color: colors.onSurface,
+    },
 
-  userCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.xl,
-  },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarInitial: {
-    color: colors.onPrimary,
-    fontSize: 18,
-    fontWeight: "800",
-  },
-  userName: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: colors.onSurface,
-  },
+    form: { padding: spacing.lg, gap: spacing.lg },
+    field: { gap: 6 },
+    saveRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+    },
+    statusOk: { color: colors.primary, fontSize: 13, fontWeight: "500" },
+    statusErr: { color: colors.error, fontSize: 13, fontWeight: "500" },
 
-  sectionLabel: { marginBottom: spacing.sm, marginTop: spacing.md },
+    rowLabel: {
+      flex: 1,
+      fontSize: 15,
+      color: colors.onSurface,
+      fontWeight: "500",
+    },
+    rowValue: {
+      fontSize: 15,
+      color: colors.onSurfaceVariant,
+      flexShrink: 1,
+    },
 
-  card: {
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  field: { gap: spacing.sm },
-  input: {
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    color: colors.onSurface,
-    fontSize: 15,
-  },
-  saveRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    marginTop: spacing.sm,
-  },
-  saveBtn: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-  },
-  saveBtnText: {
-    color: colors.onPrimary,
-    fontWeight: "800",
-    fontSize: 12,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-  statusOk: { color: colors.primary, fontSize: 12, fontWeight: "700" },
-  statusErr: { color: colors.error, fontSize: 12, fontWeight: "600" },
-
-  group: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.md,
-    overflow: "hidden",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
-  rowIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
-    backgroundColor: colors.primary + "1F",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  rowLabel: {
-    fontSize: 14,
-    color: colors.onSurface,
-    fontWeight: "500",
-  },
-  rowValue: {
-    fontSize: 13,
-    color: colors.onSurfaceVariant,
-    fontWeight: "600",
-  },
-
-  errorText: { color: colors.error, textAlign: "center", marginTop: 60 },
+    errorText: { color: colors.error, textAlign: "center", marginTop: 60 },
   });

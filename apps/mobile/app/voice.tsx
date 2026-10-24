@@ -47,6 +47,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FormError } from "@/components/FormError";
+import { Button, Chip, Label, Meta, Panel } from "@/components/ui";
 import { pickReceiptFile, type PickedFile } from "@/lib/file-picker";
 import { useKeyboardHeight } from "@/lib/keyboard";
 import { radius, spacing, useTheme } from "@/lib/theme";
@@ -362,39 +363,45 @@ export default function VoiceModal() {
         style={styles.sheet}
       >
         <View style={styles.handle} />
-        <Pressable
-          onPress={close}
-          hitSlop={10}
-          style={styles.closeButton}
-          accessibilityLabel="Close voice modal"
-        >
-          <SymbolView
-            name={{ ios: "xmark", android: "close", web: "close" }}
-            tintColor={colors.onSurfaceVariant}
-            size={20}
-          />
-        </Pressable>
-
-        <Text style={styles.heading}>
-          {phase === "recording"
-            ? "Listening…"
-            : phase === "uploading"
-              ? "Understanding…"
-              : phase === "discarding"
-                ? "Discarding…"
-                : phase === "done"
-                  ? state?.parsed.draft?.recurrence
-                    ? "Review recurring rule"
-                    : state?.parsed.draft
-                      ? "Review transaction"
-                      : "Got it"
-                  : permissionDenied
-                    ? "Microphone needed"
-                    : mode === "text"
-                      ? "Type your command"
-                      : "Ready"}
-        </Text>
-        <Text style={styles.subheading}>Fivo Active</Text>
+        <View style={styles.header}>
+          <View style={styles.headerText}>
+            <Text style={text.sectionTitle} numberOfLines={1}>
+              {phase === "recording"
+                ? "Listening…"
+                : phase === "uploading"
+                  ? "Understanding…"
+                  : phase === "discarding"
+                    ? "Discarding…"
+                    : phase === "done"
+                      ? state?.parsed.draft?.recurrence
+                        ? "Review recurring rule"
+                        : state?.parsed.draft
+                          ? "Review transaction"
+                          : "Got it"
+                      : permissionDenied
+                        ? "Microphone needed"
+                        : mode === "text"
+                          ? "Type your command"
+                          : "Ready"}
+            </Text>
+            <Meta numberOfLines={1}>Fivo Active</Meta>
+          </View>
+          <Pressable
+            onPress={close}
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed && { backgroundColor: colors.surfaceContainerHigh },
+            ]}
+            accessibilityLabel="Close voice modal"
+          >
+            <SymbolView
+              name={{ ios: "xmark", android: "close", web: "close" }}
+              tintColor={colors.onSurfaceVariant}
+              size={16}
+            />
+          </Pressable>
+        </View>
 
         {/* Mode segment — hide once the user has a result on screen so
             the review form stays the focus. */}
@@ -404,7 +411,10 @@ export default function VoiceModal() {
 
         {phase === "recording" ? <Waveform active /> : null}
         {phase === "uploading" ? (
-          <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+          <ActivityIndicator
+            color={colors.onSurfaceVariant}
+            style={{ marginTop: 40 }}
+          />
         ) : null}
 
         {state && draft ? (
@@ -457,51 +467,35 @@ export default function VoiceModal() {
         ) : null}
 
         {phase === "done" ? (
-          <View style={styles.actionsCol}>
-            <Pressable
-              onPress={onSaveChanges}
+          <View style={styles.actionsRow}>
+            <Button
+              title="Discard"
+              variant="danger"
+              size="sm"
+              onPress={onDiscard}
               disabled={saving}
-              style={({ pressed }) => [
-                styles.actionPrimary,
-                saving && { opacity: 0.5 },
-                pressed && { opacity: 0.7 },
-              ]}
-            >
-              {saving ? (
-                <ActivityIndicator color={colors.onPrimary} size="small" />
-              ) : (
-                <Text style={styles.actionPrimaryText}>Save changes</Text>
-              )}
-            </Pressable>
-            <View style={styles.actionsRow}>
-              <Pressable
-                onPress={onReRecord}
-                disabled={saving}
-                style={({ pressed }) => [
-                  styles.actionGhost,
-                  saving && { opacity: 0.4 },
-                  pressed && { opacity: 0.6 },
-                ]}
-              >
+            />
+            <Button
+              title="Re-record"
+              variant="ghost"
+              size="sm"
+              onPress={onReRecord}
+              disabled={saving}
+              icon={
                 <SymbolView
                   name={{ ios: "mic", android: "mic", web: "mic" }}
                   tintColor={colors.onSurfaceVariant}
                   size={14}
                 />
-                <Text style={styles.actionGhostText}>Re-record</Text>
-              </Pressable>
-              <Pressable
-                onPress={onDiscard}
-                disabled={saving}
-                style={({ pressed }) => [
-                  styles.actionSecondary,
-                  saving && { opacity: 0.4 },
-                  pressed && { opacity: 0.6 },
-                ]}
-              >
-                <Text style={styles.actionSecondaryText}>Discard</Text>
-              </Pressable>
-            </View>
+              }
+            />
+            <View style={{ flex: 1 }} />
+            <Button
+              title="Save changes"
+              variant="primary"
+              onPress={onSaveChanges}
+              loading={saving}
+            />
           </View>
         ) : null}
       </SafeAreaView>
@@ -735,6 +729,45 @@ async function uploadFileCommand(file: PickedFile): Promise<VoiceParseResponse> 
 
 // -- pieces ------------------------------------------------------------------
 
+// Shared look for the two segmented controls in the sheet (input mode and
+// expense/income): one bordered track, the active segment lifted onto the
+// card surface with a hairline border. No accent fill.
+function makeSegmentStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    track: {
+      flexDirection: "row",
+      gap: 2,
+      padding: 2,
+      height: 36,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineVariant,
+      backgroundColor: colors.surfaceContainerHigh,
+    },
+    seg: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: "transparent",
+    },
+    segActive: {
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+    },
+    segText: {
+      fontSize: 13.5,
+      fontWeight: "500",
+      color: colors.onSurfaceVariant,
+    },
+    segTextActive: { color: colors.onSurface },
+  });
+}
+
 // Mode selector: three-up segment that swaps the input UI in the modal.
 // "file" is rendered but disabled (`Soon`) so the placement reads as
 // intentional rather than half-built; tapping it does nothing.
@@ -746,7 +779,7 @@ function ModeSegment({
   onChange: (next: InputMode) => void;
 }) {
   const { colors } = useTheme();
-  const styles = useMemo(() => makeModeSegmentStyles(colors), [colors]);
+  const styles = useMemo(() => makeSegmentStyles(colors), [colors]);
   const items: {
     id: InputMode;
     icon: ComponentProps<typeof SymbolView>["name"];
@@ -778,7 +811,7 @@ function ModeSegment({
     },
   ];
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.track, { marginTop: spacing.lg }]}>
       {items.map((it) => {
         const active = mode === it.id;
         return (
@@ -787,8 +820,8 @@ function ModeSegment({
             onPress={() => !it.disabled && onChange(it.id)}
             disabled={it.disabled}
             style={({ pressed }) => [
-              styles.btn,
-              active && styles.btnActive,
+              styles.seg,
+              active && styles.segActive,
               it.disabled && { opacity: 0.4 },
               pressed && !it.disabled && { opacity: 0.7 },
             ]}
@@ -798,18 +831,16 @@ function ModeSegment({
           >
             <SymbolView
               name={it.icon}
-              tintColor={active ? colors.onPrimary : colors.onSurfaceVariant}
-              size={16}
+              tintColor={active ? colors.onSurface : colors.onSurfaceVariant}
+              size={14}
             />
             <Text
-              style={[
-                styles.btnText,
-                active && { color: colors.onPrimary },
-              ]}
+              style={[styles.segText, active && styles.segTextActive]}
+              numberOfLines={1}
             >
               {it.label}
             </Text>
-            {it.disabled ? <Text style={styles.soonPill}>SOON</Text> : null}
+            {it.disabled ? <Chip>Soon</Chip> : null}
           </Pressable>
         );
       })}
@@ -817,49 +848,9 @@ function ModeSegment({
   );
 }
 
-function makeModeSegmentStyles(colors: ColorPalette) {
-  return StyleSheet.create({
-    wrap: {
-      flexDirection: "row",
-      gap: 4,
-      backgroundColor: colors.surfaceContainerHigh,
-      padding: 4,
-      borderRadius: radius.pill,
-      alignSelf: "center",
-      marginTop: spacing.lg,
-    },
-    btn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-    },
-    btnActive: { backgroundColor: colors.primary },
-    btnText: {
-      color: colors.onSurfaceVariant,
-      fontSize: 12,
-      fontWeight: "700",
-      letterSpacing: 0.4,
-    },
-    soonPill: {
-      marginLeft: 4,
-      color: colors.onSurfaceVariant,
-      fontSize: 8,
-      fontWeight: "800",
-      letterSpacing: 1.2,
-      backgroundColor: colors.surfaceContainerLow,
-      paddingHorizontal: 4,
-      paddingVertical: 1,
-      borderRadius: 4,
-    },
-  });
-}
-
 // Multi-line text command entry used when mode === "text". Send button
-// is a circular icon that mirrors the assistant chat's send affordance
-// so users get a consistent muscle-memory across the two surfaces.
+// mirrors the assistant chat's composer so users get a consistent
+// muscle-memory across the two surfaces.
 function TextEntry({
   value,
   onChange,
@@ -873,9 +864,10 @@ function TextEntry({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeTextEntryStyles(colors), [colors]);
+  const [focused, setFocused] = useState(false);
   const canSend = !disabled && value.trim().length > 0;
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, focused && styles.wrapFocused]}>
       <TextInput
         value={value}
         onChangeText={onChange}
@@ -889,6 +881,8 @@ function TextEntry({
         textAlignVertical="top"
         returnKeyType="send"
         onSubmitEditing={() => canSend && onSubmit()}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
       />
       <Pressable
         onPress={onSubmit}
@@ -907,8 +901,8 @@ function TextEntry({
             android: "arrow_upward",
             web: "arrow_upward",
           }}
-          tintColor={colors.onPrimary}
-          size={18}
+          tintColor={colors.surface}
+          size={16}
         />
       </Pressable>
     </View>
@@ -921,24 +915,32 @@ function makeTextEntryStyles(colors: ColorPalette) {
       flexDirection: "row",
       alignItems: "flex-end",
       gap: spacing.sm,
-      marginTop: spacing.xxl,
+      marginTop: spacing.xl,
+      minHeight: 44,
+      paddingLeft: spacing.md,
+      paddingRight: 4,
+      paddingVertical: 3,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineVariant,
+      backgroundColor: colors.surfaceContainer,
     },
+    wrapFocused: { borderColor: colors.outline },
     input: {
       flex: 1,
-      minHeight: 56,
+      minHeight: 72,
       maxHeight: 140,
-      backgroundColor: colors.surfaceContainerHigh,
-      borderRadius: radius.lg,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 12,
+      paddingTop: 8,
+      paddingBottom: 8,
+      paddingHorizontal: 0,
       color: colors.onSurface,
       fontSize: 15,
     },
     sendBtn: {
-      width: 48,
-      height: 48,
-      borderRadius: radius.pill,
-      backgroundColor: colors.primary,
+      width: 36,
+      height: 36,
+      borderRadius: radius.sm,
+      backgroundColor: colors.onSurface,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -950,95 +952,59 @@ function makeTextEntryStyles(colors: ColorPalette) {
 // the parent (so the busy/error state lives next to the rest of the
 // modal's phase machinery rather than being duplicated here).
 function FileEntry({ onPick }: { onPick: () => Promise<void> }) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => makeFileEntryStyles(colors), [colors]);
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeFileEntryStyles(), []);
   return (
     <View style={styles.wrap}>
-      <View style={styles.iconWrap}>
-        <SymbolView
-          name={{
-            ios: "doc.text.image",
-            android: "receipt_long",
-            web: "receipt_long",
-          }}
-          tintColor={colors.primary}
-          size={40}
-        />
-      </View>
-      <Text style={styles.title}>Pick a receipt or bill</Text>
-      <Text style={styles.subtitle}>
+      <SymbolView
+        name={{
+          ios: "doc.text.image",
+          android: "receipt_long",
+          web: "receipt_long",
+        }}
+        tintColor={colors.onSurfaceVariant}
+        size={24}
+      />
+      <Text style={text.bodySemibold}>Pick a receipt or bill</Text>
+      <Meta style={styles.subtitle}>
         Photo, PDF, or screenshot — we'll extract the merchant, amount,
         and date for you to review.
-      </Text>
-      <Pressable
-        onPress={onPick}
-        style={({ pressed }) => [
-          styles.pickBtn,
-          pressed && { opacity: 0.8 },
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel="Pick a file"
-      >
-        <SymbolView
-          name={{
-            ios: "paperclip",
-            android: "attach_file",
-            web: "attach_file",
-          }}
-          tintColor={colors.onPrimary}
-          size={16}
-        />
-        <Text style={styles.pickBtnText}>Pick a file</Text>
-      </Pressable>
+      </Meta>
+      <Button
+        title="Pick a file"
+        variant="primary"
+        onPress={() => {
+          void onPick();
+        }}
+        icon={
+          <SymbolView
+            name={{
+              ios: "paperclip",
+              android: "attach_file",
+              web: "attach_file",
+            }}
+            tintColor={colors.surface}
+            size={16}
+          />
+        }
+      />
     </View>
   );
 }
 
-function makeFileEntryStyles(colors: ColorPalette) {
+function makeFileEntryStyles() {
   return StyleSheet.create({
     wrap: {
       alignItems: "center",
       gap: spacing.sm,
-      marginTop: spacing.xxl,
+      marginTop: spacing.xl,
       paddingHorizontal: spacing.lg,
     },
-    iconWrap: {
-      width: 72,
-      height: 72,
-      borderRadius: radius.pill,
-      backgroundColor: colors.primary + "1F",
-      alignItems: "center",
-      justifyContent: "center",
-      marginBottom: spacing.sm,
-    },
-    title: {
-      fontSize: 16,
-      fontWeight: "800",
-      color: colors.onSurface,
-    },
     subtitle: {
-      fontSize: 12,
-      color: colors.onSurfaceVariant,
       textAlign: "center",
-      lineHeight: 17,
-      maxWidth: 280,
-      marginBottom: spacing.md,
-    },
-    pickBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      backgroundColor: colors.primary,
-      paddingHorizontal: spacing.xl,
-      paddingVertical: 12,
-      borderRadius: radius.pill,
-    },
-    pickBtnText: {
-      color: colors.onPrimary,
-      fontSize: 13,
-      fontWeight: "800",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
+      lineHeight: 18,
+      maxWidth: 300,
+      marginBottom: spacing.sm,
     },
   });
 }
@@ -1055,27 +1021,32 @@ function MicButton({
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   return (
-    <View style={{ alignItems: "center", marginTop: 28 }}>
-      <Pressable
-        onPress={onPress}
-        style={({ pressed }) => [
-          styles.micButton,
-          pressed && { transform: [{ scale: 0.94 }] },
-        ]}
-      >
-        <SymbolView
-          name={
-            {
-              ios: icon as never,
-              android: icon === "stop.fill" ? "stop" : "mic",
-              web: icon === "stop.fill" ? "stop" : "mic",
-            } as never
-          }
-          tintColor={colors.onPrimary}
-          size={32}
-        />
-      </Pressable>
-      <Text style={styles.micLabel}>{label}</Text>
+    <View style={{ alignItems: "center", marginTop: spacing.xl }}>
+      {/* Flat ink disc inside a single hairline ring — no glow. */}
+      <View style={styles.micRing}>
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          style={({ pressed }) => [
+            styles.micButton,
+            pressed && { opacity: 0.85 },
+          ]}
+        >
+          <SymbolView
+            name={
+              {
+                ios: icon as never,
+                android: icon === "stop.fill" ? "stop" : "mic",
+                web: icon === "stop.fill" ? "stop" : "mic",
+              } as never
+            }
+            tintColor={colors.surface}
+            size={26}
+          />
+        </Pressable>
+      </View>
+      <Meta style={{ marginTop: spacing.sm }}>{label}</Meta>
     </View>
   );
 }
@@ -1170,6 +1141,7 @@ interface ReviewFormProps {
 function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const segStyles = useMemo(() => makeSegmentStyles(colors), [colors]);
   const [freqOpen, setFreqOpen] = useState(false);
 
   if (state.parsed.error && !state.parsed.draft) {
@@ -1193,59 +1165,55 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
         <Text style={styles.transcript}>"{state.transcript}"</Text>
       ) : null}
 
-      <View style={styles.formField}>
-        <Text style={text.label}>Type</Text>
-        <View style={styles.segment}>
-          {(["expense", "income"] as const).map((t) => {
-            const active = draft.type === t;
-            return (
-              <Pressable
-                key={t}
-                onPress={() => setDraft({ ...draft, type: t })}
-                style={[
-                  styles.segmentBtn,
-                  active && styles.segmentBtnActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    active && styles.segmentTextActive,
-                  ]}
-                >
-                  {t === "expense" ? "Expense" : "Income"}
-                </Text>
-              </Pressable>
-            );
-          })}
+      <Panel>
+        <View style={styles.panelBody}>
+          <View style={styles.formField}>
+            <Label>Type</Label>
+            <View style={segStyles.track}>
+              {(["expense", "income"] as const).map((t) => {
+                const active = draft.type === t;
+                return (
+                  <Pressable
+                    key={t}
+                    onPress={() => setDraft({ ...draft, type: t })}
+                    style={[segStyles.seg, active && segStyles.segActive]}
+                  >
+                    <Text
+                      style={[
+                        segStyles.segText,
+                        active && segStyles.segTextActive,
+                      ]}
+                    >
+                      {t === "expense" ? "Expense" : "Income"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.formField}>
+            <Label>Merchant</Label>
+            <FormInput
+              value={draft.merchantName}
+              onChangeText={(v) => setDraft({ ...draft, merchantName: v })}
+              maxLength={200}
+            />
+          </View>
+
+          <View style={styles.formField}>
+            <Label>Amount · {state.parsed.currency || "USD"}</Label>
+            <FormInput
+              value={draft.amount}
+              onChangeText={(v) => setDraft({ ...draft, amount: v })}
+              keyboardType="decimal-pad"
+              style={styles.amountInput}
+            />
+          </View>
         </View>
-      </View>
 
-      <View style={styles.formField}>
-        <Text style={text.label}>Merchant</Text>
-        <TextInput
-          value={draft.merchantName}
-          onChangeText={(v) => setDraft({ ...draft, merchantName: v })}
-          style={styles.formInput}
-          placeholderTextColor={colors.outline}
-          maxLength={200}
-        />
-      </View>
-
-      <View style={styles.formField}>
-        <Text style={text.label}>
-          Amount · {state.parsed.currency || "USD"}
-        </Text>
-        <TextInput
-          value={draft.amount}
-          onChangeText={(v) => setDraft({ ...draft, amount: v })}
-          style={styles.formInput}
-          keyboardType="decimal-pad"
-          placeholderTextColor={colors.outline}
-        />
-      </View>
-
-      <Pressable
+        <View style={styles.panelSection}>
+          <Pressable
             onPress={() =>
               setDraft({ ...draft, isRecurring: !draft.isRecurring })
             }
@@ -1263,19 +1231,22 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.toggleTitle}>Recurring</Text>
-              <Text style={[text.meta, { marginTop: 2 }]}>
+              <Meta style={{ marginTop: 2 }}>
                 Auto-create this every cycle. Uncheck for a one-off.
-              </Text>
+              </Meta>
             </View>
           </Pressable>
 
           {draft.isRecurring ? (
             <>
               <View style={styles.formField}>
-                <Text style={text.label}>Frequency</Text>
+                <Label>Frequency</Label>
                 <Pressable
                   onPress={() => setFreqOpen((v) => !v)}
-                  style={styles.selectBoxVoice}
+                  style={[
+                    styles.selectBoxVoice,
+                    freqOpen && { borderColor: colors.outline },
+                  ]}
                 >
                   <Text style={styles.selectValueVoice}>
                     {freqLabel(draft.frequency)}
@@ -1292,45 +1263,56 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
                 </Pressable>
                 {freqOpen ? (
                   <View style={styles.freqList}>
-                    {FREQUENCIES.map((f) => (
-                      <Pressable
-                        key={f}
-                        onPress={() => {
-                          setDraft({ ...draft, frequency: f });
-                          setFreqOpen(false);
-                        }}
-                        style={({ pressed }) => [
-                          styles.freqRow,
-                          pressed && {
-                            backgroundColor: colors.surfaceContainerHigh,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.freqText,
-                            draft.frequency === f && {
-                              color: colors.primary,
-                              fontWeight: "700",
+                    {FREQUENCIES.map((f, i) => {
+                      const selected = draft.frequency === f;
+                      return (
+                        <Pressable
+                          key={f}
+                          onPress={() => {
+                            setDraft({ ...draft, frequency: f });
+                            setFreqOpen(false);
+                          }}
+                          style={({ pressed }) => [
+                            styles.freqRow,
+                            i > 0 && styles.freqRowDivider,
+                            pressed && {
+                              backgroundColor: colors.surfaceContainerHigh,
                             },
                           ]}
                         >
-                          {freqLabel(f)}
-                        </Text>
-                      </Pressable>
-                    ))}
+                          <Text
+                            style={[
+                              styles.freqText,
+                              selected && styles.freqTextSelected,
+                            ]}
+                          >
+                            {freqLabel(f)}
+                          </Text>
+                          {selected ? (
+                            <SymbolView
+                              name={{
+                                ios: "checkmark",
+                                android: "check",
+                                web: "check",
+                              }}
+                              tintColor={colors.onSurface}
+                              size={14}
+                            />
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 ) : null}
               </View>
 
               <View style={styles.formField}>
-                <Text style={text.label}>
+                <Label>
                   Interval (every N {draft.frequency.replace("ly", "")}s)
-                </Text>
-                <TextInput
+                </Label>
+                <FormInput
                   value={draft.interval}
                   onChangeText={(v) => setDraft({ ...draft, interval: v })}
-                  style={styles.formInput}
                   keyboardType="number-pad"
                   maxLength={3}
                 />
@@ -1359,14 +1341,43 @@ function ReviewForm({ state, draft, setDraft }: ReviewFormProps) {
                   <Text style={styles.toggleTitle}>
                     Log first occurrence
                   </Text>
-                  <Text style={[text.meta, { marginTop: 2 }]}>
+                  <Meta style={{ marginTop: 2 }}>
                     Include today's charge. Uncheck if it shouldn't post yet.
-                  </Text>
+                  </Meta>
                 </View>
               </Pressable>
             </>
           ) : null}
+        </View>
+      </Panel>
     </ScrollView>
+  );
+}
+
+// Spec input: 44px, radius.md, hairline border that darkens on focus.
+function FormInput({
+  style,
+  onFocus,
+  onBlur,
+  ...props
+}: ComponentProps<typeof TextInput>) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      {...props}
+      placeholderTextColor={colors.outline}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      style={[styles.formInput, focused && { borderColor: colors.outline }, style]}
+    />
   );
 }
 
@@ -1385,263 +1396,189 @@ const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   },
   dismissArea: { flex: 1 },
   sheet: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xxl,
-    minHeight: 460,
+    backgroundColor: colors.background,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outlineVariant,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.lg,
+    minHeight: 420,
   },
   handle: {
     alignSelf: "center",
-    width: 44,
-    height: 5,
+    width: 36,
+    height: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.outlineVariant,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.sm,
   },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    minHeight: 44,
+  },
+  headerText: { flex: 1, minWidth: 0, gap: 2 },
   closeButton: {
-    position: "absolute",
-    top: spacing.lg,
-    right: spacing.lg,
-    padding: spacing.sm,
-    zIndex: 5,
-  },
-
-  heading: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: colors.onSurface,
-    textAlign: "center",
-    letterSpacing: -0.5,
-  },
-  subheading: {
-    ...text.label,
-    color: colors.primary,
-    textAlign: "center",
-    marginTop: 4,
+    width: 32,
+    height: 32,
+    borderRadius: radius.md,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   waveform: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.sm,
-    marginTop: spacing.xxl,
-    height: 100,
+    gap: 6,
+    marginTop: spacing.xl,
+    height: 56,
   },
   waveformBar: {
-    width: 6,
-    height: 80,
+    width: 3,
+    height: 40,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.onSurfaceVariant,
+    opacity: 0.5,
   },
 
-  micButton: {
+  micRing: {
     width: 80,
     height: 80,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: colors.primary,
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
   },
-  micLabel: {
-    ...text.label,
-    color: colors.primary,
-    marginTop: spacing.md,
+  micButton: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.pill,
+    backgroundColor: colors.onSurface,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   permissionText: {
     ...text.body,
     color: colors.onSurfaceVariant,
     textAlign: "center",
-    marginTop: spacing.xxl,
+    lineHeight: 21,
+    marginTop: spacing.xl,
     paddingHorizontal: spacing.lg,
   },
 
   resultWrap: {
-    marginTop: spacing.xxl,
-    gap: spacing.lg,
+    marginTop: spacing.xl,
+    gap: spacing.md,
   },
   transcript: {
-    fontSize: 16,
+    ...text.meta,
     fontStyle: "italic",
-    color: colors.onSurfaceVariant,
-    textAlign: "center",
-    lineHeight: 22,
+    lineHeight: 19,
   },
-  txnPreview: {
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  txnPreviewRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-  },
-  txnPreviewMerchant: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: colors.onSurface,
-  },
-  txnPreviewAmount: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: colors.onSurface,
-    letterSpacing: -0.5,
-  },
-  recurringFooter: { ...text.meta, marginTop: 6 },
   errorInline: {
     color: colors.error,
-    textAlign: "center",
     fontSize: 14,
     fontWeight: "500",
   },
 
-  actionsCol: {
-    marginTop: spacing.lg,
-    gap: spacing.sm,
-  },
   actionsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     gap: spacing.sm,
-  },
-  actionPrimary: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 48,
-  },
-  actionPrimaryText: {
-    color: colors.onPrimary,
-    fontSize: 14,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-  },
-  actionGhost: {
-    flex: 1,
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.outline,
-  },
-  actionGhostText: {
-    color: colors.onSurfaceVariant,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
-  actionSecondary: {
-    flex: 1,
-    backgroundColor: colors.error + "1A",
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  actionSecondaryText: {
-    color: colors.error,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
+    marginTop: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineVariant,
   },
 
-  formScroll: { maxHeight: 380, marginTop: spacing.md },
+  formScroll: { maxHeight: 400, marginTop: spacing.md },
   formScrollContent: { gap: spacing.md, paddingBottom: spacing.sm },
+  panelBody: { padding: spacing.lg, gap: spacing.md },
+  panelSection: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    gap: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineVariant,
+  },
   formField: { gap: 6 },
   formInput: {
-    backgroundColor: colors.surfaceContainerHigh,
+    height: 44,
+    backgroundColor: colors.surfaceContainer,
     borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outlineVariant,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
     color: colors.onSurface,
     fontSize: 15,
   },
-
-  segment: {
-    flexDirection: "row",
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    padding: 3,
-    gap: 3,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
-    alignItems: "center",
-  },
-  segmentBtnActive: { backgroundColor: colors.primary },
-  segmentText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.onSurfaceVariant,
-  },
-  segmentTextActive: { color: colors.onPrimary },
+  amountInput: { fontVariant: ["tabular-nums"] },
 
   toggleRowVoice: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: spacing.sm,
+    gap: spacing.md,
     paddingVertical: spacing.sm,
   },
   checkboxVoice: {
-    width: 22,
-    height: 22,
+    width: 18,
+    height: 18,
     borderRadius: 4,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: colors.outline,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 1,
   },
   checkboxVoiceOn: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
+    backgroundColor: colors.onSurface,
+    borderColor: colors.onSurface,
   },
-  checkMarkVoice: { color: colors.onPrimary, fontSize: 14, fontWeight: "900" },
+  checkMarkVoice: { color: colors.surface, fontSize: 12, fontWeight: "600" },
   toggleTitle: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.onSurface,
-    fontWeight: "700",
+    fontWeight: "500",
   },
 
   selectBoxVoice: {
-    backgroundColor: colors.surfaceContainerHigh,
+    height: 44,
+    backgroundColor: colors.surfaceContainer,
     borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outlineVariant,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  selectValueVoice: { color: colors.onSurface, fontSize: 15, fontWeight: "600" },
+  selectValueVoice: { color: colors.onSurface, fontSize: 15 },
   freqList: {
     marginTop: 4,
-    backgroundColor: colors.surfaceContainerLow,
+    backgroundColor: colors.surfaceContainer,
     borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outlineVariant,
     overflow: "hidden",
   },
   freqRow: {
-    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 40,
     paddingHorizontal: spacing.md,
   },
-  freqText: { color: colors.onSurface, fontSize: 14 },
+  freqRowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineVariant,
+  },
+  freqText: { color: colors.onSurface, fontSize: 15 },
+  freqTextSelected: { fontWeight: "500" },
   });

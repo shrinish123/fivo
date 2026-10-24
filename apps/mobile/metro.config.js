@@ -33,4 +33,20 @@ config.resolver.nodeModulesPaths = [
 // Expo SDK 56 already enables symlinks + package exports by default — no
 // need to override (and expo-doctor flags those as risky overrides).
 
+// 3) Web preview only (`expo start --web`): swap native-only modules for
+//    stubs so the screens render in a browser. Native builds never see this.
+const WEB_STUBS = {
+  "expo-secure-store": path.resolve(projectRoot, "web-preview/secure-store.js"),
+  "@react-native-google-signin/google-signin": path.resolve(projectRoot, "web-preview/native-stub.js"),
+  "react-native-blob-util": path.resolve(projectRoot, "web-preview/native-stub.js"),
+  "react-native-share": path.resolve(projectRoot, "web-preview/native-stub.js"),
+  "@react-native-documents/picker": path.resolve(projectRoot, "web-preview/native-stub.js"),
+};
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (platform === "web" && WEB_STUBS[moduleName]) {
+    return { type: "sourceFile", filePath: WEB_STUBS[moduleName] };
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
+
 module.exports = config;

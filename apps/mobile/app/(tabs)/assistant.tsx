@@ -9,7 +9,7 @@ import {
 } from "@fivo/api";
 import { useRefreshStore } from "@fivo/store";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -24,6 +24,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ScreenHeader from "@/components/ScreenHeader";
+import { Label, Meta } from "@/components/ui";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { ColorPalette, TextStyles } from "@/lib/theme";
 
@@ -52,6 +53,8 @@ export default function AssistantScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // Composer focus only drives the border colour.
+  const [focused, setFocused] = useState(false);
   const refreshTick = useRefreshStore((s) => s.tick);
 
   const scrollRef = useRef<ScrollView | null>(null);
@@ -157,6 +160,8 @@ export default function AssistantScreen() {
   // sit above where the FAB protrudes into the content area.
   const bottomClearance = FAB_CLEARANCE;
 
+  const canSend = !!input.trim() && !sending && !!sessionId;
+
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       <ScreenHeader />
@@ -169,11 +174,13 @@ export default function AssistantScreen() {
         // the keyboard with a gap.
         keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 52 : 0}
       >
-        <View style={styles.titleWrap}>
-          <Text style={text.pageTitle}>Assistant</Text>
-          <Text style={[text.meta, { marginTop: 4 }]}>
-            Ask anything about your money.
+        <View style={styles.titleRow}>
+          <Text style={text.sectionTitle} numberOfLines={1}>
+            Assistant
           </Text>
+          <Meta numberOfLines={1} style={{ flexShrink: 1 }}>
+            Ask anything about your money.
+          </Meta>
         </View>
 
         <ScrollView
@@ -187,30 +194,24 @@ export default function AssistantScreen() {
         >
           {loading ? (
             <ActivityIndicator
-              color={colors.primary}
+              color={colors.onSurfaceVariant}
               style={{ marginTop: 80 }}
             />
           ) : messages.length === 0 && !draft ? (
-            <EmptyState />
+            <EmptyState onPick={setInput} />
           ) : (
             <>
               {messages.map((m) => (
                 <MessageBubble key={m.id} message={m} />
               ))}
               {draft ? (
-                <View style={[styles.bubbleWrap, styles.bubbleWrapAssistant]}>
-                  <View
-                    style={[styles.bubble, styles.bubbleAssistant]}
-                  >
-                    {draft.content ? (
-                      <Text style={styles.bubbleTextAssistant}>
-                        {draft.content}
-                      </Text>
-                    ) : (
-                      <TypingDots />
-                    )}
-                  </View>
-                </View>
+                <AssistantMessage>
+                  {draft.content ? (
+                    <Text style={styles.assistantText}>{draft.content}</Text>
+                  ) : (
+                    <TypingDots />
+                  )}
+                </AssistantMessage>
               ) : null}
             </>
           )}
@@ -226,68 +227,113 @@ export default function AssistantScreen() {
             { paddingBottom: bottomClearance },
           ]}
         >
-          <TextInput
-            value={input}
-            onChangeText={setInput}
-            placeholder="Ask about your money…"
-            placeholderTextColor={colors.outline}
-            style={styles.input}
-            multiline
-            maxLength={8000}
-            editable={!loading}
-            onSubmitEditing={onSend}
-          />
-          <Pressable
-            onPress={onSend}
-            disabled={!input.trim() || sending || !sessionId}
-            style={({ pressed }) => [
-              styles.sendBtn,
-              (!input.trim() || sending || !sessionId) && { opacity: 0.4 },
-              pressed && { opacity: 0.8 },
-            ]}
-            accessibilityLabel="Send"
-          >
-            {sending ? (
-              <ActivityIndicator color={colors.onPrimary} size="small" />
-            ) : (
-              <SymbolView
-                name={{
-                  ios: "arrow.up",
-                  android: "arrow_upward",
-                  web: "arrow_upward",
-                }}
-                tintColor={colors.onPrimary}
-                size={18}
-              />
-            )}
-          </Pressable>
+          <View style={[styles.composer, focused && styles.composerFocused]}>
+            <TextInput
+              value={input}
+              onChangeText={setInput}
+              placeholder="Ask about your money…"
+              placeholderTextColor={colors.outline}
+              style={styles.input}
+              multiline
+              maxLength={8000}
+              editable={!loading}
+              onSubmitEditing={onSend}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+            />
+            <Pressable
+              onPress={onSend}
+              disabled={!canSend}
+              style={({ pressed }) => [
+                styles.sendBtn,
+                !canSend && { opacity: 0.4 },
+                pressed && { opacity: 0.8 },
+              ]}
+              accessibilityLabel="Send"
+            >
+              {sending ? (
+                <ActivityIndicator color={colors.surface} size="small" />
+              ) : (
+                <SymbolView
+                  name={{
+                    ios: "arrow.up",
+                    android: "arrow_upward",
+                    web: "arrow_upward",
+                  }}
+                  tintColor={colors.surface}
+                  size={16}
+                />
+              )}
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-function EmptyState() {
+const SUGGESTIONS = [
+  "How much did I spend on coffee last month?",
+  "What's my biggest expense category?",
+];
+
+function EmptyState({ onPick }: { onPick: (prompt: string) => void }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   return (
     <View style={styles.empty}>
-      <View style={styles.emptyIconWrap}>
+      <Text style={text.bodySemibold}>Ready when you are</Text>
+      <Label style={{ marginTop: spacing.md }}>Try asking</Label>
+      <View style={styles.suggestions}>
+        {SUGGESTIONS.map((s) => (
+          <Pressable
+            key={s}
+            onPress={() => onPick(s)}
+            accessibilityRole="button"
+            accessibilityLabel={s}
+            style={({ pressed }) => [
+              styles.suggestion,
+              pressed && { backgroundColor: colors.surfaceContainerHigh },
+            ]}
+          >
+            <SymbolView
+              name={{
+                ios: "text.bubble",
+                android: "chat_bubble_outline",
+                web: "chat_bubble_outline",
+              }}
+              tintColor={colors.onSurfaceVariant}
+              size={16}
+            />
+            <Text style={styles.suggestionText} numberOfLines={2}>
+              {s}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+// Assistant replies render as plain text next to a small muted mark —
+// only the user's own messages get a bubble, so the thread reads calmly.
+function AssistantMessage({ children }: { children: ReactNode }) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  return (
+    <View style={styles.assistantRow}>
+      <View style={styles.assistantIcon}>
         <SymbolView
           name={{
             ios: "sparkles",
             android: "auto_awesome",
             web: "auto_awesome",
           }}
-          tintColor={colors.primary}
-          size={32}
+          tintColor={colors.onSurfaceVariant}
+          size={14}
         />
       </View>
-      <Text style={styles.emptyTitle}>Ready when you are</Text>
-      <Text style={styles.emptyBody}>
-        Try "How much did I spend on coffee last month?" or "What's my biggest
-        expense category?"
-      </Text>
+      <View style={styles.assistantBody}>{children}</View>
     </View>
   );
 }
@@ -295,25 +341,17 @@ function EmptyState() {
 function MessageBubble({ message }: { message: ChatMessageResponse }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  const isUser = message.role === "user";
+  if (message.role !== "user") {
+    return (
+      <AssistantMessage>
+        <Text style={styles.assistantText}>{message.content}</Text>
+      </AssistantMessage>
+    );
+  }
   return (
-    <View
-      style={[
-        styles.bubbleWrap,
-        isUser ? styles.bubbleWrapUser : styles.bubbleWrapAssistant,
-      ]}
-    >
-      <View
-        style={[
-          styles.bubble,
-          isUser ? styles.bubbleUser : styles.bubbleAssistant,
-        ]}
-      >
-        <Text
-          style={isUser ? styles.bubbleTextUser : styles.bubbleTextAssistant}
-        >
-          {message.content}
-        </Text>
+    <View style={styles.userRow}>
+      <View style={styles.userBubble}>
+        <Text style={styles.userText}>{message.content}</Text>
       </View>
     </View>
   );
@@ -334,66 +372,59 @@ function TypingDots() {
 const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  titleWrap: { paddingHorizontal: spacing.xl, paddingBottom: spacing.md },
-  scroll: { padding: spacing.xl, paddingBottom: 40, gap: spacing.md },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
+    borderBottomColor: colors.outlineVariant,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  scroll: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: 40,
+    gap: spacing.lg,
+  },
 
-  empty: {
-    marginTop: spacing.xxl,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.lg,
-    padding: spacing.xl,
+  empty: { marginTop: spacing.xl },
+  suggestions: { marginTop: spacing.sm, gap: spacing.sm },
+  suggestion: {
+    flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainer,
   },
-  emptyIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primary + "1F",
+  suggestionText: { ...text.body, fontSize: 14, flex: 1 },
+
+  userRow: { flexDirection: "row", justifyContent: "flex-end" },
+  userBubble: {
+    maxWidth: "85%",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.lg,
+    backgroundColor: colors.onSurface,
+  },
+  userText: { fontSize: 15, lineHeight: 21, color: colors.surface },
+
+  assistantRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  assistantIcon: {
+    width: 20,
+    height: 21,
     alignItems: "center",
     justifyContent: "center",
   },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: colors.onSurface,
-  },
-  emptyBody: {
-    ...text.meta,
-    textAlign: "center",
-    lineHeight: 18,
-    maxWidth: 320,
-  },
+  assistantBody: { flex: 1, minWidth: 0, justifyContent: "center", minHeight: 21 },
+  assistantText: { fontSize: 15, lineHeight: 21, color: colors.onSurface },
 
-  bubbleWrap: { flexDirection: "row" },
-  bubbleWrapUser: { justifyContent: "flex-end" },
-  bubbleWrapAssistant: { justifyContent: "flex-start" },
-  bubble: {
-    maxWidth: "85%",
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    borderRadius: radius.lg,
-  },
-  bubbleUser: {
-    backgroundColor: colors.primary,
-    borderTopRightRadius: 4,
-  },
-  bubbleAssistant: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderTopLeftRadius: 4,
-  },
-  bubbleTextUser: {
-    color: colors.onPrimary,
-    fontSize: 14,
-    lineHeight: 19,
-  },
-  bubbleTextAssistant: {
-    color: colors.onSurface,
-    fontSize: 14,
-    lineHeight: 19,
-  },
-
-  dotsRow: { flexDirection: "row", gap: 4 },
+  dotsRow: { flexDirection: "row", gap: 4, alignItems: "center" },
   dot: {
     width: 6,
     height: 6,
@@ -402,31 +433,42 @@ const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   },
 
   inputRow: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     // paddingBottom set inline using safe-area + tab-bar + FAB clearance.
     backgroundColor: colors.background,
-    borderTopColor: colors.surfaceContainer,
+    borderTopColor: colors.outlineVariant,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  composer: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: spacing.sm,
+    minHeight: 44,
+    paddingLeft: spacing.md,
+    paddingRight: 4,
+    paddingVertical: 3,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainer,
+  },
+  composerFocused: { borderColor: colors.outline },
   input: {
     flex: 1,
+    minHeight: 36,
     maxHeight: 120,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingTop: 8,
+    paddingBottom: 8,
+    paddingHorizontal: 0,
     color: colors.onSurface,
     fontSize: 15,
   },
   sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.onSurface,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -435,6 +477,6 @@ const makeStyles = (colors: ColorPalette, text: TextStyles) =>
     color: colors.error,
     textAlign: "center",
     marginTop: spacing.md,
-    fontSize: 12,
+    fontSize: 13,
   },
   });

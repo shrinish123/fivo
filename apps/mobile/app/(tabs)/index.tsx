@@ -21,7 +21,6 @@ import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -31,6 +30,15 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import ScreenHeader from "@/components/ScreenHeader";
+import {
+  Button,
+  Chip,
+  Meta,
+  Panel,
+  PanelHeader,
+  Row,
+  StatStrip,
+} from "@/components/ui";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { ColorPalette, TextStyles } from "@/lib/theme";
 
@@ -47,7 +55,6 @@ interface HomeData {
 export default function HomeScreen() {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  const router = useRouter();
   const [data, setData] = useState<HomeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -131,21 +138,24 @@ export default function HomeScreen() {
           <Text style={styles.error}>{error}</Text>
         ) : data ? (
           <>
-            <BalanceHero summary={data.summary} />
-            {data.topInsight ? <InsightTile insight={data.topInsight} /> : null}
-            <IncomeExpenseBento month={data.month} currency={data.summary.currency} />
+            <Greeting user={data.user} summary={data.summary} />
+            <SummaryStrip
+              summary={data.summary}
+              month={data.month}
+            />
+            <RecentActivity
+              transactions={data.recent}
+              currency={data.summary.currency}
+            />
+            {data.topInsight ? <InsightPanel insight={data.topInsight} /> : null}
             {data.budget ? (
-              <BudgetTile
+              <BudgetPanel
                 budget={data.budget}
                 fallbackCurrency={data.summary.currency}
               />
             ) : null}
-            <RecurringTile
+            <RecurringPanel
               recurring={data.recurring}
-              currency={data.summary.currency}
-            />
-            <RecentActivity
-              transactions={data.recent}
               currency={data.summary.currency}
             />
           </>
@@ -155,73 +165,83 @@ export default function HomeScreen() {
   );
 }
 
-// -- Balance hero -----------------------------------------------------------
+// -- Greeting ---------------------------------------------------------------
 
-function BalanceHero({ summary }: { summary: AccountSummaryResponse }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  const [whole, fraction] = formatBalanceParts(
-    summary.total_balance,
-    summary.currency,
-  );
+function Greeting({
+  user,
+  summary,
+}: {
+  user: UserResponse;
+  summary: AccountSummaryResponse;
+}) {
+  const { text } = useTheme();
+  const h = new Date().getHours();
+  const greeting =
+    h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
   const change = summary.change_percentage;
   const showChange = typeof change === "number";
-  const positive = showChange && change >= 0;
   return (
-    <View style={styles.heroBlock}>
-      <View style={styles.heroLabelRow}>
-        <Text style={text.label}>Current balance</Text>
-        {showChange ? (
-          <View
-            style={[
-              styles.trendBadge,
-              {
-                backgroundColor: positive
-                  ? colors.primary + "1F"
-                  : colors.error + "1A",
-              },
-            ]}
-          >
-            <SymbolView
-              name={{
-                ios: positive ? "arrow.up.right" : "arrow.down.right",
-                android: positive ? "trending_up" : "trending_down",
-                web: positive ? "trending_up" : "trending_down",
-              }}
-              tintColor={positive ? colors.primary : colors.error}
-              size={11}
-            />
-            <Text
-              style={[
-                styles.trendBadgeText,
-                { color: positive ? colors.primary : colors.error },
-              ]}
-            >
-              {positive ? "+" : ""}
-              {change.toFixed(1)}%
-            </Text>
-          </View>
-        ) : null}
-      </View>
-      <View style={styles.heroAmountRow}>
-        <Text style={text.hero}>{whole}</Text>
-        <Text style={styles.heroFraction}>.{fraction}</Text>
-      </View>
-      <Text style={styles.heroMeta}>
+    <View>
+      <Text style={text.pageTitle} numberOfLines={1}>
+        {greeting}
+        {user.first_name ? `, ${user.first_name}` : ""}
+      </Text>
+      <Meta style={{ marginTop: 2 }} numberOfLines={1}>
         Across {summary.total_accounts}{" "}
         {summary.total_accounts === 1 ? "account" : "accounts"}
-        {showChange ? " · vs last month" : ""}
-      </Text>
+        {showChange
+          ? ` · ${change >= 0 ? "+" : ""}${change.toFixed(1)}% vs last month`
+          : ""}
+      </Meta>
     </View>
   );
 }
 
-function InsightTile({ insight }: { insight: InsightResponse }) {
+// -- Summary strip ----------------------------------------------------------
+
+// Three equal cells on a phone are narrow (~80pt of text), so the labels
+// stay one word and "this month" moves to the meta line.
+function SummaryStrip({
+  summary,
+  month,
+}: {
+  summary: AccountSummaryResponse;
+  month: MonthlySummaryResponse;
+}) {
+  const currency = summary.currency;
+  return (
+    <StatStrip
+      items={[
+        {
+          label: "Balance",
+          value: formatCurrency(summary.total_balance, currency),
+          meta: "Current",
+        },
+        {
+          label: "Income",
+          value: formatCurrency(month.income, currency, true),
+          meta: "This month",
+          tone: "primary",
+        },
+        {
+          label: "Spent",
+          value: formatCurrency(month.expense, currency, true),
+          meta: "This month",
+        },
+      ]}
+    />
+  );
+}
+
+// -- Insight ----------------------------------------------------------------
+
+function InsightPanel({ insight }: { insight: InsightResponse }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   return (
-    <View style={styles.insightCard}>
-      <View style={styles.insightIconWrap}>
+    <Panel>
+      <PanelHeader title="Insight" />
+      <Row first style={styles.alignTop}>
         <SymbolView
           name={{
             ios: "sparkles",
@@ -229,86 +249,24 @@ function InsightTile({ insight }: { insight: InsightResponse }) {
             web: "auto_awesome",
           }}
           tintColor={colors.primary}
-          size={16}
+          size={18}
         />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.insightLabel}>Insight</Text>
-        <Text style={styles.insightTitle} numberOfLines={2}>
-          {insight.title}
-        </Text>
-        <Text style={styles.insightDesc} numberOfLines={3}>
-          {insight.description}
-        </Text>
-      </View>
-    </View>
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle} numberOfLines={2}>
+            {insight.title}
+          </Text>
+          <Meta style={styles.rowMeta} numberOfLines={3}>
+            {insight.description}
+          </Meta>
+        </View>
+      </Row>
+    </Panel>
   );
 }
 
-// -- Income / Expense bento -------------------------------------------------
+// -- Budget -----------------------------------------------------------------
 
-function IncomeExpenseBento({
-  month,
-  currency,
-}: {
-  month: MonthlySummaryResponse;
-  currency: string;
-}) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  return (
-    <View style={styles.bentoRow}>
-      <View style={styles.bentoCard}>
-        <View
-          style={[
-            styles.bentoIconWrap,
-            { backgroundColor: colors.primary + "1F" },
-          ]}
-        >
-          <SymbolView
-            name={{
-              ios: "arrow.down",
-              android: "arrow_downward",
-              web: "arrow_downward",
-            }}
-            tintColor={colors.primary}
-            size={14}
-          />
-        </View>
-        <Text style={text.label}>Income</Text>
-        <Text style={styles.bentoAmount}>
-          {formatCurrency(month.income, currency, true)}
-        </Text>
-      </View>
-      <View style={styles.bentoCard}>
-        <View
-          style={[
-            styles.bentoIconWrap,
-            { backgroundColor: colors.errorContainer + "33" },
-          ]}
-        >
-          <SymbolView
-            name={{
-              ios: "arrow.up",
-              android: "arrow_upward",
-              web: "arrow_upward",
-            }}
-            tintColor={colors.error}
-            size={14}
-          />
-        </View>
-        <Text style={text.label}>Expenses</Text>
-        <Text style={styles.bentoAmount}>
-          {formatCurrency(month.expense, currency, true)}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-// -- Budget tile ------------------------------------------------------------
-
-function BudgetTile({
+function BudgetPanel({
   budget,
   fallbackCurrency,
 }: {
@@ -319,113 +277,83 @@ function BudgetTile({
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   const router = useRouter();
   const currency = budget.currency || fallbackCurrency;
+  const openAnalytics = () => router.push("/(tabs)/analytics" as never);
 
   if (!budget.has_budget) {
     return (
-      <Pressable
-        onPress={() => router.push("/(tabs)/analytics" as never)}
-        style={({ pressed }) => [
-          styles.budgetTile,
-          pressed && { opacity: 0.75 },
-        ]}
-      >
-        <View style={styles.budgetIconWrap}>
+      <Panel>
+        <PanelHeader title="Monthly budget" />
+        <Row first onPress={openAnalytics}>
           <SymbolView
             name={{
               ios: "chart.pie",
               android: "donut_large",
               web: "donut_large",
             }}
-            tintColor={colors.primary}
-            size={20}
+            tintColor={colors.onSurfaceVariant}
+            size={18}
           />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.budgetTitle}>No budget yet</Text>
-          <Text style={styles.budgetMeta}>
-            Set one to track monthly spend
-          </Text>
-        </View>
-        <SymbolView
-          name={{
-            ios: "chevron.right",
-            android: "chevron_right",
-            web: "chevron_right",
-          }}
-          tintColor={colors.onSurfaceVariant}
-          size={16}
-        />
-      </Pressable>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>No budget yet</Text>
+            <Meta style={styles.rowMeta}>Set one to track monthly spend</Meta>
+          </View>
+          <Chevron />
+        </Row>
+      </Panel>
     );
   }
 
-  const pct = Math.min(100, budget.utilization_pct);
+  const pct = Math.min(100, Math.max(0, budget.utilization_pct));
   const over = budget.utilization_pct > 100;
   const barColor = over
     ? colors.error
     : budget.utilization_pct >= 80
-      ? colors.error + "CC"
+      ? colors.tertiary
       : colors.primary;
 
   return (
-    <Pressable
-      onPress={() => router.push("/(tabs)/analytics" as never)}
-      style={({ pressed }) => [
-        styles.budgetTile,
-        { flexDirection: "column", alignItems: "stretch", gap: spacing.sm },
-        pressed && { opacity: 0.85 },
-      ]}
-    >
-      <View style={styles.budgetHeaderRow}>
-        <View style={styles.budgetIconWrap}>
-          <SymbolView
-            name={{
-              ios: "chart.pie.fill",
-              android: "donut_small",
-              web: "donut_small",
-            }}
-            tintColor={colors.primary}
-            size={18}
+    <Panel>
+      <PanelHeader
+        title="Monthly budget"
+        right={
+          <Chip tone={over ? "error" : "default"}>
+            {budget.utilization_pct.toFixed(0)}% used
+          </Chip>
+        }
+      />
+      <Row first onPress={openAnalytics} style={styles.budgetBody}>
+        <View style={styles.budgetAmountRow}>
+          <Text style={styles.budgetAmount} numberOfLines={1}>
+            {formatCurrency(budget.spent, currency, true)}
+          </Text>
+          <Meta style={styles.tabular} numberOfLines={1}>
+            of {formatCurrency(budget.amount, currency, true)}
+          </Meta>
+        </View>
+        <View style={styles.budgetBarTrack}>
+          <View
+            style={[
+              styles.budgetBarFill,
+              { width: `${pct}%`, backgroundColor: barColor },
+            ]}
           />
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.budgetTitle}>Monthly budget</Text>
-          <Text
-            style={[
-              styles.budgetMeta,
-              { color: over ? colors.error : colors.onSurfaceVariant },
-            ]}
-          >
-            {formatCurrency(budget.spent, currency, true)} of{" "}
-            {formatCurrency(budget.amount, currency, true)} · {" "}
-            {budget.utilization_pct.toFixed(0)}%
-          </Text>
-        </View>
-        <Text
-          style={[
-            styles.budgetRemaining,
-            { color: over ? colors.error : colors.onSurface },
-          ]}
+        <Meta
+          style={[styles.tabular, over && { color: colors.error }]}
+          numberOfLines={1}
         >
-          {over ? "-" : ""}
-          {formatCurrency(Math.abs(budget.remaining), currency, true)}
-        </Text>
-      </View>
-      <View style={styles.budgetBarTrack}>
-        <View
-          style={[
-            styles.budgetBarFill,
-            { width: `${pct}%`, backgroundColor: barColor },
-          ]}
-        />
-      </View>
-    </Pressable>
+          {over
+            ? `Over by ${formatCurrency(Math.abs(budget.remaining), currency, true)}`
+            : `${formatCurrency(budget.remaining, currency, true)} remaining this month`}
+        </Meta>
+      </Row>
+    </Panel>
   );
 }
 
-// -- Recurring tile (per the user's call) -----------------------------------
+// -- Recurring (per the user's call) ----------------------------------------
 
-function RecurringTile({
+function RecurringPanel({
   recurring,
   currency,
 }: {
@@ -434,6 +362,7 @@ function RecurringTile({
 }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const router = useRouter();
   const active = recurring.filter((r) => r.is_active);
   if (active.length === 0) return null;
 
@@ -450,45 +379,45 @@ function RecurringTile({
     return sum + monthly;
   }, 0);
 
-  const router = useRouter();
   return (
-    <Pressable
-      onPress={() => router.push("/(tabs)/recurring" as never)}
-      style={({ pressed }) => [
-        styles.recurringTile,
-        pressed && { opacity: 0.75 },
-      ]}
-    >
-      <View style={styles.recurringIcon}>
+    <Panel>
+      <Row first onPress={() => router.push("/(tabs)/recurring" as never)}>
         <SymbolView
           name={{
             ios: "arrow.triangle.2.circlepath",
             android: "loop",
             web: "loop",
           }}
-          tintColor={colors.primary}
-          size={20}
+          tintColor={colors.onSurfaceVariant}
+          size={18}
         />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.recurringTitle}>
-          {active.length}{" "}
-          {active.length === 1 ? "subscription" : "subscriptions"}
-        </Text>
-        <Text style={styles.recurringMeta}>
-          ~{formatCurrency(perMonth, currency)} / month
-        </Text>
-      </View>
-      <SymbolView
-        name={{
-          ios: "chevron.right",
-          android: "chevron_right",
-          web: "chevron_right",
-        }}
-        tintColor={colors.onSurfaceVariant}
-        size={16}
-      />
-    </Pressable>
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {active.length}{" "}
+            {active.length === 1 ? "subscription" : "subscriptions"}
+          </Text>
+          <Meta style={[styles.rowMeta, styles.tabular]} numberOfLines={1}>
+            ~{formatCurrency(perMonth, currency)} / month
+          </Meta>
+        </View>
+        <Chevron />
+      </Row>
+    </Panel>
+  );
+}
+
+function Chevron() {
+  const { colors } = useTheme();
+  return (
+    <SymbolView
+      name={{
+        ios: "chevron.right",
+        android: "chevron_right",
+        web: "chevron_right",
+      }}
+      tintColor={colors.onSurfaceVariant}
+      size={14}
+    />
   );
 }
 
@@ -503,32 +432,46 @@ function RecentActivity({
 }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const router = useRouter();
   return (
-    <View style={{ marginTop: spacing.xxl }}>
-      <View style={styles.sectionHeader}>
-        <Text style={text.sectionTitle}>Recent activity</Text>
-      </View>
+    <Panel>
+      <PanelHeader
+        title="Recent activity"
+        right={
+          <Button
+            title="View all"
+            variant="ghost"
+            size="sm"
+            onPress={() => router.push("/(tabs)/transactions" as never)}
+          />
+        }
+      />
       {transactions.length === 0 ? (
-        <Text style={[text.meta, { textAlign: "center", marginTop: 20 }]}>
+        <Meta style={styles.empty}>
           No transactions yet. Try the voice mic.
-        </Text>
+        </Meta>
       ) : (
-        <View style={{ gap: spacing.md }}>
-          {transactions.map((tx) => (
-            <TransactionRow key={tx.id} tx={tx} currency={currency} />
-          ))}
-        </View>
+        transactions.map((tx, i) => (
+          <TransactionRow
+            key={tx.id}
+            tx={tx}
+            currency={currency}
+            first={i === 0}
+          />
+        ))
       )}
-    </View>
+    </Panel>
   );
 }
 
 function TransactionRow({
   tx,
   currency,
+  first,
 }: {
   tx: TransactionResponse;
   currency: string;
+  first: boolean;
 }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
@@ -536,59 +479,35 @@ function TransactionRow({
   const isExpense = tx.transaction_type === "expense";
   const sign = isExpense ? "-" : "+";
   return (
-    <Pressable
-      onPress={() => router.push(`/transaction/${tx.id}` as never)}
-      style={({ pressed }) => [styles.txRow, pressed && { opacity: 0.7 }]}
-    >
-      <View style={styles.txIconWrap}>
-        <SymbolView
-          name={pickSymbol(tx.category?.name, tx.transaction_type)}
-          tintColor={isExpense ? colors.onSurfaceVariant : colors.primary}
-          size={20}
-        />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.txMerchant} numberOfLines={1}>
+    <Row first={first} onPress={() => router.push(`/transaction/${tx.id}` as never)}>
+      <SymbolView
+        name={pickSymbol(tx.category?.name, tx.transaction_type)}
+        tintColor={colors.onSurfaceVariant}
+        size={18}
+      />
+      <View style={styles.rowBody}>
+        <Text style={styles.rowTitle} numberOfLines={1}>
           {tx.merchant_name}
         </Text>
-        <Text style={styles.txMeta}>
-          {tx.category?.name ?? tx.transaction_type} · {relativeTime(tx.occurred_at)}
-        </Text>
+        <Meta style={styles.rowMeta} numberOfLines={1}>
+          {tx.category?.name ?? "Uncategorized"} · {relativeTime(tx.occurred_at)}
+        </Meta>
       </View>
       <Text
         style={[
-          styles.txAmount,
+          styles.amount,
           { color: isExpense ? colors.onSurface : colors.primary },
         ]}
+        numberOfLines={1}
       >
         {sign}
         {formatCurrency(Number(tx.amount), currency, true)}
       </Text>
-    </Pressable>
+    </Row>
   );
 }
 
 // -- helpers ----------------------------------------------------------------
-
-function formatBalanceParts(amount: number, currency: string): [string, string] {
-  try {
-    const formatter = new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-    const parts = formatter.formatToParts(amount);
-    const fraction = parts.find((p) => p.type === "fraction")?.value ?? "00";
-    const whole = parts
-      .filter((p) => p.type !== "fraction" && p.type !== "decimal")
-      .map((p) => p.value)
-      .join("");
-    return [whole, fraction];
-  } catch {
-    return [`${currency} ${amount.toFixed(0)}`, "00"];
-  }
-}
 
 function formatCurrency(
   amount: number,
@@ -652,197 +571,56 @@ function pickSymbol(
 
 const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.xl, paddingBottom: 120 },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.xxl,
+      gap: spacing.lg,
+    },
 
-  heroBlock: { gap: spacing.sm, marginBottom: spacing.xxl },
-  heroLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  trendBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  trendBadgeText: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.2,
-  },
-  insightCard: {
-    flexDirection: "row",
-    gap: spacing.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.xl,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.primary,
-  },
-  insightIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
-    backgroundColor: colors.primary + "1F",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  insightLabel: {
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 1.4,
-    color: colors.primary,
-    textTransform: "uppercase",
-    marginBottom: 4,
-  },
-  insightTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.onSurface,
-    marginBottom: 2,
-  },
-  insightDesc: {
-    fontSize: 12,
-    color: colors.onSurfaceVariant,
-    lineHeight: 16,
-  },
-  heroAmountRow: { flexDirection: "row", alignItems: "baseline" },
-  heroFraction: {
-    fontSize: 24,
-    fontWeight: "600" as const,
-    color: colors.onSurfaceVariant,
-    marginLeft: 2,
-  },
-  heroMeta: { ...text.meta },
+    // Shared row content: title 15/500 over a Meta line.
+    rowBody: { flex: 1, minWidth: 0 },
+    rowTitle: { ...text.body, fontWeight: "500" },
+    rowMeta: { marginTop: 2 },
+    alignTop: { alignItems: "flex-start" },
+    amount: {
+      fontSize: 15,
+      fontWeight: "500",
+      fontVariant: ["tabular-nums"],
+    },
+    tabular: { fontVariant: ["tabular-nums"] },
+    empty: {
+      textAlign: "center",
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.xl,
+    },
 
-  bentoRow: { flexDirection: "row", gap: spacing.md },
-  bentoCard: {
-    flex: 1,
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  bentoIconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  bentoAmount: {
-    fontSize: 20,
-    fontWeight: "700" as const,
-    color: colors.onSurface,
-    letterSpacing: -0.3,
-  },
+    budgetBody: {
+      flexDirection: "column",
+      alignItems: "stretch",
+      gap: spacing.sm,
+    },
+    budgetAmountRow: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      gap: spacing.sm,
+    },
+    budgetAmount: {
+      fontSize: 20,
+      fontWeight: "600",
+      letterSpacing: -0.3,
+      color: colors.onSurface,
+      fontVariant: ["tabular-nums"],
+      flexShrink: 1,
+    },
+    budgetBarTrack: {
+      height: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surfaceContainerHigh,
+      overflow: "hidden",
+    },
+    budgetBarFill: { height: "100%", borderRadius: radius.pill },
 
-  budgetTile: {
-    marginTop: spacing.lg,
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  budgetHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  budgetIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.primary + "1F",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  budgetTitle: {
-    fontSize: 14,
-    fontWeight: "600" as const,
-    color: colors.onSurface,
-  },
-  budgetMeta: { ...text.meta, marginTop: 2 },
-  budgetRemaining: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: colors.onSurface,
-  },
-  budgetBarTrack: {
-    height: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceContainerHigh,
-    overflow: "hidden",
-  },
-  budgetBarFill: { height: "100%", borderRadius: radius.pill },
-
-  recurringTile: {
-    marginTop: spacing.lg,
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  recurringIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.primary + "1F",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  recurringTitle: {
-    fontSize: 14,
-    fontWeight: "600" as const,
-    color: colors.onSurface,
-  },
-  recurringMeta: { ...text.meta, marginTop: 2 },
-
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-end",
-    marginBottom: spacing.lg,
-  },
-
-  txRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  txIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceContainerHigh,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  txMerchant: {
-    ...text.bodySemibold,
-  },
-  txMeta: {
-    ...text.label,
-    fontSize: 10,
-    letterSpacing: 1.2,
-    marginTop: 2,
-  },
-  txAmount: {
-    fontSize: 15,
-    fontWeight: "700" as const,
-  },
-
-  error: { color: colors.error, marginTop: 60, textAlign: "center" },
-});
+    error: { color: colors.error, marginTop: 60, textAlign: "center" },
+  });

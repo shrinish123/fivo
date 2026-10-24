@@ -28,6 +28,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { Button, Chip, Label, Meta, Panel, Row } from "@/components/ui";
+import { callHref } from "@/lib/calls";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { ColorPalette, TextStyles } from "@/lib/theme";
 
@@ -209,14 +211,37 @@ export default function TransactionDetailScreen() {
         options={{
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.onSurface,
-          headerTitleStyle: { fontWeight: "700" },
+          headerTitleStyle: { fontSize: 16, fontWeight: "600" },
+          headerLeft: () => (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Back"
+              onPress={() => router.back()}
+              icon={
+                <SymbolView
+                  name={{
+                    ios: "chevron.left",
+                    android: "arrow_back",
+                    web: "arrow_back",
+                  }}
+                  tintColor={colors.onSurfaceVariant}
+                  size={14}
+                />
+              }
+              style={styles.backBtn}
+            />
+          ),
         }}
       />
       <SafeAreaView style={styles.container} edges={["bottom"]}>
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+        >
           {loading ? (
             <ActivityIndicator
-              color={colors.primary}
+              color={colors.onSurfaceVariant}
               style={{ marginTop: 80 }}
             />
           ) : !txn ? (
@@ -225,8 +250,10 @@ export default function TransactionDetailScreen() {
             </Text>
           ) : (
             <>
-              <View style={styles.header}>
-                <Text style={styles.merchantHeader}>{txn.merchant_name}</Text>
+              <Panel style={styles.summary}>
+                <Text style={styles.merchantHeader} numberOfLines={2}>
+                  {txn.merchant_name}
+                </Text>
                 <Text
                   style={[
                     styles.amountHeader,
@@ -237,242 +264,225 @@ export default function TransactionDetailScreen() {
                           : colors.onSurface,
                     },
                   ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
                 >
                   {txn.transaction_type === "income" ? "+" : "−"}
                   {formatAmount(txn.amount)}
                 </Text>
-                <Text style={text.meta}>
-                  {formatDateTime(txn.occurred_at)} · {labelOf(txn.payment_method)}
-                </Text>
+                <Meta>
+                  {formatDateTime(txn.occurred_at)} ·{" "}
+                  {txn.category?.name ?? "Uncategorized"}
+                </Meta>
                 <View style={styles.badgesRow}>
-                  {txn.recurring_transaction_id ? (
-                    <Badge label="Recurring" tone="info" />
-                  ) : null}
+                  {txn.recurring_transaction_id ? <Chip>Recurring</Chip> : null}
                   {txn.distribution ? (
-                    <Badge
-                      label={`Distributed · ${txn.distribution.months} mo`}
-                      tone="info"
-                    />
+                    <Chip>{`Distributed · ${txn.distribution.months} mo`}</Chip>
                   ) : null}
-                  <Badge label={labelOf(txn.status)} tone="muted" />
+                  {txn.voice_call_id ? (
+                    <Pressable
+                      onPress={() => router.push(callHref(txn.voice_call_id!) as never)}
+                      accessibilityRole="link"
+                      accessibilityLabel="Logged on a Fivo call. Open the call"
+                      hitSlop={6}
+                    >
+                      <Chip>Call ›</Chip>
+                    </Pressable>
+                  ) : null}
+                  <Chip>{labelOf(txn.status)}</Chip>
                 </View>
-              </View>
+              </Panel>
 
-              {error ? <Text style={styles.errorBanner}>{error}</Text> : null}
+              {error ? (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{error}</Text>
+                </View>
+              ) : null}
 
               {!editing ? (
                 <>
-                  <View style={styles.card}>
-                    <Detail label="Category" value={txn.category?.name ?? "—"} />
-                    <Detail label="Payment method" value={labelOf(txn.payment_method)} />
+                  <Panel>
+                    <Detail
+                      first
+                      label="Category"
+                      value={txn.category?.name ?? "Uncategorized"}
+                    />
+                    <Detail
+                      label="Payment method"
+                      value={labelOf(txn.payment_method)}
+                    />
                     {txn.description ? (
                       <Detail label="Description" value={txn.description} />
                     ) : null}
-                  </View>
-                  <View style={styles.actionsRow}>
-                    <ActionButton
-                      icon={{ ios: "pencil", android: "edit", web: "edit" }}
-                      label="Edit"
-                      onPress={() => setEditing(true)}
-                    />
-                    <ActionButton
-                      icon={{
-                        ios: "calendar.badge.clock",
-                        android: "calendar_month",
-                        web: "calendar_month",
-                      }}
-                      label={txn.distribution ? "Re-distribute" : "Distribute"}
-                      onPress={() => setDistributing(true)}
-                    />
-                    <ActionButton
-                      icon={{
-                        ios: "trash",
-                        android: "delete",
-                        web: "delete",
-                      }}
-                      label="Delete"
-                      destructive
+                  </Panel>
+                  <View style={styles.actions}>
+                    <View style={styles.actionsRow}>
+                      <Button
+                        variant="secondary"
+                        title="Edit"
+                        onPress={() => setEditing(true)}
+                        icon={
+                          <SymbolView
+                            name={{ ios: "pencil", android: "edit", web: "edit" }}
+                            tintColor={colors.onSurfaceVariant}
+                            size={15}
+                          />
+                        }
+                        style={styles.flexBtn}
+                      />
+                      <Button
+                        variant="secondary"
+                        title={txn.distribution ? "Re-distribute" : "Distribute"}
+                        onPress={() => setDistributing(true)}
+                        icon={
+                          <SymbolView
+                            name={{
+                              ios: "calendar.badge.clock",
+                              android: "calendar_month",
+                              web: "calendar_month",
+                            }}
+                            tintColor={colors.onSurfaceVariant}
+                            size={15}
+                          />
+                        }
+                        style={styles.flexBtn}
+                      />
+                    </View>
+                    <Button
+                      variant="danger"
+                      title="Delete"
                       onPress={onConfirmDelete}
                       disabled={deleting}
+                      icon={
+                        <SymbolView
+                          name={{
+                            ios: "trash",
+                            android: "delete",
+                            web: "delete",
+                          }}
+                          tintColor={colors.error}
+                          size={15}
+                        />
+                      }
                     />
                   </View>
                 </>
               ) : (
-                <View style={styles.card}>
+                <View style={styles.form}>
                   <Field label="Merchant">
-                    <TextInput
+                    <Input
                       value={merchant}
                       onChangeText={setMerchant}
-                      style={styles.input}
-                      placeholderTextColor={colors.onSurfaceVariant}
                       maxLength={200}
                     />
                   </Field>
                   <Field label="Amount">
-                    <TextInput
+                    <Input
                       value={amount}
                       onChangeText={setAmount}
-                      style={styles.input}
-                      placeholderTextColor={colors.onSurfaceVariant}
                       keyboardType="decimal-pad"
+                      style={styles.numInput}
                     />
                   </Field>
                   <Field label="Category">
-                    <Pressable
+                    <SelectBox
+                      value={selectedCategory?.name ?? "Uncategorized"}
                       onPress={() => setCatPickerOpen(true)}
-                      style={({ pressed }) => [
-                        styles.selectBox,
-                        pressed && { opacity: 0.7 },
-                      ]}
-                    >
-                      <Text style={styles.selectValue}>
-                        {selectedCategory?.name ?? "Uncategorized"}
-                      </Text>
-                      <SymbolView
-                        name={{
-                          ios: "chevron.up.chevron.down",
-                          android: "unfold_more",
-                          web: "unfold_more",
-                        }}
-                        tintColor={colors.onSurfaceVariant}
-                        size={14}
-                      />
-                    </Pressable>
+                    />
                   </Field>
                   <Field label="Payment method">
-                    <Pressable
+                    <SelectBox
+                      value={selectedMethodLabel}
                       onPress={() => setMethodPickerOpen(true)}
-                      style={({ pressed }) => [
-                        styles.selectBox,
-                        pressed && { opacity: 0.7 },
-                      ]}
-                    >
-                      <Text style={styles.selectValue}>{selectedMethodLabel}</Text>
-                      <SymbolView
-                        name={{
-                          ios: "chevron.up.chevron.down",
-                          android: "unfold_more",
-                          web: "unfold_more",
-                        }}
-                        tintColor={colors.onSurfaceVariant}
-                        size={14}
-                      />
-                    </Pressable>
+                    />
                   </Field>
                   <Field label="Description">
-                    <TextInput
+                    <Input
                       value={description}
                       onChangeText={setDescription}
-                      style={[styles.input, { height: 80 }]}
-                      placeholderTextColor={colors.onSurfaceVariant}
+                      style={styles.multiline}
                       multiline
                       textAlignVertical="top"
                     />
                   </Field>
-                  <View style={styles.formActions}>
-                    <Pressable
+                  <View style={styles.actionsRow}>
+                    <Button
+                      variant="secondary"
+                      title="Cancel"
                       onPress={() => {
                         if (txn) hydrateForm(txn);
                         setEditing(false);
                         setError(null);
                       }}
-                      style={({ pressed }) => [
-                        styles.btnGhost,
-                        pressed && { opacity: 0.6 },
-                      ]}
-                    >
-                      <Text style={styles.btnGhostText}>Cancel</Text>
-                    </Pressable>
-                    <Pressable
+                      style={styles.flexBtn}
+                    />
+                    <Button
+                      variant="primary"
+                      title={saving ? "Saving…" : "Save changes"}
                       onPress={onSaveEdit}
                       disabled={saving}
-                      style={({ pressed }) => [
-                        styles.btnPrimary,
-                        saving && { opacity: 0.4 },
-                        pressed && { opacity: 0.8 },
-                      ]}
-                    >
-                      <Text style={styles.btnPrimaryText}>
-                        {saving ? "Saving…" : "Save changes"}
-                      </Text>
-                    </Pressable>
+                      style={styles.flexBtn}
+                    />
                   </View>
                 </View>
               )}
 
               {distributing ? (
-                <>
-                  <Text style={[text.sectionTitle, { marginTop: spacing.xl }]}>
-                    Distribute across months
-                  </Text>
-                  <Text style={[text.meta, { marginTop: 4, marginBottom: spacing.md }]}>
-                    Splits the amount evenly into per-month slices. Affects
-                    budget views; doesn't change the original transaction.
-                  </Text>
-                  <View style={styles.card}>
-                    <Field label="Start month (YYYY-MM-01)">
-                      <TextInput
-                        value={distStart}
-                        onChangeText={setDistStart}
-                        style={styles.input}
-                        placeholder="2026-05-01"
-                        placeholderTextColor={colors.onSurfaceVariant}
-                        autoCapitalize="none"
-                      />
-                    </Field>
-                    <Field label="Number of months">
-                      <TextInput
-                        value={distMonths}
-                        onChangeText={setDistMonths}
-                        style={styles.input}
-                        keyboardType="number-pad"
-                        maxLength={3}
-                      />
-                    </Field>
-                    <View style={styles.formActions}>
-                      <Pressable
-                        onPress={() => {
-                          setDistributing(false);
-                          setError(null);
-                        }}
-                        style={({ pressed }) => [
-                          styles.btnGhost,
-                          pressed && { opacity: 0.6 },
-                        ]}
-                      >
-                        <Text style={styles.btnGhostText}>Cancel</Text>
-                      </Pressable>
-                      {txn.distribution ? (
-                        <Pressable
-                          onPress={onClearDistribution}
-                          disabled={distSaving}
-                          style={({ pressed }) => [
-                            styles.btnDanger,
-                            distSaving && { opacity: 0.4 },
-                            pressed && { opacity: 0.8 },
-                          ]}
-                        >
-                          <Text style={styles.btnDangerText}>
-                            Clear current
-                          </Text>
-                        </Pressable>
-                      ) : null}
-                      <Pressable
-                        onPress={onApplyDistribution}
-                        disabled={distSaving}
-                        style={({ pressed }) => [
-                          styles.btnPrimary,
-                          distSaving && { opacity: 0.4 },
-                          pressed && { opacity: 0.8 },
-                        ]}
-                      >
-                        <Text style={styles.btnPrimaryText}>
-                          {distSaving ? "Applying…" : "Apply"}
-                        </Text>
-                      </Pressable>
-                    </View>
+                <View style={styles.form}>
+                  <View style={styles.sectionHead}>
+                    <Text style={text.sectionTitle}>
+                      Distribute across months
+                    </Text>
+                    <Meta style={{ marginTop: 2 }}>
+                      Splits the amount evenly into per-month slices. Affects
+                      budget views; doesn't change the original transaction.
+                    </Meta>
                   </View>
-                </>
+                  <Field label="Start month (YYYY-MM-01)">
+                    <Input
+                      value={distStart}
+                      onChangeText={setDistStart}
+                      placeholder="2026-05-01"
+                      autoCapitalize="none"
+                    />
+                  </Field>
+                  <Field label="Number of months">
+                    <Input
+                      value={distMonths}
+                      onChangeText={setDistMonths}
+                      keyboardType="number-pad"
+                      maxLength={3}
+                      style={styles.numInput}
+                    />
+                  </Field>
+                  <View style={[styles.actionsRow, styles.actionsWrap]}>
+                    <Button
+                      variant="secondary"
+                      title="Cancel"
+                      onPress={() => {
+                        setDistributing(false);
+                        setError(null);
+                      }}
+                      style={styles.growBtn}
+                    />
+                    {txn.distribution ? (
+                      <Button
+                        variant="danger"
+                        title="Clear current"
+                        onPress={onClearDistribution}
+                        disabled={distSaving}
+                        style={styles.growBtn}
+                      />
+                    ) : null}
+                    <Button
+                      variant="primary"
+                      title={distSaving ? "Applying…" : "Apply"}
+                      onPress={onApplyDistribution}
+                      disabled={distSaving}
+                      style={styles.growBtn}
+                    />
+                  </View>
+                </View>
               ) : null}
             </>
           )}
@@ -555,24 +565,85 @@ function Field({
   label: string;
   children: React.ReactNode;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   return (
-    <View style={{ gap: spacing.sm }}>
-      <Text style={text.label}>{label}</Text>
+    <View style={{ gap: 6 }}>
+      <Label>{label}</Label>
       {children}
     </View>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+/** Text input matching the shared form style; border darkens on focus. */
+function Input({
+  style,
+  onFocus,
+  onBlur,
+  ...props
+}: ComponentProps<typeof TextInput>) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      placeholderTextColor={colors.outline}
+      {...props}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      style={[styles.input, focused && styles.inputFocused, style]}
+    />
+  );
+}
+
+function SelectBox({ value, onPress }: { value: string; onPress: () => void }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   return (
-    <View style={styles.detailRow}>
-      <Text style={text.label}>{label}</Text>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.input,
+        styles.selectBox,
+        pressed && styles.inputFocused,
+      ]}
+    >
+      <Text style={styles.selectValue} numberOfLines={1}>
+        {value}
+      </Text>
+      <SymbolView
+        name={{
+          ios: "chevron.up.chevron.down",
+          android: "unfold_more",
+          web: "unfold_more",
+        }}
+        tintColor={colors.onSurfaceVariant}
+        size={14}
+      />
+    </Pressable>
+  );
+}
+
+function Detail({
+  label,
+  value,
+  first = false,
+}: {
+  label: string;
+  value: string;
+  first?: boolean;
+}) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  return (
+    <Row first={first} style={styles.detailRow}>
+      <Label>{label}</Label>
       <Text style={styles.detailValue}>{value}</Text>
-    </View>
+    </Row>
   );
 }
 
@@ -598,8 +669,9 @@ function PickerRow({
       <Text
         style={[
           styles.pickerRowText,
-          selected && { color: colors.primary, fontWeight: "700" },
+          selected && { fontWeight: "500" },
         ]}
+        numberOfLines={1}
       >
         {label}
       </Text>
@@ -607,89 +679,15 @@ function PickerRow({
         <SymbolView
           name={{ ios: "checkmark", android: "check", web: "check" }}
           tintColor={colors.primary}
-          size={16}
+          size={15}
         />
       ) : null}
     </Pressable>
   );
 }
 
-function Badge({
-  label,
-  tone,
-}: {
-  label: string;
-  tone: "info" | "muted";
-}) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  return (
-    <View
-      style={[
-        styles.badge,
-        tone === "info"
-          ? { backgroundColor: colors.primary + "1F" }
-          : { backgroundColor: colors.surfaceContainerHigh },
-      ]}
-    >
-      <Text
-        style={[
-          styles.badgeText,
-          tone === "info"
-            ? { color: colors.primary }
-            : { color: colors.onSurfaceVariant },
-        ]}
-      >
-        {label.toUpperCase()}
-      </Text>
-    </View>
-  );
-}
-
-function ActionButton({
-  icon,
-  label,
-  onPress,
-  destructive,
-  disabled,
-}: {
-  icon: ComponentProps<typeof SymbolView>["name"];
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-  disabled?: boolean;
-}) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      style={({ pressed }) => [
-        styles.actionBtn,
-        destructive && { backgroundColor: colors.error + "1A" },
-        disabled && { opacity: 0.4 },
-        pressed && { opacity: 0.7 },
-      ]}
-    >
-      <SymbolView
-        name={icon}
-        tintColor={destructive ? colors.error : colors.primary}
-        size={18}
-      />
-      <Text
-        style={[
-          styles.actionBtnText,
-          destructive && { color: colors.error },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 function labelOf(raw: string): string {
+  if (raw === "upi") return "UPI";
   return raw
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
@@ -719,190 +717,126 @@ function toStartOfMonth(d: Date): string {
   return `${y}-${m}-01`;
 }
 
+const HAIRLINE = StyleSheet.hairlineWidth;
+
 const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.xl, paddingBottom: 120, gap: spacing.lg },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: 120,
+      gap: spacing.lg,
+    },
 
-  header: { gap: 4 },
-  merchantHeader: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: colors.onSurface,
-    letterSpacing: -0.3,
-  },
-  amountHeader: {
-    fontSize: 32,
-    fontWeight: "900",
-    letterSpacing: -0.6,
-    marginVertical: 4,
-  },
-  badgesRow: {
-    flexDirection: "row",
-    gap: 6,
-    flexWrap: "wrap",
-    marginTop: spacing.sm,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  badgeText: {
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-  },
+    backBtn: { paddingHorizontal: spacing.sm, gap: 4 },
 
-  errorBanner: {
-    color: colors.error,
-    backgroundColor: colors.error + "1A",
-    padding: spacing.md,
-    borderRadius: radius.md,
-    fontSize: 13,
-  },
-  errorText: { color: colors.error, textAlign: "center", marginTop: 80 },
+    summary: { padding: spacing.lg, gap: 4 },
+    merchantHeader: {
+      fontSize: 20,
+      fontWeight: "600",
+      color: colors.onSurface,
+      letterSpacing: -0.3,
+    },
+    amountHeader: {
+      ...text.hero,
+      fontVariant: ["tabular-nums"],
+      marginVertical: 2,
+    },
+    badgesRow: {
+      flexDirection: "row",
+      gap: 6,
+      flexWrap: "wrap",
+      marginTop: spacing.sm,
+    },
 
-  card: {
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  detailRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 4,
-  },
-  detailValue: {
-    color: colors.onSurface,
-    fontSize: 14,
-    fontWeight: "600",
-    flexShrink: 1,
-    textAlign: "right",
-    marginLeft: spacing.md,
-  },
+    errorBanner: {
+      backgroundColor: colors.errorContainer,
+      borderColor: colors.error,
+      borderWidth: HAIRLINE,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    errorBannerText: { color: colors.error, fontSize: 13 },
+    errorText: {
+      ...text.meta,
+      color: colors.error,
+      textAlign: "center",
+      marginTop: spacing.xxl,
+    },
 
-  actionsRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  actionBtn: {
-    flex: 1,
-    flexDirection: "column",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.primary + "14",
-    borderRadius: radius.md,
-  },
-  actionBtnText: {
-    color: colors.primary,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
+    detailRow: { justifyContent: "space-between", minHeight: 48 },
+    detailValue: {
+      color: colors.onSurface,
+      fontSize: 15,
+      fontWeight: "500",
+      flexShrink: 1,
+      textAlign: "right",
+    },
 
-  input: {
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    color: colors.onSurface,
-    fontSize: 15,
-  },
-  selectBox: {
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  selectValue: { color: colors.onSurface, fontSize: 15, fontWeight: "600" },
+    actions: { gap: spacing.sm },
+    actionsRow: { flexDirection: "row", gap: spacing.sm },
+    actionsWrap: { flexWrap: "wrap" },
+    flexBtn: { flex: 1 },
+    growBtn: { flexGrow: 1 },
 
-  formActions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-    flexWrap: "wrap",
-  },
-  btnPrimary: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-  },
-  btnPrimaryText: {
-    color: colors.onPrimary,
-    fontWeight: "800",
-    fontSize: 12,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-  btnGhost: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.outline,
-  },
-  btnGhostText: {
-    color: colors.onSurfaceVariant,
-    fontWeight: "700",
-    fontSize: 12,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  btnDanger: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    backgroundColor: colors.error + "1A",
-    borderWidth: 1,
-    borderColor: colors.error + "44",
-  },
-  btnDangerText: {
-    color: colors.error,
-    fontWeight: "700",
-    fontSize: 12,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
+    form: { gap: spacing.md },
+    sectionHead: { marginTop: spacing.sm },
 
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: spacing.xl,
-  },
-  pickerSheet: {
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.md,
-    width: "100%",
-    maxWidth: 380,
-  },
-  pickerTitle: {
-    color: colors.onSurface,
-    fontSize: 16,
-    fontWeight: "800",
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-  },
-  pickerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-    borderRadius: radius.sm,
-  },
-  pickerRowText: { color: colors.onSurface, fontSize: 14 },
+    input: {
+      height: 44,
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+      borderWidth: HAIRLINE,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+      color: colors.onSurface,
+      fontSize: 15,
+    },
+    inputFocused: { borderColor: colors.outline },
+    numInput: { fontVariant: ["tabular-nums"] },
+    multiline: { height: 88, paddingTop: 10, paddingBottom: 10 },
+    selectBox: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: spacing.sm,
+    },
+    selectValue: { flex: 1, color: colors.onSurface, fontSize: 15 },
+
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.5)",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: spacing.lg,
+    },
+    pickerSheet: {
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+      borderWidth: HAIRLINE,
+      borderRadius: radius.xl,
+      paddingVertical: spacing.sm,
+      width: "100%",
+      maxWidth: 380,
+      overflow: "hidden",
+    },
+    pickerTitle: {
+      ...text.sectionTitle,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.md,
+      borderBottomColor: colors.outlineVariant,
+      borderBottomWidth: HAIRLINE,
+    },
+    pickerRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      minHeight: 48,
+    },
+    pickerRowText: { flex: 1, color: colors.onSurface, fontSize: 15 },
   });

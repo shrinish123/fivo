@@ -32,6 +32,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import ScreenHeader from "@/components/ScreenHeader";
+import { Button, Chip, Label, Meta, Panel, Row } from "@/components/ui";
 import {
   downloadAndShare,
   transactionsCsvFilename,
@@ -58,6 +59,8 @@ interface AdvancedFilters {
 
 const EMPTY_ADVANCED: AdvancedFilters = {};
 
+const HAIRLINE = StyleSheet.hairlineWidth;
+
 export default function TransactionsScreen() {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
@@ -65,6 +68,7 @@ export default function TransactionsScreen() {
   const [currency, setCurrency] = useState("USD");
   const [filter, setFilter] = useState<TypeFilter>("all");
   const [search, setSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [advanced, setAdvanced] = useState<AdvancedFilters>(EMPTY_ADVANCED);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -168,67 +172,62 @@ export default function TransactionsScreen() {
       >
         <View style={styles.header}>
           <Text style={text.pageTitle}>Activity</Text>
-          <Text style={[text.meta, { marginTop: 4 }]}>
-            Every move across your money.
-          </Text>
+          <Meta style={{ marginTop: 2 }}>Every move across your money.</Meta>
         </View>
 
         <View style={styles.searchRow}>
-          <View style={styles.searchWrap}>
+          <View
+            style={[styles.searchWrap, searchFocused && styles.inputFocused]}
+          >
             <SymbolView
               name={{
                 ios: "magnifyingglass",
                 android: "search",
                 web: "search",
               }}
-              tintColor={colors.outline}
-              size={18}
+              tintColor={colors.onSurfaceVariant}
+              size={16}
             />
             <TextInput
               value={search}
               onChangeText={setSearch}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
               placeholder="Search transactions"
               placeholderTextColor={colors.outline}
               style={styles.searchInput}
             />
           </View>
-          <Pressable
+          <Button
+            variant="secondary"
             onPress={() => setFiltersOpen(true)}
-            style={({ pressed }) => [
-              styles.filterBtn,
-              activeAdvCount > 0 && styles.filterBtnActive,
-              pressed && { opacity: 0.7 },
-            ]}
             accessibilityLabel="Advanced filters"
-          >
-            <SymbolView
-              name={{
-                ios: "slider.horizontal.3",
-                android: "tune",
-                web: "tune",
-              }}
-              tintColor={
-                activeAdvCount > 0 ? colors.onPrimary : colors.onSurfaceVariant
-              }
-              size={18}
-            />
-            {activeAdvCount > 0 ? (
-              <Text style={styles.filterBtnCount}>{activeAdvCount}</Text>
-            ) : null}
-          </Pressable>
-          <Pressable
+            title={activeAdvCount > 0 ? String(activeAdvCount) : undefined}
+            icon={
+              <SymbolView
+                name={{
+                  ios: "slider.horizontal.3",
+                  android: "tune",
+                  web: "tune",
+                }}
+                tintColor={
+                  activeAdvCount > 0 ? colors.onSurface : colors.onSurfaceVariant
+                }
+                size={16}
+              />
+            }
+            style={
+              activeAdvCount > 0
+                ? [styles.iconBtnWithCount, styles.selected]
+                : styles.iconBtn
+            }
+          />
+          <Button
+            variant="secondary"
             onPress={onExportCsv}
-            disabled={exporting}
-            style={({ pressed }) => [
-              styles.filterBtn,
-              exporting && { opacity: 0.5 },
-              pressed && { opacity: 0.7 },
-            ]}
+            loading={exporting}
             accessibilityLabel="Export transactions as CSV"
-          >
-            {exporting ? (
-              <ActivityIndicator color={colors.onSurfaceVariant} size="small" />
-            ) : (
+            icon={
               <SymbolView
                 name={{
                   ios: "square.and.arrow.down",
@@ -236,10 +235,11 @@ export default function TransactionsScreen() {
                   web: "file_download",
                 }}
                 tintColor={colors.onSurfaceVariant}
-                size={18}
+                size={16}
               />
-            )}
-          </Pressable>
+            }
+            style={styles.iconBtn}
+          />
         </View>
 
         <ScrollView
@@ -250,40 +250,33 @@ export default function TransactionsScreen() {
           {FILTERS.map((f) => {
             const active = f.id === filter;
             return (
-              <Pressable
+              <Button
                 key={f.id}
+                size="sm"
+                variant="secondary"
+                title={f.label}
                 onPress={() => setFilter(f.id)}
-                style={[
-                  styles.chip,
-                  active ? styles.chipActive : styles.chipInactive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    active ? styles.chipTextActive : styles.chipTextInactive,
-                  ]}
-                >
-                  {f.label}
-                </Text>
-              </Pressable>
+                style={active && styles.selected}
+              />
             );
           })}
         </ScrollView>
 
         {loading ? (
           <ActivityIndicator
-            color={colors.primary}
+            color={colors.onSurfaceVariant}
             style={{ marginTop: 80 }}
           />
         ) : error ? (
           <Text style={styles.errorText}>{error}</Text>
         ) : groups.length === 0 ? (
-          <Text style={styles.emptyText}>
-            Nothing yet. Try the voice mic.
-          </Text>
+          <Panel style={styles.emptyPanel}>
+            <Meta style={{ textAlign: "center" }}>
+              Nothing yet. Try the voice mic.
+            </Meta>
+          </Panel>
         ) : (
-          <View style={{ gap: spacing.xxl, marginTop: spacing.lg }}>
+          <View style={styles.groups}>
             {groups.map((g) => (
               <DateGroup key={g.date} group={g} currency={currency} />
             ))}
@@ -354,86 +347,93 @@ function FiltersSheet({
       <Pressable style={styles.sheetBackdrop} onPress={onClose}>
         <Pressable style={styles.sheet}>
           <View style={styles.sheetHandle} />
-          <ScrollView contentContainerStyle={styles.sheetScroll}>
-            <Text style={styles.sheetTitle}>Filters</Text>
+          <ScrollView
+            contentContainerStyle={styles.sheetScroll}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={text.sectionTitle}>Filters</Text>
 
-            <Text style={[text.label, styles.filterLabel]}>Date range</Text>
-            <View style={styles.row2}>
-              <TextInput
-                value={draft.date_from ?? ""}
-                onChangeText={(v) => setDraft((d) => ({ ...d, date_from: v }))}
-                placeholder="From (YYYY-MM-DD)"
-                placeholderTextColor={colors.outline}
-                style={[styles.input, { flex: 1 }]}
-                autoCapitalize="none"
-              />
-              <TextInput
-                value={draft.date_to ?? ""}
-                onChangeText={(v) => setDraft((d) => ({ ...d, date_to: v }))}
-                placeholder="To (YYYY-MM-DD)"
-                placeholderTextColor={colors.outline}
-                style={[styles.input, { flex: 1 }]}
-                autoCapitalize="none"
+            <View style={styles.field}>
+              <Label>Date range</Label>
+              <View style={styles.row2}>
+                <Input
+                  value={draft.date_from ?? ""}
+                  onChangeText={(v) =>
+                    setDraft((d) => ({ ...d, date_from: v }))
+                  }
+                  placeholder="From (YYYY-MM-DD)"
+                  style={{ flex: 1 }}
+                  autoCapitalize="none"
+                />
+                <Input
+                  value={draft.date_to ?? ""}
+                  onChangeText={(v) => setDraft((d) => ({ ...d, date_to: v }))}
+                  placeholder="To (YYYY-MM-DD)"
+                  style={{ flex: 1 }}
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
+
+            <View style={styles.field}>
+              <Label>Amount range</Label>
+              <View style={styles.row2}>
+                <Input
+                  value={draft.amount_min ?? ""}
+                  onChangeText={(v) =>
+                    setDraft((d) => ({ ...d, amount_min: v }))
+                  }
+                  placeholder="Min"
+                  style={{ flex: 1 }}
+                  keyboardType="decimal-pad"
+                />
+                <Input
+                  value={draft.amount_max ?? ""}
+                  onChangeText={(v) =>
+                    setDraft((d) => ({ ...d, amount_max: v }))
+                  }
+                  placeholder="Max"
+                  style={{ flex: 1 }}
+                  keyboardType="decimal-pad"
+                />
+              </View>
+            </View>
+
+            <View style={styles.field}>
+              <Label>Payment method</Label>
+              <ChipPicker
+                options={methods}
+                value={draft.payment_method}
+                onChange={(v) =>
+                  setDraft((d) => ({ ...d, payment_method: v ?? undefined }))
+                }
               />
             </View>
 
-            <Text style={[text.label, styles.filterLabel]}>Amount range</Text>
-            <View style={styles.row2}>
-              <TextInput
-                value={draft.amount_min ?? ""}
-                onChangeText={(v) => setDraft((d) => ({ ...d, amount_min: v }))}
-                placeholder="Min"
-                placeholderTextColor={colors.outline}
-                style={[styles.input, { flex: 1 }]}
-                keyboardType="decimal-pad"
-              />
-              <TextInput
-                value={draft.amount_max ?? ""}
-                onChangeText={(v) => setDraft((d) => ({ ...d, amount_max: v }))}
-                placeholder="Max"
-                placeholderTextColor={colors.outline}
-                style={[styles.input, { flex: 1 }]}
-                keyboardType="decimal-pad"
+            <View style={styles.field}>
+              <Label>Status</Label>
+              <ChipPicker
+                options={statuses}
+                value={draft.status}
+                onChange={(v) =>
+                  setDraft((d) => ({ ...d, status: v ?? undefined }))
+                }
               />
             </View>
-
-            <Text style={[text.label, styles.filterLabel]}>Payment method</Text>
-            <ChipPicker
-              options={methods}
-              value={draft.payment_method}
-              onChange={(v) =>
-                setDraft((d) => ({ ...d, payment_method: v ?? undefined }))
-              }
-            />
-
-            <Text style={[text.label, styles.filterLabel]}>Status</Text>
-            <ChipPicker
-              options={statuses}
-              value={draft.status}
-              onChange={(v) =>
-                setDraft((d) => ({ ...d, status: v ?? undefined }))
-              }
-            />
 
             <View style={styles.sheetActions}>
-              <Pressable
+              <Button
+                variant="secondary"
+                title="Clear all"
                 onPress={onClear}
-                style={({ pressed }) => [
-                  styles.btnGhost,
-                  pressed && { opacity: 0.6 },
-                ]}
-              >
-                <Text style={styles.btnGhostText}>Clear all</Text>
-              </Pressable>
-              <Pressable
+                style={{ flex: 1 }}
+              />
+              <Button
+                variant="primary"
+                title="Apply"
                 onPress={() => onApply(draft)}
-                style={({ pressed }) => [
-                  styles.btnPrimary,
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                <Text style={styles.btnPrimaryText}>Apply</Text>
-              </Pressable>
+                style={{ flex: 1 }}
+              />
             </View>
           </ScrollView>
         </Pressable>
@@ -458,26 +458,44 @@ function ChipPicker<T extends string>({
       {options.map((o) => {
         const active = value === o.id;
         return (
-          <Pressable
+          <Button
             key={o.id}
+            size="sm"
+            variant="secondary"
+            title={o.label}
             onPress={() => onChange(active ? null : o.id)}
-            style={[
-              styles.chipSmall,
-              active ? styles.chipActive : styles.chipInactive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                active ? styles.chipTextActive : styles.chipTextInactive,
-              ]}
-            >
-              {o.label}
-            </Text>
-          </Pressable>
+            style={active && styles.selected}
+          />
         );
       })}
     </View>
+  );
+}
+
+/** Text input matching the shared form style; border darkens on focus. */
+function Input({
+  style,
+  onFocus,
+  onBlur,
+  ...props
+}: ComponentProps<typeof TextInput>) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      placeholderTextColor={colors.outline}
+      {...props}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      style={[styles.input, focused && styles.inputFocused, style]}
+    />
   );
 }
 
@@ -503,12 +521,17 @@ function DateGroup({
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   return (
     <View>
-      <Text style={[text.label, styles.dateLabel]}>{group.label}</Text>
-      <View style={{ gap: spacing.md }}>
-        {group.transactions.map((tx) => (
-          <TransactionRow key={tx.id} tx={tx} currency={currency} />
+      <Label style={styles.dateLabel}>{group.label}</Label>
+      <Panel>
+        {group.transactions.map((tx, i) => (
+          <TransactionRow
+            key={tx.id}
+            tx={tx}
+            currency={currency}
+            first={i === 0}
+          />
         ))}
-      </View>
+      </Panel>
     </View>
   );
 }
@@ -516,76 +539,53 @@ function DateGroup({
 function TransactionRow({
   tx,
   currency,
+  first,
 }: {
   tx: TransactionResponse;
   currency: string;
+  first: boolean;
 }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   const router = useRouter();
   const isExpense = tx.transaction_type === "expense";
   const sign = isExpense ? "-" : "+";
+  const time = formatTime(tx.occurred_at);
+  const category = tx.category?.name ?? "Uncategorized";
   return (
-    <Pressable
+    <Row
+      first={first}
       onPress={() => router.push(`/transaction/${tx.id}` as never)}
-      style={({ pressed }) => [styles.txRow, pressed && { opacity: 0.7 }]}
     >
-      <View style={styles.txIconWrap}>
-        <SymbolView
-          name={pickSymbol(tx.category?.name, tx.transaction_type)}
-          tintColor={isExpense ? colors.onSurface : colors.primary}
-          size={20}
-        />
-      </View>
-      <View style={{ flex: 1 }}>
+      <SymbolView
+        name={pickSymbol(tx.category?.name, tx.transaction_type)}
+        tintColor={colors.onSurfaceVariant}
+        size={18}
+      />
+      <View style={styles.txBody}>
         <Text style={styles.txMerchant} numberOfLines={1}>
           {tx.merchant_name}
         </Text>
         <View style={styles.metaRow}>
-          <Text style={text.meta} numberOfLines={1}>
-            {tx.category?.name ?? tx.transaction_type}
-          </Text>
-          {tx.recurring_transaction_id ? (
-            <View style={styles.pill}>
-              <SymbolView
-                name={{ ios: "arrow.triangle.2.circlepath", android: "loop", web: "loop" }}
-                tintColor={colors.primary}
-                size={10}
-              />
-              <Text style={styles.pillText}>Recurring</Text>
-            </View>
-          ) : null}
-          {tx.distribution ? (
-            <View style={styles.pill}>
-              <SymbolView
-                name={{
-                  ios: "rectangle.split.3x1",
-                  android: "splitscreen",
-                  web: "splitscreen",
-                }}
-                tintColor={colors.primary}
-                size={10}
-              />
-              <Text style={styles.pillText}>Distributed</Text>
-            </View>
-          ) : null}
+          <Meta numberOfLines={1} style={styles.metaText}>
+            {time ? `${category} · ${time}` : category}
+          </Meta>
+          {tx.recurring_transaction_id ? <Chip>Recurring</Chip> : null}
+          {tx.distribution ? <Chip>Distributed</Chip> : null}
+          {tx.voice_call_id ? <Chip>Call</Chip> : null}
         </View>
       </View>
-      <View style={{ alignItems: "flex-end" }}>
-        <Text
-          style={[
-            styles.txAmount,
-            { color: isExpense ? colors.onSurface : colors.primary },
-          ]}
-        >
-          {sign}
-          {formatCurrency(Number(tx.amount), currency)}
-        </Text>
-        <Text style={[text.label, { fontSize: 9, marginTop: 2 }]}>
-          {formatTime(tx.occurred_at)}
-        </Text>
-      </View>
-    </Pressable>
+      <Text
+        style={[
+          styles.txAmount,
+          { color: isExpense ? colors.onSurface : colors.primary },
+        ]}
+        numberOfLines={1}
+      >
+        {sign}
+        {formatCurrency(Number(tx.amount), currency)}
+      </Text>
+    </Row>
   );
 }
 
@@ -652,201 +652,135 @@ function pickSymbol(
 
 const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.xl, paddingBottom: 120 },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      paddingBottom: 120,
+    },
 
-  header: { marginBottom: spacing.xl },
+    header: { marginBottom: spacing.lg },
 
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  searchWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
-  filterBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceContainerHigh,
-  },
-  filterBtnActive: { backgroundColor: colors.primary },
-  filterBtnCount: {
-    color: colors.onPrimary,
-    fontSize: 11,
-    fontWeight: "800",
-  },
-  searchInput: {
-    flex: 1,
-    color: colors.onSurface,
-    fontSize: 15,
-    padding: 0,
-  },
+    searchRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    searchWrap: {
+      flex: 1,
+      minWidth: 0,
+      height: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+      borderWidth: HAIRLINE,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+    },
+    searchInput: {
+      flex: 1,
+      color: colors.onSurface,
+      fontSize: 15,
+      padding: 0,
+    },
+    iconBtn: { width: 44, height: 44, paddingHorizontal: 0 },
+    iconBtnWithCount: {
+      height: 44,
+      minWidth: 44,
+      paddingHorizontal: spacing.md,
+      gap: 6,
+    },
+    // Selected state for filter buttons / chips: raised fill + ink border.
+    selected: {
+      backgroundColor: colors.surfaceContainerHigh,
+      borderColor: colors.onSurface,
+    },
 
-  chipsRow: {
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  chip: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
-  },
-  chipActive: { backgroundColor: colors.primary },
-  chipInactive: { backgroundColor: colors.surfaceContainer },
-  chipText: { fontSize: 12, fontWeight: "700", letterSpacing: 0.4 },
-  chipTextActive: { color: colors.onPrimary },
-  chipTextInactive: { color: colors.onSurfaceVariant },
+    chipsRow: { gap: spacing.sm },
 
-  dateLabel: {
-    marginBottom: spacing.md,
-  },
+    groups: { gap: spacing.xl, marginTop: spacing.xl },
+    dateLabel: { marginBottom: spacing.sm },
 
-  txRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  txIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceContainerHigh,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  txMerchant: { ...text.bodySemibold },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    marginTop: 2,
-    flexWrap: "wrap",
-  },
-  txAmount: { fontSize: 15, fontWeight: "700" },
-  pill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-    backgroundColor: colors.primary + "1A",
-  },
-  pillText: {
-    fontSize: 9,
-    color: colors.primary,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
+    txBody: { flex: 1, minWidth: 0 },
+    txMerchant: { fontSize: 15, fontWeight: "500", color: colors.onSurface },
+    metaRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      marginTop: 2,
+      flexWrap: "wrap",
+    },
+    metaText: { flexShrink: 1 },
+    txAmount: {
+      fontSize: 15,
+      fontWeight: "500",
+      fontVariant: ["tabular-nums"],
+      marginLeft: spacing.sm,
+    },
 
-  emptyText: {
-    ...text.meta,
-    textAlign: "center",
-    marginTop: 80,
-  },
-  errorText: {
-    color: colors.error,
-    textAlign: "center",
-    marginTop: 80,
-  },
+    emptyPanel: {
+      marginTop: spacing.xl,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.xl,
+    },
+    errorText: {
+      ...text.meta,
+      color: colors.error,
+      textAlign: "center",
+      marginTop: spacing.xxl,
+    },
 
-  // Advanced-filter sheet
-  sheetBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    justifyContent: "flex-end",
-  },
-  sheet: {
-    backgroundColor: colors.surfaceContainer,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    maxHeight: "85%",
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.xl,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.outlineVariant + "88",
-    alignSelf: "center",
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  sheetScroll: { paddingBottom: spacing.xl, gap: spacing.md },
-  sheetTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: colors.onSurface,
-    marginBottom: spacing.md,
-  },
-  filterLabel: { marginTop: spacing.md, marginBottom: spacing.sm },
-  row2: { flexDirection: "row", gap: spacing.sm },
-  input: {
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    color: colors.onSurface,
-    fontSize: 14,
-  },
-  chipPickerRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  chipSmall: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-  },
-  sheetActions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: spacing.sm,
-    marginTop: spacing.xl,
-  },
-  btnPrimary: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-  },
-  btnPrimaryText: {
-    color: colors.onPrimary,
-    fontWeight: "800",
-    fontSize: 12,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-  btnGhost: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.outline,
-  },
-  btnGhostText: {
-    color: colors.onSurfaceVariant,
-    fontWeight: "700",
-    fontSize: 12,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
+    // Advanced-filter sheet
+    sheetBackdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.5)",
+      justifyContent: "flex-end",
+    },
+    sheet: {
+      backgroundColor: colors.surfaceContainer,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      borderColor: colors.outlineVariant,
+      borderWidth: HAIRLINE,
+      borderBottomWidth: 0,
+      maxHeight: "85%",
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.xl,
+    },
+    sheetHandle: {
+      width: 36,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.outlineVariant,
+      alignSelf: "center",
+      marginTop: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    sheetScroll: { paddingBottom: spacing.lg, gap: spacing.lg },
+    field: { gap: spacing.sm },
+    row2: { flexDirection: "row", gap: spacing.sm },
+    input: {
+      height: 44,
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+      borderWidth: HAIRLINE,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+      color: colors.onSurface,
+      fontSize: 15,
+    },
+    inputFocused: { borderColor: colors.outline },
+    chipPickerRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
+    },
+    sheetActions: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: spacing.sm,
+    },
   });

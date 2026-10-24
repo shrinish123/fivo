@@ -5,8 +5,7 @@ import {
   statusCodes,
 } from "@react-native-google-signin/google-signin";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -133,12 +132,12 @@ export function GoogleSignInButton({ onSuccess }: Props) {
         style={({ pressed }) => [
           styles.button,
           (busy || missingConfig) && { opacity: 0.5 },
-          pressed && { opacity: 0.7 },
+          pressed && { backgroundColor: colors.surfaceContainerHigh },
         ]}
         accessibilityLabel="Sign in with Google"
       >
         {busy ? (
-          <ActivityIndicator color="#1f1f1f" size="small" />
+          <ActivityIndicator color={colors.onSurface} size="small" />
         ) : (
           <View style={styles.row}>
             <Image
@@ -159,43 +158,37 @@ export function GoogleSignInButton({ onSuccess }: Props) {
   );
 }
 
-// Google's official "light" sign-in button. White card, dark text,
-// real 4-color G PNG. Hardcoded to Google's brand colors regardless of
-// app theme — only the error caption follows the active palette.
+// Secondary-style button (bordered, surfaceContainer) matching the app's
+// `Button variant="secondary"`, keeping Google's real 4-colour G mark.
 const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
-  button: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 13,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.lg,
-    backgroundColor: "#ffffff",
-    minHeight: 52,
-    shadowColor: "#000",
-    shadowOpacity: 0.18,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  logo: {
-    width: 20,
-    height: 20,
-  },
-  label: {
-    color: "#1f1f1f",
-    fontSize: 15,
-    fontWeight: "600",
-    letterSpacing: 0.15,
-  },
+    button: {
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: spacing.lg,
+      borderRadius: radius.md,
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    logo: {
+      width: 16,
+      height: 16,
+    },
+    label: {
+      color: colors.onSurface,
+      fontSize: 15,
+      fontWeight: "500",
+    },
     error: {
       color: colors.error,
-      fontSize: 12,
+      fontSize: 13,
       textAlign: "center",
     },
   });

@@ -1,5 +1,5 @@
-// Design tokens for the mobile app. Lifted from designs/mobile/*.html
-// (Material You scheme generated from teal #6BD8CB). Both palettes are
+// Design tokens for the mobile app, matching the web app: warm
+// near-black / off-white neutrals with a single emerald accent. Both palettes are
 // exported as plain objects of the same shape so components can swap
 // at runtime via the ThemeProvider context.
 //
@@ -48,78 +48,78 @@ export interface ColorPalette {
 }
 
 export const darkColors: ColorPalette = {
-  background: "#131318",
-  surface: "#131318",
-  surfaceContainerLowest: "#0e0e13",
-  surfaceContainerLow: "#1b1b20",
-  surfaceContainer: "#1f1f24",
-  surfaceContainerHigh: "#2a292f",
-  surfaceContainerHighest: "#35343a",
-  surfaceBright: "#39393e",
+  background: "#0f0f0e",
+  surface: "#0f0f0e",
+  surfaceContainerLowest: "#0a0a09",
+  surfaceContainerLow: "#151514",
+  surfaceContainer: "#191918",
+  surfaceContainerHigh: "#222220",
+  surfaceContainerHighest: "#2b2b29",
+  surfaceBright: "#33332f",
 
-  primary: "#6BD8CB",
-  primaryContainer: "#29a195",
-  onPrimary: "#003732",
-  onPrimaryContainer: "#00302b",
+  primary: "#34d399",
+  primaryContainer: "#064e3b",
+  onPrimary: "#052e1f",
+  onPrimaryContainer: "#a7f3d0",
 
-  secondary: "#a6cfc8",
-  secondaryContainer: "#274d48",
-  tertiary: "#ffb59a",
-  tertiaryContainer: "#d27956",
+  secondary: "#c9c6be",
+  secondaryContainer: "#2b2b29",
+  tertiary: "#fbbf24",
+  tertiaryContainer: "#4a3410",
 
-  onBackground: "#e4e1e9",
-  onSurface: "#e4e1e9",
-  onSurfaceVariant: "#bcc9c6",
+  onBackground: "#edebe6",
+  onSurface: "#edebe6",
+  onSurfaceVariant: "#a8a6a0",
 
-  outline: "#879391",
-  outlineVariant: "#3d4947",
+  outline: "#7a7873",
+  outlineVariant: "#2e2d2a",
 
-  error: "#ffb4ab",
-  errorContainer: "#93000a",
-  onError: "#690005",
+  error: "#f28b82",
+  errorContainer: "#5c1a16",
+  onError: "#3d0b08",
 };
 
-// Light scheme — Material You light variant of the same teal source.
-// Surfaces are warm-whites with the brand still leading. Tuned by hand
-// so contrast hits AA on standard text sizes against the listed
-// onSurface / onSurfaceVariant pair.
+// Light scheme — off-white page, white cards, near-black ink, deep
+// emerald accent (>= 4.5:1 on the page colour). Mirrors the web app.
 export const lightColors: ColorPalette = {
-  background: "#fafafd",
-  surface: "#fafafd",
+  background: "#f4f3ef",
+  surface: "#f4f3ef",
   surfaceContainerLowest: "#ffffff",
-  surfaceContainerLow: "#f4f3f7",
-  surfaceContainer: "#eeeef2",
-  surfaceContainerHigh: "#e8e7ec",
-  surfaceContainerHighest: "#e2e2e6",
-  surfaceBright: "#fafafd",
+  surfaceContainerLow: "#fafaf7",
+  surfaceContainer: "#ffffff",
+  surfaceContainerHigh: "#f1f0ec",
+  surfaceContainerHighest: "#e9e7e2",
+  surfaceBright: "#ffffff",
 
-  primary: "#006a60",
-  primaryContainer: "#9ff2e3",
+  primary: "#047857",
+  primaryContainer: "#e4f4ec",
   onPrimary: "#ffffff",
-  onPrimaryContainer: "#00201c",
+  onPrimaryContainer: "#064e3b",
 
-  secondary: "#4a635f",
-  secondaryContainer: "#cde8e2",
-  tertiary: "#8f4d2c",
-  tertiaryContainer: "#ffdbcb",
+  secondary: "#4d4d4d",
+  secondaryContainer: "#eceae5",
+  tertiary: "#b45309",
+  tertiaryContainer: "#fdf3e3",
 
-  onBackground: "#191c1b",
-  onSurface: "#191c1b",
-  onSurfaceVariant: "#3f4948",
+  onBackground: "#121212",
+  onSurface: "#121212",
+  onSurfaceVariant: "#4d4d4d",
 
-  outline: "#6f7977",
-  outlineVariant: "#bec9c6",
+  outline: "#8b8a85",
+  outlineVariant: "#e2e0da",
 
-  error: "#ba1a1a",
-  errorContainer: "#ffdad6",
+  error: "#c62828",
+  errorContainer: "#fdecea",
   onError: "#ffffff",
 };
 
+// Small radii: cards and inputs read as calm, professional shapes
+// rather than bubbly pills. `pill` stays for avatars / round buttons.
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 24,
+  sm: 6,
+  md: 8,
+  lg: 10,
+  xl: 12,
   pill: 9999,
 } as const;
 
@@ -160,23 +160,24 @@ export interface TextStyles {
   label: TextStyle;
 }
 
+// One calm scale: hierarchy comes from colour and weight, not size.
 export function makeText(colors: ColorPalette): TextStyles {
   return {
     pageTitle: {
-      fontSize: 32,
-      fontWeight: "800",
+      fontSize: 24,
+      fontWeight: "600",
       color: colors.onSurface,
-      letterSpacing: -0.5,
+      letterSpacing: -0.4,
     },
     hero: {
-      fontSize: 52,
-      fontWeight: "800",
+      fontSize: 32,
+      fontWeight: "600",
       color: colors.onSurface,
-      letterSpacing: -1.5,
+      letterSpacing: -0.8,
     },
     sectionTitle: {
-      fontSize: 18,
-      fontWeight: "700",
+      fontSize: 16,
+      fontWeight: "600",
       color: colors.onSurface,
       letterSpacing: -0.2,
     },
@@ -186,21 +187,19 @@ export function makeText(colors: ColorPalette): TextStyles {
       color: colors.onSurface,
     },
     body: {
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "400",
       color: colors.onSurface,
     },
     meta: {
-      fontSize: 12,
-      fontWeight: "500",
+      fontSize: 13,
+      fontWeight: "400",
       color: colors.onSurfaceVariant,
     },
     label: {
-      fontSize: 10,
-      fontWeight: "700",
+      fontSize: 12.5,
+      fontWeight: "500",
       color: colors.onSurfaceVariant,
-      letterSpacing: 1.8,
-      textTransform: "uppercase",
     },
   };
 }

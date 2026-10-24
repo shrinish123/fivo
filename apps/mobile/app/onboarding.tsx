@@ -1,9 +1,9 @@
 import { ApiError, completeOnboarding } from "@fivo/api";
 import { useRefreshStore } from "@fivo/store";
 import { useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -16,10 +16,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { FormError } from "@/components/FormError";
 import { setCachedInitial } from "@/components/ScreenHeader";
+import { Button, Label, Meta, PanelHeader } from "@/components/ui";
 import { markOnboarded } from "@/lib/onboarding-gate";
 import { radius, spacing, useTheme } from "@/lib/theme";
-import type { ColorPalette, TextStyles } from "@/lib/theme";
+import type { ColorPalette } from "@/lib/theme";
 
 const CURRENCIES = ["INR", "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "SGD"];
 
@@ -33,7 +35,7 @@ const CURRENCIES = ["INR", "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "SGD"];
 // where we route here if onboarded_at is null.
 export default function OnboardingScreen() {
   const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const bumpRefresh = useRefreshStore((s) => s.bump);
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -84,58 +86,69 @@ export default function OnboardingScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
       >
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <View style={styles.topRow}>
-            <Text style={styles.stepLabel}>Step {step} of 3</Text>
-            <View style={styles.progressRow}>
-              {[1, 2, 3].map((n) => (
-                <View
-                  key={n}
-                  style={[
-                    styles.progressDot,
-                    n <= step && styles.progressDotActive,
-                  ]}
-                />
-              ))}
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.stepHeader}>
+            <Meta>Step {step} of 3</Meta>
+            <View style={styles.progressTrack}>
+              <View
+                style={[styles.progressFill, { width: `${(step / 3) * 100}%` }]}
+              />
             </View>
           </View>
 
           {step === 1 ? (
             <View style={styles.stepWrap}>
-              <Text style={styles.title}>What currency do you use?</Text>
-              <Text style={styles.body}>
+              <Text style={text.pageTitle}>What currency do you use?</Text>
+              <Meta style={styles.body}>
                 This sets the currency for your account and all transactions.
                 Once you record transactions, it's locked.
-              </Text>
-              <Pressable
-                onPress={() => setCurrencyPickerOpen(true)}
-                style={({ pressed }) => [
-                  styles.selectBox,
-                  pressed && { opacity: 0.7 },
-                ]}
-              >
-                <Text style={styles.selectValue}>{currency}</Text>
-                <Text style={styles.selectHint}>Tap to change</Text>
-              </Pressable>
+              </Meta>
+              <View style={styles.field}>
+                <Label>Currency</Label>
+                <Pressable
+                  onPress={() => setCurrencyPickerOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityHint="Tap to change"
+                  style={({ pressed }) => [
+                    styles.selectBox,
+                    pressed && { borderColor: colors.outline },
+                  ]}
+                >
+                  <Text style={styles.selectValue}>{currency}</Text>
+                  <View style={styles.selectRight}>
+                    <Meta>Tap to change</Meta>
+                    <SymbolView
+                      name={{
+                        ios: "chevron.up.chevron.down",
+                        android: "unfold_more",
+                        web: "unfold_more",
+                      }}
+                      tintColor={colors.onSurfaceVariant}
+                      size={13}
+                    />
+                  </View>
+                </Pressable>
+              </View>
             </View>
           ) : null}
 
           {step === 2 ? (
             <View style={styles.stepWrap}>
-              <Text style={styles.title}>Opening balance?</Text>
-              <Text style={styles.body}>
+              <Text style={text.pageTitle}>Opening balance?</Text>
+              <Meta style={styles.body}>
                 How much money is in your account today? Skip to start at
                 zero — you can edit this from Settings later.
-              </Text>
-              <View style={styles.amountRow}>
-                <Text style={styles.currencyTag}>{currency}</Text>
-                <TextInput
+              </Meta>
+              <View style={styles.field}>
+                <Label>Opening balance</Label>
+                <AmountField
+                  currency={currency}
                   value={openingBalance}
                   onChangeText={setOpeningBalance}
                   placeholder="0.00"
-                  placeholderTextColor={colors.outline}
-                  keyboardType="decimal-pad"
-                  style={styles.amountInput}
                 />
               </View>
             </View>
@@ -143,34 +156,40 @@ export default function OnboardingScreen() {
 
           {step === 3 ? (
             <View style={styles.stepWrap}>
-              <Text style={styles.title}>Set a monthly budget?</Text>
-              <Text style={styles.body}>
+              <Text style={text.pageTitle}>Set a monthly budget?</Text>
+              <Meta style={styles.body}>
                 Optional. We'll show your spend vs this number on the home
                 screen. You can add per-category budgets later.
-              </Text>
+              </Meta>
               <Pressable
                 onPress={() => setWantsBudget((v) => !v)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: wantsBudget }}
                 style={styles.toggleRow}
               >
                 <View
                   style={[styles.checkbox, wantsBudget && styles.checkboxOn]}
                 >
-                  {wantsBudget ? <Text style={styles.checkMark}>✓</Text> : null}
+                  {wantsBudget ? (
+                    <SymbolView
+                      name={{ ios: "checkmark", android: "check", web: "check" }}
+                      tintColor={colors.surface}
+                      size={12}
+                    />
+                  ) : null}
                 </View>
                 <Text style={styles.toggleText}>
                   Yes, set a monthly budget
                 </Text>
               </Pressable>
               {wantsBudget ? (
-                <View style={[styles.amountRow, { marginTop: spacing.md }]}>
-                  <Text style={styles.currencyTag}>{currency}</Text>
-                  <TextInput
+                <View style={[styles.field, { marginTop: spacing.sm }]}>
+                  <Label>Monthly budget</Label>
+                  <AmountField
+                    currency={currency}
                     value={monthlyBudget}
                     onChangeText={setMonthlyBudget}
                     placeholder="e.g. 30000"
-                    placeholderTextColor={colors.outline}
-                    keyboardType="decimal-pad"
-                    style={styles.amountInput}
                     autoFocus
                   />
                 </View>
@@ -178,49 +197,33 @@ export default function OnboardingScreen() {
             </View>
           ) : null}
 
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-          <View style={styles.navRow}>
-            <Pressable
-              disabled={step === 1}
-              onPress={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2) : s))}
-              style={({ pressed }) => [
-                styles.navBack,
-                step === 1 && { opacity: 0.3 },
-                pressed && { opacity: 0.6 },
-              ]}
-            >
-              <Text style={styles.navBackText}>← Back</Text>
-            </Pressable>
-            {step < 3 ? (
-              <Pressable
-                onPress={() => setStep((s) => ((s + 1) as 2 | 3))}
-                style={({ pressed }) => [
-                  styles.navNext,
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                <Text style={styles.navNextText}>Next →</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                onPress={submit}
-                disabled={submitting}
-                style={({ pressed }) => [
-                  styles.navNext,
-                  submitting && { opacity: 0.5 },
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                {submitting ? (
-                  <ActivityIndicator color={colors.onPrimary} size="small" />
-                ) : (
-                  <Text style={styles.navNextText}>Get started</Text>
-                )}
-              </Pressable>
-            )}
-          </View>
+          <FormError message={error} />
         </ScrollView>
+
+        <View style={styles.footer}>
+          <Button
+            title="Back"
+            variant="ghost"
+            disabled={step === 1}
+            onPress={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2) : s))}
+          />
+          {step < 3 ? (
+            <Button
+              title="Next"
+              variant="primary"
+              onPress={() => setStep((s) => ((s + 1) as 2 | 3))}
+              style={styles.nextBtn}
+            />
+          ) : (
+            <Button
+              title="Get started"
+              variant="primary"
+              onPress={submit}
+              loading={submitting}
+              style={styles.nextBtn}
+            />
+          )}
+        </View>
       </KeyboardAvoidingView>
 
       <Modal
@@ -234,9 +237,9 @@ export default function OnboardingScreen() {
           onPress={() => setCurrencyPickerOpen(false)}
         >
           <Pressable style={styles.pickerSheet}>
-            <Text style={styles.pickerTitle}>Currency</Text>
+            <PanelHeader title="Currency" />
             <ScrollView style={{ maxHeight: 360 }}>
-              {CURRENCIES.map((c) => {
+              {CURRENCIES.map((c, i) => {
                 const selected = currency === c;
                 return (
                   <Pressable
@@ -247,17 +250,29 @@ export default function OnboardingScreen() {
                     }}
                     style={({ pressed }) => [
                       styles.pickerRow,
+                      i > 0 && styles.pickerRowDivider,
                       pressed && { backgroundColor: colors.surfaceContainerHigh },
                     ]}
                   >
                     <Text
                       style={[
                         styles.pickerRowText,
-                        selected && { color: colors.primary, fontWeight: "700" },
+                        selected && styles.pickerRowTextSelected,
                       ]}
                     >
                       {c}
                     </Text>
+                    {selected ? (
+                      <SymbolView
+                        name={{
+                          ios: "checkmark",
+                          android: "check",
+                          web: "check",
+                        }}
+                        tintColor={colors.primary}
+                        size={15}
+                      />
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -269,175 +284,168 @@ export default function OnboardingScreen() {
   );
 }
 
-const makeStyles = (colors: ColorPalette, text: TextStyles) =>
+// Input-styled amount field with the currency code as an inline prefix.
+function AmountField({
+  currency,
+  value,
+  onChangeText,
+  placeholder,
+  autoFocus,
+}: {
+  currency: string;
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder: string;
+  autoFocus?: boolean;
+}) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[styles.amountBox, focused && { borderColor: colors.outline }]}>
+      <Text style={styles.currencyTag}>{currency}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.onSurfaceVariant}
+        keyboardType="decimal-pad"
+        style={styles.amountInput}
+        autoFocus={autoFocus}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+      />
+    </View>
+  );
+}
+
+const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: {
-    padding: spacing.xl,
-    paddingBottom: spacing.xxl,
-    gap: spacing.lg,
-  },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.xl,
+      gap: spacing.xl,
+    },
 
-  topRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: spacing.md,
-  },
-  stepLabel: {
-    color: colors.primary,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.4,
-    textTransform: "uppercase",
-  },
-  progressRow: { flexDirection: "row", gap: 4 },
-  progressDot: {
-    height: 4,
-    width: 32,
-    borderRadius: 2,
-    backgroundColor: colors.outlineVariant + "44",
-  },
-  progressDotActive: { backgroundColor: colors.primary },
+    stepHeader: { gap: spacing.sm },
+    progressTrack: {
+      height: 3,
+      borderRadius: 2,
+      backgroundColor: colors.outlineVariant,
+      overflow: "hidden",
+    },
+    progressFill: {
+      height: "100%",
+      borderRadius: 2,
+      backgroundColor: colors.primary,
+    },
 
-  stepWrap: { gap: spacing.md },
-  title: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: colors.onSurface,
-    letterSpacing: -0.4,
-  },
-  body: {
-    ...text.meta,
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: spacing.md,
-  },
+    stepWrap: { gap: spacing.md },
+    body: { fontSize: 15, lineHeight: 21, color: colors.onSurfaceVariant },
+    field: { gap: 6 },
 
-  selectBox: {
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  selectValue: { color: colors.onSurface, fontSize: 22, fontWeight: "800" },
-  selectHint: {
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
+    selectBox: {
+      height: 44,
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    selectValue: { color: colors.onSurface, fontSize: 15, fontWeight: "500" },
+    selectRight: { flexDirection: "row", alignItems: "center", gap: 6 },
 
-  amountRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  currencyTag: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: colors.onSurfaceVariant,
-    minWidth: 48,
-    textAlign: "center",
-  },
-  amountInput: {
-    flex: 1,
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 18,
-    color: colors.onSurface,
-  },
+    amountBox: {
+      height: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      backgroundColor: colors.surfaceContainer,
+      borderColor: colors.outlineVariant,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+    },
+    currencyTag: {
+      fontSize: 13,
+      fontWeight: "500",
+      color: colors.onSurfaceVariant,
+    },
+    amountInput: {
+      flex: 1,
+      height: "100%",
+      fontSize: 15,
+      color: colors.onSurface,
+      fontVariant: ["tabular-nums"],
+    },
 
-  toggleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: colors.outline,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxOn: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  checkMark: { color: colors.onPrimary, fontSize: 14, fontWeight: "900" },
-  toggleText: { fontSize: 14, color: colors.onSurface, fontWeight: "500" },
+    toggleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+      alignSelf: "flex-start",
+    },
+    checkbox: {
+      width: 18,
+      height: 18,
+      borderRadius: 4,
+      borderWidth: 1,
+      borderColor: colors.outline,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    checkboxOn: {
+      backgroundColor: colors.onSurface,
+      borderColor: colors.onSurface,
+    },
+    toggleText: { fontSize: 15, color: colors.onSurface },
 
-  errorText: {
-    color: colors.error,
-    fontSize: 12,
-    marginTop: spacing.md,
-  },
+    footer: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineVariant,
+      backgroundColor: colors.background,
+    },
+    nextBtn: { minWidth: 120 },
 
-  navRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: spacing.xl,
-  },
-  navBack: { paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
-  navBackText: {
-    color: colors.onSurfaceVariant,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-  navNext: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    minWidth: 120,
-    alignItems: "center",
-  },
-  navNextText: {
-    color: colors.onPrimary,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: spacing.xl,
-  },
-  pickerSheet: {
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.md,
-    width: "100%",
-    maxWidth: 380,
-  },
-  pickerTitle: {
-    color: colors.onSurface,
-    fontSize: 16,
-    fontWeight: "800",
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-  },
-  pickerRow: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-    borderRadius: radius.sm,
-  },
-  pickerRowText: { color: colors.onSurface, fontSize: 14 },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.6)",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: spacing.lg,
+    },
+    pickerSheet: {
+      backgroundColor: colors.surfaceContainer,
+      borderRadius: radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineVariant,
+      overflow: "hidden",
+      width: "100%",
+      maxWidth: 380,
+    },
+    pickerRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.lg,
+      minHeight: 48,
+    },
+    pickerRowDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineVariant,
+    },
+    pickerRowText: { color: colors.onSurfaceVariant, fontSize: 15 },
+    pickerRowTextSelected: { color: colors.onSurface, fontWeight: "500" },
   });

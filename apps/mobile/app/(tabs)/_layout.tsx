@@ -21,7 +21,7 @@ export default function TabsLayout() {
   // home indicator). Without this the tab buttons get drawn under the
   // OS bar and clicks land on the system area instead of our tabs.
   const insets = useSafeAreaInsets();
-  const tabBarHeight = 62 + insets.bottom;
+  const tabBarHeight = TAB_BAR_HEIGHT + insets.bottom;
 
   // Onboarding gate: we can't tell from local token state whether the
   // server has marked the user as onboarded, so probe /users/me once and
@@ -70,21 +70,21 @@ export default function TabsLayout() {
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.primary,
-          tabBarInactiveTintColor: colors.outline,
+          tabBarActiveTintColor: colors.onSurface,
+          tabBarInactiveTintColor: colors.onSurfaceVariant,
           tabBarLabelStyle: {
-            fontSize: 9,
-            fontWeight: "700",
-            letterSpacing: 1.4,
-            textTransform: "uppercase",
+            fontSize: 11,
+            fontWeight: "500",
             marginTop: 2,
           },
           tabBarStyle: {
             backgroundColor: colors.background,
-            borderTopColor: colors.surfaceContainer,
+            borderTopColor: colors.outlineVariant,
             borderTopWidth: StyleSheet.hairlineWidth,
+            elevation: 0,
+            shadowOpacity: 0,
             height: tabBarHeight,
-            paddingTop: 8,
+            paddingTop: 6,
             paddingBottom: insets.bottom,
           },
         }}
@@ -97,7 +97,7 @@ export default function TabsLayout() {
               <SymbolView
                 name={{ ios: "house.fill", android: "home", web: "home" }}
                 tintColor={color}
-                size={24}
+                size={22}
               />
             ),
           }}
@@ -114,7 +114,7 @@ export default function TabsLayout() {
                   web: "chat_bubble",
                 }}
                 tintColor={color}
-                size={24}
+                size={22}
               />
             ),
           }}
@@ -142,7 +142,7 @@ export default function TabsLayout() {
                   web: "receipt",
                 }}
                 tintColor={color}
-                size={24}
+                size={22}
               />
             ),
           }}
@@ -159,7 +159,7 @@ export default function TabsLayout() {
                   web: "bar_chart",
                 }}
                 tintColor={color}
-                size={24}
+                size={22}
               />
             ),
           }}
@@ -169,28 +169,31 @@ export default function TabsLayout() {
         <Tabs.Screen name="profile" options={{ href: null }} />
       </Tabs>
 
-      {/* Voice FAB overlaid on the center of the tab bar. The outer wrapper
-          passes pointer events through (so the tab bar still receives them
-          OUTSIDE the FAB hit area); only the circle button itself absorbs
-          clicks. Lifted up so it breaches the top of the tab bar like the
-          design's "raised" pattern. */}
+      {/* Voice button overlaid on the center slot of the tab bar. The outer
+          wrapper passes pointer events through (so the tab bar still
+          receives them OUTSIDE the button hit area); only the button itself
+          absorbs clicks. Flat and seated inside the bar (no raised glow) so
+          it reads as the screen's one primary ink action. */}
       <View
         pointerEvents="box-none"
-        style={[styles.fabAnchor, { bottom: 30 + insets.bottom }]}
+        style={[
+          styles.fabAnchor,
+          { bottom: insets.bottom + (TAB_BAR_HEIGHT - FAB_SIZE) / 2 },
+        ]}
       >
         <Pressable
           onPress={() => router.push("/voice" as never)}
           style={({ pressed }) => [
             styles.fab,
-            pressed && { transform: [{ scale: 0.94 }] },
+            pressed && { opacity: 0.8 },
           ]}
           accessibilityRole="button"
           accessibilityLabel="Open voice command"
         >
           <SymbolView
             name={{ ios: "mic.fill", android: "mic", web: "mic" }}
-            tintColor={colors.onPrimary}
-            size={28}
+            tintColor={colors.surface}
+            size={20}
           />
         </Pressable>
       </View>
@@ -198,11 +201,16 @@ export default function TabsLayout() {
   );
 }
 
+// Visible bar height above the safe-area inset, and the voice button that
+// sits centred inside it.
+const TAB_BAR_HEIGHT = 56;
+const FAB_SIZE = 44;
+
 const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
-    // `bottom` is overridden inline using safe-area insets so the FAB
-    // tracks the height of the system nav bar across phones.
+    // `bottom` is set inline from the safe-area inset so the button stays
+    // centred in the visible bar across phones.
     fabAnchor: {
       position: "absolute",
       left: 0,
@@ -210,16 +218,11 @@ const makeStyles = (colors: ColorPalette) =>
       alignItems: "center",
     },
     fab: {
-      width: 64,
-      height: 64,
+      width: FAB_SIZE,
+      height: FAB_SIZE,
       borderRadius: radius.pill,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.onSurface,
       alignItems: "center",
       justifyContent: "center",
-      shadowColor: colors.primary,
-      shadowOpacity: 0.45,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 10,
     },
   });

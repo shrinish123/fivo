@@ -21,13 +21,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { DailyCallPanel } from "@/components/DailyCallPanel";
+import { Button, Chip, Meta, Panel, PanelHeader, Row } from "@/components/ui";
 import { resetOnboardingCheck } from "@/lib/onboarding-gate";
 import {
   radius,
   spacing,
   useTheme,
   type ColorPalette,
-  type TextStyles,
   type ThemeMode,
 } from "@/lib/theme";
 
@@ -80,8 +81,8 @@ const THEME_OPTIONS: {
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { colors, text, mode, setMode } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors, mode, setMode } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [user, setUser] = useState<UserResponse | null>(null);
   const [timezone, setTimezone] = useState("UTC");
   const [accounts, setAccounts] = useState<AccountResponse[] | null>(null);
@@ -147,52 +148,44 @@ export default function SettingsScreen() {
           title: "Settings",
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.onSurface,
-          headerTitleStyle: { fontWeight: "700" },
+          headerTitleStyle: { fontWeight: "600" },
         }}
       />
       <SafeAreaView style={styles.container} edges={["bottom"]}>
         <ScrollView contentContainerStyle={styles.scroll}>
           {!user ? (
             <ActivityIndicator
-              color={colors.primary}
+              color={colors.onSurfaceVariant}
               style={{ marginTop: 80 }}
             />
           ) : (
             <>
-              <Text style={text.pageTitle}>Settings</Text>
-              <Text style={[text.meta, { marginTop: 4, marginBottom: spacing.xl }]}>
-                Preferences and account controls.
-              </Text>
-
-              <Text style={[text.label, styles.sectionLabel]}>Preferences</Text>
-              <View style={styles.card}>
-                <View style={styles.lockedField}>
-                  <Text style={text.label}>Preferred currency</Text>
-                  <View style={styles.lockedRow}>
-                    <Text style={styles.lockedValue}>
+              <Panel>
+                <PanelHeader title="Preferences" />
+                <Row first>
+                  <View style={styles.rowMain}>
+                    <Text style={styles.rowTitle}>Preferred currency</Text>
+                    <Meta>Locked until multi-currency support ships.</Meta>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <Text style={styles.rowValue}>
                       {user.preferred_currency}
                     </Text>
                     <SymbolView
                       name={{ ios: "lock.fill", android: "lock", web: "lock" }}
                       tintColor={colors.onSurfaceVariant}
-                      size={14}
+                      size={13}
                     />
                   </View>
-                  <Text style={styles.fieldHint}>
-                    Locked until multi-currency support ships.
-                  </Text>
-                </View>
-
-                <View style={styles.field}>
-                  <Text style={text.label}>Timezone</Text>
-                  <Pressable
-                    onPress={() => setTzPickerOpen(true)}
-                    style={({ pressed }) => [
-                      styles.selectBox,
-                      pressed && { opacity: 0.7 },
-                    ]}
-                  >
-                    <Text style={styles.selectValue}>{timezone}</Text>
+                </Row>
+                <Row onPress={() => setTzPickerOpen(true)}>
+                  <View style={styles.rowMain}>
+                    <Text style={styles.rowTitle}>Timezone</Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <Text style={styles.rowValue} numberOfLines={1}>
+                      {timezone}
+                    </Text>
                     <SymbolView
                       name={{
                         ios: "chevron.up.chevron.down",
@@ -200,111 +193,120 @@ export default function SettingsScreen() {
                         web: "unfold_more",
                       }}
                       tintColor={colors.onSurfaceVariant}
-                      size={14}
+                      size={13}
                     />
-                  </Pressable>
-                </View>
-
-                <View style={styles.saveRow}>
-                  <View style={{ flex: 1 }}>
+                  </View>
+                </Row>
+                <Row>
+                  <View style={styles.rowMain}>
                     {status ? (
                       <Text style={styles.statusOk}>{status}</Text>
                     ) : error ? (
                       <Text style={styles.statusErr}>{error}</Text>
                     ) : null}
                   </View>
-                  <Pressable
+                  <Button
+                    title={saving ? "Saving…" : "Save"}
+                    variant="primary"
+                    size="sm"
                     onPress={onSave}
                     disabled={!dirty || saving}
-                    style={({ pressed }) => [
-                      styles.saveBtn,
-                      (!dirty || saving) && { opacity: 0.4 },
-                      pressed && { opacity: 0.8 },
-                    ]}
-                  >
-                    <Text style={styles.saveBtnText}>
-                      {saving ? "Saving…" : "Save"}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
+                  />
+                </Row>
+              </Panel>
 
-              <Text style={[text.label, styles.sectionLabel]}>Appearance</Text>
-              <Text style={[text.meta, { marginBottom: spacing.md }]}>
-                Saved on this device only.
-              </Text>
-              <View style={styles.themeRow}>
-                {THEME_OPTIONS.map((opt) => {
-                  const selected = mode === opt.value;
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      onPress={() => setMode(opt.value)}
-                      style={({ pressed }) => [
-                        styles.themeCard,
-                        selected && styles.themeCardSelected,
-                        pressed && { opacity: 0.8 },
-                      ]}
-                    >
-                      <SymbolView
-                        name={opt.icon}
-                        tintColor={
-                          selected ? colors.primary : colors.onSurfaceVariant
-                        }
-                        size={22}
-                      />
-                      <Text
-                        style={[
-                          styles.themeCardLabel,
-                          selected && { color: colors.onSurface },
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                      <Text style={styles.themeCardDesc}>{opt.description}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <DailyCallPanel user={user} onUserChange={setUser} />
 
-              <Text style={[text.label, styles.sectionLabel]}>Accounts</Text>
-              <Text style={[text.meta, { marginBottom: spacing.md }]}>
-                Money sources Fivo tracks for you.
-              </Text>
-              <View style={styles.card}>
-                {acctError ? (
-                  <Text style={styles.statusErr}>{acctError}</Text>
-                ) : accounts == null ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : accounts.length === 0 ? (
-                  <Text style={text.meta}>No accounts yet.</Text>
-                ) : (
-                  <View style={{ gap: spacing.sm }}>
-                    {accounts.map((a) => (
-                      <AccountRow key={a.id} acc={a} />
-                    ))}
-                  </View>
-                )}
-              </View>
-
-              <Pressable
-                onPress={onSignOut}
-                style={({ pressed }) => [
-                  styles.signOut,
-                  pressed && { opacity: 0.6 },
-                ]}
-              >
-                <SymbolView
-                  name={{
-                    ios: "rectangle.portrait.and.arrow.right",
-                    android: "logout",
-                    web: "logout",
-                  }}
-                  tintColor={colors.error}
-                  size={18}
+              <Panel>
+                <PanelHeader
+                  title="Appearance"
+                  subtitle="Saved on this device only."
                 />
-                <Text style={styles.signOutText}>Sign out of Fivo</Text>
-              </Pressable>
+                <View style={styles.panelBody}>
+                  <View style={styles.segmented} accessibilityRole="radiogroup">
+                    {THEME_OPTIONS.map((opt) => {
+                      const selected = mode === opt.value;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          onPress={() => setMode(opt.value)}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
+                          accessibilityLabel={`${opt.label}: ${opt.description}`}
+                          style={({ pressed }) => [
+                            styles.segment,
+                            selected && styles.segmentSelected,
+                            pressed && !selected && { opacity: 0.7 },
+                          ]}
+                        >
+                          <SymbolView
+                            name={opt.icon}
+                            tintColor={
+                              selected
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant
+                            }
+                            size={15}
+                          />
+                          <Text
+                            style={[
+                              styles.segmentLabel,
+                              selected && { color: colors.onSurface },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <Meta style={{ marginTop: spacing.sm }}>
+                    {THEME_OPTIONS.find((o) => o.value === mode)?.description}
+                  </Meta>
+                </View>
+              </Panel>
+
+              <Panel>
+                <PanelHeader
+                  title="Accounts"
+                  subtitle="Money sources Fivo tracks for you."
+                />
+                {acctError ? (
+                  <View style={styles.panelBody}>
+                    <Text style={styles.statusErr}>{acctError}</Text>
+                  </View>
+                ) : accounts == null ? (
+                  <View style={styles.panelBody}>
+                    <ActivityIndicator color={colors.onSurfaceVariant} />
+                  </View>
+                ) : accounts.length === 0 ? (
+                  <View style={styles.panelBody}>
+                    <Meta>No accounts yet.</Meta>
+                  </View>
+                ) : (
+                  accounts.map((a, i) => (
+                    <AccountRow key={a.id} acc={a} first={i === 0} />
+                  ))
+                )}
+              </Panel>
+
+              <Button
+                title="Sign out of Fivo"
+                variant="danger"
+                onPress={onSignOut}
+                icon={
+                  <SymbolView
+                    name={{
+                      ios: "rectangle.portrait.and.arrow.right",
+                      android: "logout",
+                      web: "logout",
+                    }}
+                    tintColor={colors.error}
+                    size={16}
+                  />
+                }
+              />
             </>
           )}
         </ScrollView>
@@ -320,9 +322,9 @@ export default function SettingsScreen() {
             onPress={() => setTzPickerOpen(false)}
           >
             <Pressable style={styles.pickerSheet}>
-              <Text style={styles.pickerTitle}>Timezone</Text>
+              <PanelHeader title="Timezone" />
               <ScrollView style={{ maxHeight: 360 }}>
-                {tzOptions.map((tz) => {
+                {tzOptions.map((tz, i) => {
                   const selected = tz === timezone;
                   return (
                     <Pressable
@@ -333,14 +335,16 @@ export default function SettingsScreen() {
                       }}
                       style={({ pressed }) => [
                         styles.pickerRow,
+                        i > 0 && styles.pickerRowDivider,
                         pressed && { backgroundColor: colors.surfaceContainerHigh },
                       ]}
                     >
                       <Text
                         style={[
                           styles.pickerRowText,
-                          selected && { color: colors.primary, fontWeight: "700" },
+                          selected && styles.pickerRowTextSelected,
                         ]}
+                        numberOfLines={1}
                       >
                         {tz}
                       </Text>
@@ -352,7 +356,7 @@ export default function SettingsScreen() {
                             web: "check",
                           }}
                           tintColor={colors.primary}
-                          size={16}
+                          size={15}
                         />
                       ) : null}
                     </Pressable>
@@ -367,28 +371,41 @@ export default function SettingsScreen() {
   );
 }
 
-function AccountRow({ acc }: { acc: AccountResponse }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+function AccountRow({
+  acc,
+  first,
+}: {
+  acc: AccountResponse;
+  first: boolean;
+}) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <View style={styles.acctRow}>
-      <View style={{ flex: 1 }}>
+    <Row first={first}>
+      <SymbolView
+        name={{
+          ios: "creditcard",
+          android: "account_balance_wallet",
+          web: "account_balance_wallet",
+        }}
+        tintColor={colors.onSurfaceVariant}
+        size={18}
+      />
+      <View style={styles.rowMain}>
         <View style={styles.acctTitleRow}>
-          <Text style={styles.acctName}>{acc.name}</Text>
-          {acc.is_primary ? (
-            <View style={styles.primaryPill}>
-              <Text style={styles.primaryPillText}>PRIMARY</Text>
-            </View>
-          ) : null}
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {acc.name}
+          </Text>
+          {acc.is_primary ? <Chip>Primary</Chip> : null}
         </View>
-        <Text style={text.meta}>
+        <Meta numberOfLines={1}>
           {acc.account_type.replace(/_/g, " ")} · {acc.currency}
-        </Text>
+        </Meta>
       </View>
-      <Text style={styles.acctBalance}>
+      <Text style={styles.amount} numberOfLines={1}>
         {formatCurrency(acc.balance, acc.currency)}
       </Text>
-    </View>
+    </Row>
   );
 }
 
@@ -403,149 +420,81 @@ function formatCurrency(amount: number, currency: string): string {
   }
 }
 
-const makeStyles = (colors: ColorPalette, _text: TextStyles) =>
+const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
-    scroll: { padding: spacing.xl, paddingBottom: 120 },
-
-    sectionLabel: { marginTop: spacing.lg, marginBottom: spacing.sm },
-
-    card: {
-      backgroundColor: colors.surfaceContainer,
-      borderRadius: radius.lg,
-      padding: spacing.lg,
-      gap: spacing.lg,
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: 120,
+      gap: spacing.xl,
     },
 
-    field: { gap: spacing.sm },
-    lockedField: { gap: spacing.sm },
-    lockedRow: {
-      backgroundColor: colors.surfaceContainerLow,
-      borderRadius: radius.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-    },
-    lockedValue: {
-      color: colors.onSurfaceVariant,
+    panelBody: { padding: spacing.lg },
+
+    rowMain: { flex: 1, minWidth: 0, gap: 2 },
+    rowTitle: {
       fontSize: 15,
-      fontWeight: "600",
-    },
-    fieldHint: {
-      color: colors.onSurfaceVariant,
-      fontSize: 10,
-      lineHeight: 14,
-      marginTop: 2,
-    },
-
-    selectBox: {
-      backgroundColor: colors.surfaceContainerHigh,
-      borderRadius: radius.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-    },
-    selectValue: { color: colors.onSurface, fontSize: 15, fontWeight: "600" },
-
-    saveRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-    },
-    saveBtn: {
-      backgroundColor: colors.primary,
-      paddingHorizontal: spacing.xl,
-      paddingVertical: 10,
-      borderRadius: radius.md,
-    },
-    saveBtnText: {
-      color: colors.onPrimary,
-      fontWeight: "800",
-      fontSize: 12,
-      letterSpacing: 1.2,
-      textTransform: "uppercase",
-    },
-    statusOk: { color: colors.primary, fontSize: 12, fontWeight: "700" },
-    statusErr: { color: colors.error, fontSize: 12, fontWeight: "600" },
-
-    // Appearance picker — 3-up grid of tappable cards
-    themeRow: { flexDirection: "row", gap: spacing.sm },
-    themeCard: {
-      flex: 1,
-      gap: 6,
-      backgroundColor: colors.surfaceContainerLow,
-      borderWidth: 1,
-      borderColor: colors.outlineVariant + "55",
-      borderRadius: radius.md,
-      padding: spacing.md,
-      alignItems: "flex-start",
-    },
-    themeCardSelected: {
-      backgroundColor: colors.primary + "1A",
-      borderColor: colors.primary + "88",
-    },
-    themeCardLabel: {
-      fontSize: 13,
-      fontWeight: "800",
+      fontWeight: "500",
       color: colors.onSurface,
+      flexShrink: 1,
     },
-    themeCardDesc: {
-      fontSize: 10,
-      color: colors.onSurfaceVariant,
-      lineHeight: 13,
-    },
-
-    acctRow: {
+    rowRight: {
       flexDirection: "row",
       alignItems: "center",
-      gap: spacing.md,
-      paddingVertical: spacing.sm,
+      gap: 6,
+      maxWidth: "55%",
     },
+    rowValue: {
+      fontSize: 15,
+      color: colors.onSurfaceVariant,
+      flexShrink: 1,
+    },
+
+    statusOk: { color: colors.primary, fontSize: 13, fontWeight: "500" },
+    statusErr: { color: colors.error, fontSize: 13, fontWeight: "500" },
+
+    // Appearance picker — 3-segment control
+    segmented: {
+      flexDirection: "row",
+      gap: 2,
+      padding: 2,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineVariant,
+      backgroundColor: colors.surfaceContainerLow,
+    },
+    segment: {
+      flex: 1,
+      height: 34,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      borderRadius: radius.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: "transparent",
+    },
+    segmentSelected: {
+      backgroundColor: colors.surfaceContainerHigh,
+      borderColor: colors.onSurface,
+    },
+    segmentLabel: {
+      fontSize: 13.5,
+      fontWeight: "500",
+      color: colors.onSurfaceVariant,
+    },
+
     acctTitleRow: {
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.sm,
     },
-    acctName: { fontSize: 14, fontWeight: "700", color: colors.onSurface },
-    primaryPill: {
-      borderColor: colors.primary + "66",
-      borderWidth: 1,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: 4,
-    },
-    primaryPillText: {
-      color: colors.primary,
-      fontSize: 8,
-      fontWeight: "800",
-      letterSpacing: 1.2,
-    },
-    acctBalance: {
-      fontSize: 14,
-      fontWeight: "800",
-      color: colors.onSurface,
-    },
-
-    signOut: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: spacing.sm,
-      marginTop: spacing.xxl,
-      paddingVertical: spacing.lg,
-      borderRadius: radius.md,
-      backgroundColor: colors.error + "1A",
-      borderWidth: 1,
-      borderColor: colors.error + "33",
-    },
-    signOutText: {
-      color: colors.error,
+    amount: {
       fontSize: 15,
-      fontWeight: "700",
+      fontWeight: "500",
+      color: colors.onSurface,
+      fontVariant: ["tabular-nums"],
     },
 
     modalBackdrop: {
@@ -553,30 +502,29 @@ const makeStyles = (colors: ColorPalette, _text: TextStyles) =>
       backgroundColor: "rgba(0,0,0,0.6)",
       justifyContent: "center",
       alignItems: "center",
-      padding: spacing.xl,
+      padding: spacing.lg,
     },
     pickerSheet: {
       backgroundColor: colors.surfaceContainer,
       borderRadius: radius.lg,
-      paddingVertical: spacing.lg,
-      paddingHorizontal: spacing.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineVariant,
+      overflow: "hidden",
       width: "100%",
       maxWidth: 380,
-    },
-    pickerTitle: {
-      color: colors.onSurface,
-      fontSize: 16,
-      fontWeight: "800",
-      paddingHorizontal: spacing.md,
-      paddingBottom: spacing.md,
     },
     pickerRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: spacing.md,
-      paddingVertical: 14,
-      borderRadius: radius.sm,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      minHeight: 48,
     },
-    pickerRowText: { color: colors.onSurface, fontSize: 14 },
+    pickerRowDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineVariant,
+    },
+    pickerRowText: { color: colors.onSurfaceVariant, fontSize: 15, flexShrink: 1 },
+    pickerRowTextSelected: { color: colors.onSurface, fontWeight: "500" },
   });

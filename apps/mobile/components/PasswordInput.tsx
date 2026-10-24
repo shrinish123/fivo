@@ -1,5 +1,5 @@
 import { SymbolView } from "expo-symbols";
-import { useState } from "react";
+import { forwardRef, useMemo, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -7,6 +7,57 @@ import {
   View,
   type TextInputProps,
 } from "react-native";
+
+import { radius, spacing, useTheme } from "@/lib/theme";
+
+// Shared input look for the auth / profile / onboarding forms: 44px tall,
+// radius.md, hairline outlineVariant border on surfaceContainer, border
+// lifts to `outline` while focused.
+function useInputStyles() {
+  const { colors } = useTheme();
+  return useMemo(
+    () =>
+      StyleSheet.create({
+        input: {
+          height: 44,
+          backgroundColor: colors.surfaceContainer,
+          borderColor: colors.outlineVariant,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: radius.md,
+          paddingHorizontal: spacing.md,
+          color: colors.onSurface,
+          fontSize: 15,
+        },
+        focused: { borderColor: colors.outline },
+      }),
+    [colors],
+  );
+}
+
+/** Themed single-line TextInput with the focus-border behaviour baked in. */
+export const TextField = forwardRef<TextInput, TextInputProps>(
+  function TextField({ style, onFocus, onBlur, ...rest }, ref) {
+    const { colors } = useTheme();
+    const s = useInputStyles();
+    const [focused, setFocused] = useState(false);
+    return (
+      <TextInput
+        ref={ref}
+        placeholderTextColor={colors.onSurfaceVariant}
+        {...rest}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        style={[s.input, focused && s.focused, style]}
+      />
+    );
+  },
+);
 
 interface Props extends Omit<TextInputProps, "secureTextEntry"> {
   /** Used by accessibility tooling and for testing — defaults to "Password". */
@@ -22,10 +73,11 @@ export function PasswordInput({
   style,
   ...rest
 }: Props) {
+  const { colors } = useTheme();
   const [hidden, setHidden] = useState(true);
   return (
     <View style={styles.wrap}>
-      <TextInput
+      <TextField
         {...rest}
         secureTextEntry={hidden}
         style={[styles.input, style]}
@@ -50,8 +102,8 @@ export function PasswordInput({
                   web: "visibility_off",
                 }
           }
-          tintColor="#9aa6a3"
-          size={20}
+          tintColor={colors.onSurfaceVariant}
+          size={18}
         />
       </Pressable>
     </View>
@@ -60,20 +112,10 @@ export function PasswordInput({
 
 const styles = StyleSheet.create({
   wrap: { position: "relative" },
-  input: {
-    backgroundColor: "#11201e",
-    borderColor: "#1d3431",
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingRight: 44,
-    paddingVertical: 14,
-    color: "#e6f0ee",
-    fontSize: 16,
-  },
+  input: { paddingRight: 44 },
   toggle: {
     position: "absolute",
-    right: 12,
+    right: 6,
     top: 0,
     bottom: 0,
     justifyContent: "center",

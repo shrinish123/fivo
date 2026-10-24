@@ -12,7 +12,6 @@ import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -22,12 +21,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import ScreenHeader from "@/components/ScreenHeader";
-import { radius, spacing, useTheme } from "@/lib/theme";
-import type { ColorPalette, TextStyles } from "@/lib/theme";
+import { Button, Chip, Label, Meta, Panel, Row } from "@/components/ui";
+import { spacing, useTheme } from "@/lib/theme";
+import type { ColorPalette } from "@/lib/theme";
 
 export default function RecurringScreen() {
   const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [rules, setRules] = useState<RecurringResponse[]>([]);
   const [currency, setCurrency] = useState("USD");
   const [loading, setLoading] = useState(true);
@@ -118,43 +118,39 @@ export default function RecurringScreen() {
           />
         }
       >
-        <View style={styles.header}>
+        <View>
           <View style={styles.headerRow}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={text.pageTitle}>Recurring</Text>
-              <Text style={[text.meta, { marginTop: 4 }]}>
+              <Meta style={{ marginTop: 2 }}>
                 Rules that auto-create transactions on a schedule.
-              </Text>
+              </Meta>
             </View>
-            <Pressable
+            <Button
+              title="Run due"
+              size="sm"
+              variant="secondary"
               onPress={onRunDue}
-              disabled={!hasDue || runningDue}
-              style={({ pressed }) => [
-                styles.runDueBtn,
-                (!hasDue || runningDue) && { opacity: 0.4 },
-                pressed && { opacity: 0.7 },
-              ]}
-            >
-              {runningDue ? (
-                <ActivityIndicator color={colors.onPrimary} size="small" />
-              ) : (
+              disabled={!hasDue}
+              loading={runningDue}
+              style={{ marginTop: 2 }}
+              icon={
                 <SymbolView
                   name={{
-                    ios: "play.circle.fill",
+                    ios: "play.fill",
                     android: "play_arrow",
                     web: "play_arrow",
                   }}
-                  tintColor={colors.onPrimary}
-                  size={16}
+                  tintColor={colors.onSurface}
+                  size={13}
                 />
-              )}
-              <Text style={styles.runDueText}>Run due</Text>
-            </Pressable>
+              }
+            />
           </View>
           {runMsg ? (
-            <Text style={[text.meta, { marginTop: spacing.sm, color: colors.primary }]}>
+            <Meta style={{ marginTop: spacing.sm, color: colors.primary }}>
               {runMsg}
-            </Text>
+            </Meta>
           ) : null}
         </View>
 
@@ -163,16 +159,22 @@ export default function RecurringScreen() {
         ) : error ? (
           <Text style={styles.errorText}>{error}</Text>
         ) : rules.length === 0 ? (
-          <Text style={styles.emptyText}>
-            No recurring rules yet. Say{" "}
-            <Text style={{ color: colors.primary }}>"monthly 200 Netflix"</Text>{" "}
-            on the mic.
-          </Text>
+          <Panel>
+            <Meta style={styles.emptyText}>
+              No recurring rules yet. Say{" "}
+              <Text style={{ color: colors.onSurface, fontWeight: "500" }}>
+                "monthly 200 Netflix"
+              </Text>{" "}
+              on the mic.
+            </Meta>
+          </Panel>
         ) : (
-          <>
+          // One panel; Active / Paused are labelled groups inside it.
+          <Panel>
             {active.length > 0 ? (
               <Section
                 title={`Active (${active.length})`}
+                first
                 rules={active}
                 currency={currency}
                 onTogglePause={togglePause}
@@ -182,13 +184,14 @@ export default function RecurringScreen() {
             {paused.length > 0 ? (
               <Section
                 title={`Paused (${paused.length})`}
+                first={active.length === 0}
                 rules={paused}
                 currency={currency}
                 onTogglePause={togglePause}
                 onDelete={remove}
               />
             ) : null}
-          </>
+          </Panel>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -197,101 +200,88 @@ export default function RecurringScreen() {
 
 function Section({
   title,
+  first,
   rules,
   currency,
   onTogglePause,
   onDelete,
 }: {
   title: string;
+  first: boolean;
   rules: RecurringResponse[];
   currency: string;
   onTogglePause: (r: RecurringResponse) => void;
   onDelete: (r: RecurringResponse) => void;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <View style={{ marginTop: spacing.xl }}>
-      <Text style={[text.label, { marginBottom: spacing.md }]}>{title}</Text>
-      <View style={{ gap: spacing.md }}>
-        {rules.map((r) => (
-          <RuleRow
-            key={r.id}
-            rule={r}
-            currency={currency}
-            onTogglePause={() => onTogglePause(r)}
-            onDelete={() => onDelete(r)}
-          />
-        ))}
+    <>
+      <View style={[styles.groupHeader, !first && styles.groupHeaderDivider]}>
+        <Label>{title}</Label>
       </View>
-    </View>
+      {rules.map((r, i) => (
+        <RuleRow
+          key={r.id}
+          rule={r}
+          first={i === 0}
+          currency={currency}
+          onTogglePause={() => onTogglePause(r)}
+          onDelete={() => onDelete(r)}
+        />
+      ))}
+    </>
   );
 }
 
 function RuleRow({
   rule,
+  first,
   currency,
   onTogglePause,
   onDelete,
 }: {
   rule: RecurringResponse;
+  first: boolean;
   currency: string;
   onTogglePause: () => void;
   onDelete: () => void;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const isIncome = rule.transaction_type === "income";
   return (
-    <View style={styles.ruleRow}>
-      <View style={styles.ruleIconWrap}>
+    <Row first={first} style={styles.ruleRow}>
+      <View style={styles.ruleIcon}>
         <SymbolView
           name={{
             ios: isIncome ? "arrow.down.circle" : "play.tv",
             android: isIncome ? "payments" : "subscriptions",
             web: isIncome ? "payments" : "subscriptions",
           }}
-          tintColor={colors.primary}
-          size={20}
+          tintColor={colors.onSurfaceVariant}
+          size={18}
         />
       </View>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.ruleTitleRow}>
           <Text style={styles.ruleMerchant} numberOfLines={1}>
             {rule.merchant_name}
           </Text>
-          <Text style={styles.ruleFreq}>
-            {frequencyLabel(rule.frequency, rule.interval)}
-          </Text>
+          <Chip>{frequencyLabel(rule.frequency, rule.interval)}</Chip>
         </View>
-        <Text style={[text.meta, { marginTop: 2 }]}>
+        <Meta style={{ marginTop: 2 }} numberOfLines={1}>
           Next on {rule.next_run_date}
           {rule.category ? ` · ${rule.category.name}` : ""}
-        </Text>
+        </Meta>
         <View style={styles.ruleActions}>
-          <Pressable
+          <Button
+            title={rule.is_active ? "Pause" : "Resume"}
+            size="sm"
+            variant="secondary"
             onPress={onTogglePause}
-            style={({ pressed }) => [
-              styles.pillButton,
-              pressed && { opacity: 0.6 },
-            ]}
-          >
-            <Text style={styles.pillButtonText}>
-              {rule.is_active ? "Pause" : "Resume"}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={onDelete}
-            style={({ pressed }) => [
-              styles.pillButton,
-              styles.dangerButton,
-              pressed && { opacity: 0.6 },
-            ]}
-          >
-            <Text style={[styles.pillButtonText, { color: colors.error }]}>
-              Delete
-            </Text>
-          </Pressable>
+          />
+          <Button title="Delete" size="sm" variant="danger" onPress={onDelete} />
         </View>
       </View>
       <Text
@@ -299,11 +289,12 @@ function RuleRow({
           styles.ruleAmount,
           { color: isIncome ? colors.primary : colors.onSurface },
         ]}
+        numberOfLines={1}
       >
         {isIncome ? "+" : ""}
         {formatCurrency(Number(rule.amount), currency)}
       </Text>
-    </View>
+    </Row>
   );
 }
 
@@ -335,90 +326,65 @@ function formatCurrency(amount: number, currency: string): string {
   }
 }
 
-const makeStyles = (colors: ColorPalette, text: TextStyles) =>
+const HAIRLINE = StyleSheet.hairlineWidth;
+
+const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.xl, paddingBottom: 120 },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: 120,
+      gap: spacing.lg,
+    },
 
-  header: { marginBottom: spacing.lg },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.md,
-  },
-  runDueBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    marginTop: 4,
-  },
-  runDueText: {
-    color: colors.onPrimary,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
+    headerRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.md,
+    },
 
-  ruleRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  ruleIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceContainerHigh,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  ruleTitleRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: spacing.sm,
-    flexWrap: "wrap",
-  },
-  ruleMerchant: { ...text.bodySemibold },
-  ruleFreq: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    color: colors.onSurfaceVariant,
-    textTransform: "uppercase",
-  },
-  ruleAmount: { fontSize: 15, fontWeight: "700" },
+    groupHeader: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      backgroundColor: colors.surfaceContainerLow,
+      borderBottomColor: colors.outlineVariant,
+      borderBottomWidth: HAIRLINE,
+    },
+    groupHeaderDivider: {
+      borderTopColor: colors.outlineVariant,
+      borderTopWidth: HAIRLINE,
+    },
 
-  ruleActions: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  pillButton: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceContainerHigh,
-  },
-  pillButtonText: {
-    fontSize: 11,
-    color: colors.onSurface,
-    fontWeight: "600",
-  },
-  dangerButton: { backgroundColor: colors.error + "1A" },
+    ruleRow: { alignItems: "flex-start" },
+    // Aligns the 18px glyph with the 15px title's line box.
+    ruleIcon: { width: 20, height: 20, alignItems: "center", justifyContent: "center" },
+    ruleTitleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    ruleMerchant: {
+      flexShrink: 1,
+      fontSize: 15,
+      fontWeight: "500",
+      color: colors.onSurface,
+    },
+    ruleAmount: {
+      fontSize: 15,
+      fontWeight: "500",
+      fontVariant: ["tabular-nums"],
+    },
+    ruleActions: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: spacing.sm,
+    },
 
-  emptyText: {
-    ...text.meta,
-    textAlign: "center",
-    marginTop: 80,
-    paddingHorizontal: spacing.xl,
-  },
-  errorText: { color: colors.error, textAlign: "center", marginTop: 80 },
+    emptyText: {
+      textAlign: "center",
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.xl,
+    },
+    errorText: { color: colors.error, textAlign: "center", marginTop: 80 },
   });

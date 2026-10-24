@@ -28,16 +28,28 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import ScreenHeader from "@/components/ScreenHeader";
 import {
+  Button,
+  Meta,
+  Panel,
+  PanelHeader,
+  Row,
+  StatStrip,
+} from "@/components/ui";
+import {
   downloadAndShare,
   monthlySummaryPdfFilename,
   transactionsCsvFilename,
 } from "@/lib/exports";
-import { radius, spacing, useTheme } from "@/lib/theme";
-import type { ColorPalette, TextStyles } from "@/lib/theme";
+import { spacing, useTheme } from "@/lib/theme";
+import type { ColorPalette } from "@/lib/theme";
+
+// Opacity ramp for the category swatches / stacked bar: one accent
+// colour, ranked by weight, instead of a rainbow palette.
+const SWATCH_OPACITY = [1, 0.75, 0.55, 0.4, 0.25];
 
 export default function AnalyticsScreen() {
   const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [currency, setCurrency] = useState("USD");
   const [month, setMonth] = useState<string>("");
   const [summary, setSummary] = useState<MonthlySummaryResponse | null>(null);
@@ -147,52 +159,32 @@ export default function AnalyticsScreen() {
           />
         }
       >
-        <View style={[styles.header, styles.headerRow]}>
-          <View style={{ flex: 1 }}>
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={text.pageTitle}>Analytics</Text>
-            <Text style={[text.meta, { marginTop: 4 }]}>
+            <Meta style={{ marginTop: 2 }}>
               How your money behaves this month.
-            </Text>
+            </Meta>
           </View>
           <View style={styles.exportGroup}>
-            <Pressable
+            <Button
+              title="CSV"
+              size="sm"
+              variant="secondary"
               onPress={onExportCsv}
               disabled={exporting !== null}
-              style={({ pressed }) => [
-                styles.exportPill,
-                exporting !== null && { opacity: 0.5 },
-                pressed && { opacity: 0.7 },
-              ]}
+              loading={exporting === "csv"}
               accessibilityLabel="Export transactions as CSV"
-            >
-              {exporting === "csv" ? (
-                <ActivityIndicator
-                  color={colors.onSurfaceVariant}
-                  size="small"
-                />
-              ) : (
-                <Text style={styles.exportPillText}>CSV</Text>
-              )}
-            </Pressable>
-            <Pressable
+            />
+            <Button
+              title="PDF"
+              size="sm"
+              variant="secondary"
               onPress={onExportPdf}
               disabled={exporting !== null}
-              style={({ pressed }) => [
-                styles.exportPill,
-                exporting !== null && { opacity: 0.5 },
-                pressed && { opacity: 0.7 },
-              ]}
+              loading={exporting === "pdf"}
               accessibilityLabel="Export monthly summary as PDF"
-            >
-              {exporting === "pdf" ? (
-                <ActivityIndicator
-                  color={colors.onSurfaceVariant}
-                  size="small"
-                />
-              ) : (
-                <Text style={styles.exportPillText}>PDF</Text>
-              )}
-            </Pressable>
+            />
           </View>
         </View>
 
@@ -207,48 +199,43 @@ export default function AnalyticsScreen() {
             ) : null}
 
             {trend.length > 0 ? (
-              <>
-                <Text style={[text.sectionTitle, { marginTop: spacing.xxl }]}>
-                  Spending trend
-                </Text>
-                <Text style={[text.meta, { marginTop: 4 }]}>
-                  Last {trend.length} months of expenses.
-                </Text>
+              <Panel>
+                <PanelHeader
+                  title="Spending trend"
+                  subtitle={`Last ${trend.length} months of expenses.`}
+                />
                 <SpendingTrendChart trend={trend} currency={currency} />
-              </>
+              </Panel>
             ) : null}
 
             {breakdown.length > 0 ? (
-              <>
-                <Text style={[text.sectionTitle, { marginTop: spacing.xxl }]}>
-                  Category breakdown
-                </Text>
-                <Text style={[text.meta, { marginTop: 4 }]}>
-                  Where this month's expenses went.
-                </Text>
+              <Panel>
+                <PanelHeader
+                  title="Category breakdown"
+                  subtitle="Where this month's expenses went."
+                />
                 <CategoryBreakdownList items={breakdown} currency={currency} />
-              </>
+              </Panel>
             ) : null}
 
-            <Text style={[text.sectionTitle, { marginTop: spacing.xxl }]}>
-              Budget vs actual
-            </Text>
-            {budgets.length === 0 ? (
-              <Text style={[text.meta, { marginTop: spacing.lg }]}>
-                No active budgets for this month yet.
-              </Text>
-            ) : (
-              <View style={{ gap: spacing.md, marginTop: spacing.lg }}>
-                {budgets.map((b) => (
+            <Panel>
+              <PanelHeader title="Budget vs actual" />
+              {budgets.length === 0 ? (
+                <Meta style={styles.panelEmpty}>
+                  No active budgets for this month yet.
+                </Meta>
+              ) : (
+                budgets.map((b, i) => (
                   <BudgetRow
                     key={b.budget_id}
                     item={b}
                     month={month}
                     currency={currency}
+                    first={i === 0}
                   />
-                ))}
-              </View>
-            )}
+                ))
+              )}
+            </Panel>
           </>
         )}
       </ScrollView>
@@ -263,30 +250,55 @@ function SpendingTrendChart({
   trend: TrendPoint[];
   currency: string;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   // Normalize bars against the max expense across the window. We render
   // pure-RN <View>s scaled by % of max — avoids pulling in a chart lib
   // and matches the "minimal bar chart" feel the web uses.
   const maxExpense = Math.max(1, ...trend.map((t) => t.expense));
+  // The current month is drawn at full strength, the history muted.
+  // Fall back to the last bar if the window doesn't include this month.
+  const now = new Date();
+  const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const currentIdx = trend.findIndex((t) => t.month === currentKey);
+  const highlightIdx = currentIdx >= 0 ? currentIdx : trend.length - 1;
   return (
-    <View style={styles.trendCard}>
+    <View style={styles.trendBody}>
       <View style={styles.trendBars}>
-        {trend.map((t) => {
+        {trend.map((t, i) => {
           const pct = t.expense / maxExpense;
           const heightPct = Math.max(4, pct * 100); // floor so 0 still draws a sliver
           return (
-            <View key={t.month} style={styles.trendCol}>
-              <View style={styles.trendBarTrack}>
-                <View
-                  style={[
-                    styles.trendBarFill,
-                    { height: `${heightPct}%` },
-                  ]}
-                />
-              </View>
-              <Text style={styles.trendMonthLabel}>{monthShort(t.month)}</Text>
-              <Text style={styles.trendAmount}>
+            <View key={t.month} style={styles.trendBarCol}>
+              <View
+                style={[
+                  styles.trendBarFill,
+                  {
+                    height: `${heightPct}%`,
+                    opacity: i === highlightIdx ? 1 : 0.25,
+                  },
+                ]}
+              />
+            </View>
+          );
+        })}
+      </View>
+      <View style={styles.trendLabels}>
+        {trend.map((t, i) => {
+          const isCurrent = i === highlightIdx;
+          return (
+            <View key={t.month} style={styles.trendLabelCol}>
+              <Text
+                style={[styles.trendMonthLabel, isCurrent && styles.trendCurrentText]}
+                numberOfLines={1}
+              >
+                {monthShort(t.month)}
+              </Text>
+              <Text
+                style={[styles.trendAmount, isCurrent && styles.trendCurrentText]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
                 {formatCompact(t.expense, currency)}
               </Text>
             </View>
@@ -304,8 +316,8 @@ function CategoryBreakdownList({
   items: CategoryBreakdownItem[];
   currency: string;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   // Top 4 categories by amount; trailing "Other" lump if there are more.
   const sorted = [...items].sort((a, b) => b.amount - a.amount);
   const top = sorted.slice(0, 4);
@@ -333,32 +345,41 @@ function CategoryBreakdownList({
   }
 
   return (
-    <View style={{ marginTop: spacing.lg, gap: spacing.md }}>
-      {rows.map((r) => (
-        <View key={r.key} style={styles.breakdownRow}>
-          <View style={styles.breakdownHeader}>
-            <Text style={styles.breakdownName} numberOfLines={1}>
-              {r.name}
-            </Text>
-            <Text style={styles.breakdownAmount}>
-              {formatCurrency(r.amount, currency)}
-            </Text>
-          </View>
-          <View style={styles.barTrack}>
+    <>
+      {/* One stacked bar for the month; segments match the row swatches. */}
+      <View style={styles.stackWrap}>
+        <View style={styles.stackTrack}>
+          {rows.map((r, i) => (
             <View
+              key={r.key}
               style={[
-                styles.barFill,
+                styles.stackSegment,
                 {
-                  width: `${Math.min(100, r.pct)}%`,
-                  backgroundColor: colors.primary,
+                  flexGrow: Math.max(0, r.pct),
+                  opacity: SWATCH_OPACITY[i] ?? 0.25,
                 },
               ]}
             />
-          </View>
-          <Text style={styles.breakdownPct}>{r.pct.toFixed(0)}%</Text>
+          ))}
         </View>
+      </View>
+      {rows.map((r, i) => (
+        <Row key={r.key} first={i === 0} style={styles.compactRow}>
+          <View
+            style={[styles.swatch, { opacity: SWATCH_OPACITY[i] ?? 0.25 }]}
+          />
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {r.name}
+          </Text>
+          <Text style={styles.breakdownAmount} numberOfLines={1}>
+            {formatCurrency(r.amount, currency)}
+          </Text>
+          <Text style={styles.breakdownPct} numberOfLines={1}>
+            {r.pct.toFixed(0)}%
+          </Text>
+        </Row>
       ))}
-    </View>
+    </>
   );
 }
 
@@ -390,23 +411,20 @@ function MonthSummaryCard({
   summary: MonthlySummaryResponse;
   currency: string;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
   return (
-    <View style={styles.bentoRow}>
-      <View style={styles.bentoCard}>
-        <Text style={text.label}>Income</Text>
-        <Text style={styles.bentoAmount}>
-          {formatCurrency(summary.income, currency, true)}
-        </Text>
-      </View>
-      <View style={styles.bentoCard}>
-        <Text style={text.label}>Expenses</Text>
-        <Text style={styles.bentoAmount}>
-          {formatCurrency(summary.expense, currency, true)}
-        </Text>
-      </View>
-    </View>
+    <StatStrip
+      items={[
+        {
+          label: "Income",
+          value: formatCurrency(summary.income, currency, true),
+          tone: "primary",
+        },
+        {
+          label: "Expenses",
+          value: formatCurrency(summary.expense, currency, true),
+        },
+      ]}
+    />
   );
 }
 
@@ -414,13 +432,15 @@ function BudgetRow({
   item,
   month,
   currency,
+  first,
 }: {
   item: BudgetVsActualItem;
   month: string;
   currency: string;
+  first: boolean;
 }) {
-  const { colors, text } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [expanded, setExpanded] = useState(false);
   const [contrib, setContrib] = useState<BudgetContributionsResponse | null>(
     null,
@@ -451,34 +471,32 @@ function BudgetRow({
   const over = item.utilization_pct > 100;
 
   return (
-    <View style={styles.budgetCard}>
+    <Row first={first} style={styles.budgetRow}>
       <Pressable
         onPress={() => setExpanded((v) => !v)}
-        style={styles.budgetHeader}
+        style={({ pressed }) => [styles.budgetHeader, pressed && { opacity: 0.7 }]}
       >
-        <View style={{ flex: 1 }}>
-          <View style={styles.budgetTitleRow}>
-            <SymbolView
-              name={{
-                ios: expanded ? "chevron.down" : "chevron.right",
-                android: expanded ? "expand_more" : "chevron_right",
-                web: expanded ? "expand_more" : "chevron_right",
-              }}
-              tintColor={colors.onSurfaceVariant}
-              size={14}
-            />
-            <Text style={styles.budgetCategory}>{item.category_name}</Text>
-          </View>
-          <Text
-            style={[
-              styles.budgetAmounts,
-              { color: over ? colors.error : colors.onSurfaceVariant },
-            ]}
+        <SymbolView
+          name={{
+            ios: expanded ? "chevron.down" : "chevron.right",
+            android: expanded ? "expand_more" : "chevron_right",
+            web: expanded ? "expand_more" : "chevron_right",
+          }}
+          tintColor={colors.onSurfaceVariant}
+          size={14}
+        />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {item.category_name}
+          </Text>
+          <Meta
+            style={[styles.num, over && { color: colors.error }]}
+            numberOfLines={1}
           >
             {formatCurrency(item.actual, currency)} /{" "}
             {formatCurrency(item.budgeted, currency)} ·{" "}
             {item.utilization_pct.toFixed(0)}%
-          </Text>
+          </Meta>
         </View>
       </Pressable>
       <View style={styles.barTrack}>
@@ -496,38 +514,42 @@ function BudgetRow({
       {expanded ? (
         <View style={styles.expandWrap}>
           {loading ? (
-            <ActivityIndicator color={colors.primary} size="small" />
+            <ActivityIndicator
+              color={colors.primary}
+              size="small"
+              style={{ paddingVertical: spacing.sm }}
+            />
           ) : contrib && contrib.items.length > 0 ? (
-            <View style={{ gap: spacing.sm }}>
-              {contrib.items.map((c) => (
-                <View
-                  key={`${c.transaction_id}-${c.is_distributed ? "d" : "n"}`}
-                  style={styles.contribRow}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.contribMerchant} numberOfLines={1}>
-                      {c.merchant_name}
-                    </Text>
-                    {c.is_distributed ? (
-                      <Text style={styles.contribDist} numberOfLines={1}>
-                        {formatCurrency(c.contribution, currency)} of{" "}
-                        {formatCurrency(c.source_amount, currency)} ·{" "}
-                        {c.distribution_months} mo
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Text style={styles.contribAmount}>
-                    {formatCurrency(c.contribution, currency)}
+            contrib.items.map((c, i) => (
+              <View
+                key={`${c.transaction_id}-${c.is_distributed ? "d" : "n"}`}
+                style={[styles.contribRow, i > 0 && styles.contribDivider]}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.contribMerchant} numberOfLines={1}>
+                    {c.merchant_name}
                   </Text>
+                  {c.is_distributed ? (
+                    <Meta style={styles.num} numberOfLines={1}>
+                      {formatCurrency(c.contribution, currency)} of{" "}
+                      {formatCurrency(c.source_amount, currency)} ·{" "}
+                      {c.distribution_months} mo
+                    </Meta>
+                  ) : null}
                 </View>
-              ))}
-            </View>
+                <Text style={styles.contribAmount} numberOfLines={1}>
+                  {formatCurrency(c.contribution, currency)}
+                </Text>
+              </View>
+            ))
           ) : (
-            <Text style={text.meta}>No contributions yet.</Text>
+            <Meta style={{ paddingVertical: spacing.sm }}>
+              No contributions yet.
+            </Meta>
           )}
         </View>
       ) : null}
-    </View>
+    </Row>
   );
 }
 
@@ -548,169 +570,172 @@ function formatCurrency(
   }
 }
 
-const makeStyles = (colors: ColorPalette, text: TextStyles) =>
+const HAIRLINE = StyleSheet.hairlineWidth;
+
+const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.xl, paddingBottom: 120 },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: 120,
+      gap: spacing.lg,
+    },
 
-  header: { marginBottom: spacing.xl },
-  headerRow: { flexDirection: "row", alignItems: "flex-start" },
-  exportGroup: {
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 4,
-  },
-  exportPill: {
-    minWidth: 48,
-    height: 32,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceContainerHigh,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  exportPillText: {
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-  },
+    headerRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.md,
+      marginBottom: spacing.xs,
+    },
+    exportGroup: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: 2,
+    },
 
-  bentoRow: { flexDirection: "row", gap: spacing.md },
-  bentoCard: {
-    flex: 1,
-    backgroundColor: colors.surfaceContainer,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  bentoAmount: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: colors.onSurface,
-    letterSpacing: -0.3,
-  },
+    panelEmpty: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.lg,
+    },
 
-  budgetCard: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  budgetHeader: {},
-  budgetTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  budgetCategory: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.onSurface,
-  },
-  budgetAmounts: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    marginTop: 4,
-    marginLeft: 18,
-  },
-  barTrack: {
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceContainerHigh,
-    marginTop: spacing.md,
-    overflow: "hidden",
-  },
-  barFill: { height: "100%" },
+    rowTitle: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 15,
+      fontWeight: "500",
+      color: colors.onSurface,
+    },
+    num: { fontVariant: ["tabular-nums"] },
 
-  expandWrap: {
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopColor: colors.outlineVariant + "44",
-    borderTopWidth: 1,
-  },
-  contribRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  contribMerchant: {
-    fontSize: 13,
-    color: colors.onSurface,
-    fontWeight: "600",
-  },
-  contribDist: { ...text.meta, fontSize: 10, marginTop: 2 },
-  contribAmount: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.onSurface,
-  },
+    // Spending trend: flat bars on a hairline baseline, labels below.
+    trendBody: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.md,
+    },
+    trendBars: {
+      flexDirection: "row",
+      height: 112,
+      gap: spacing.sm,
+      borderBottomColor: colors.outlineVariant,
+      borderBottomWidth: HAIRLINE,
+    },
+    trendBarCol: { flex: 1, justifyContent: "flex-end" },
+    trendBarFill: {
+      width: "100%",
+      backgroundColor: colors.primary,
+      borderTopLeftRadius: 3,
+      borderTopRightRadius: 3,
+    },
+    trendLabels: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: spacing.sm,
+    },
+    trendLabelCol: { flex: 1, alignItems: "center", minWidth: 0 },
+    trendMonthLabel: {
+      fontSize: 11.5,
+      fontWeight: "500",
+      color: colors.onSurfaceVariant,
+    },
+    trendAmount: {
+      marginTop: 2,
+      fontSize: 11.5,
+      color: colors.onSurfaceVariant,
+      fontVariant: ["tabular-nums"],
+    },
+    trendCurrentText: { color: colors.onSurface },
 
-  errorText: { color: colors.error, textAlign: "center", marginTop: 80 },
+    // Category breakdown
+    stackWrap: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
+    },
+    stackTrack: {
+      flexDirection: "row",
+      height: 8,
+      gap: 2,
+      borderRadius: 2,
+      overflow: "hidden",
+    },
+    stackSegment: {
+      flexBasis: 0,
+      backgroundColor: colors.primary,
+    },
+    compactRow: {
+      minHeight: 44,
+      paddingVertical: spacing.sm + 2,
+      gap: spacing.sm + 2,
+    },
+    swatch: {
+      width: 10,
+      height: 10,
+      borderRadius: 2,
+      backgroundColor: colors.primary,
+    },
+    breakdownAmount: {
+      fontSize: 15,
+      fontWeight: "500",
+      color: colors.onSurface,
+      fontVariant: ["tabular-nums"],
+    },
+    breakdownPct: {
+      width: 40,
+      fontSize: 13,
+      color: colors.onSurfaceVariant,
+      textAlign: "right",
+      fontVariant: ["tabular-nums"],
+    },
 
-  trendCard: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    marginTop: spacing.lg,
-  },
-  trendBars: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    height: 120,
-    gap: spacing.sm,
-  },
-  trendCol: { flex: 1, alignItems: "center", gap: 6 },
-  trendBarTrack: {
-    width: "100%",
-    flex: 1,
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: radius.sm,
-    justifyContent: "flex-end",
-    overflow: "hidden",
-  },
-  trendBarFill: {
-    width: "100%",
-    backgroundColor: colors.primary,
-    borderRadius: radius.sm,
-  },
-  trendMonthLabel: {
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    color: colors.onSurfaceVariant,
-    textTransform: "uppercase",
-  },
-  trendAmount: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: colors.onSurface,
-  },
+    // Budgets
+    budgetRow: {
+      flexDirection: "column",
+      alignItems: "stretch",
+      gap: spacing.sm,
+    },
+    budgetHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    barTrack: {
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.surfaceContainerHigh,
+      overflow: "hidden",
+      marginLeft: 22,
+    },
+    barFill: { height: "100%", borderRadius: 2 },
 
-  breakdownRow: { gap: 6 },
-  breakdownHeader: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-  },
-  breakdownName: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.onSurface,
-    flex: 1,
-    marginRight: spacing.sm,
-  },
-  breakdownAmount: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: colors.onSurface,
-  },
-  breakdownPct: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: colors.onSurfaceVariant,
-    letterSpacing: 0.4,
-    textAlign: "right",
-  },
-});
+    expandWrap: {
+      marginLeft: 22,
+      marginTop: spacing.xs,
+      borderTopColor: colors.outlineVariant,
+      borderTopWidth: HAIRLINE,
+    },
+    contribRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    contribDivider: {
+      borderTopColor: colors.outlineVariant,
+      borderTopWidth: HAIRLINE,
+    },
+    contribMerchant: {
+      fontSize: 14,
+      fontWeight: "500",
+      color: colors.onSurface,
+    },
+    contribAmount: {
+      fontSize: 14,
+      fontWeight: "500",
+      color: colors.onSurface,
+      fontVariant: ["tabular-nums"],
+    },
+
+    errorText: { color: colors.error, textAlign: "center", marginTop: 80 },
+  });
