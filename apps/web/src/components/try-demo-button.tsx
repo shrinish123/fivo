@@ -1,19 +1,22 @@
 "use client";
 
-import { ApiError, startDemo } from "@fivo/api";
+import { ApiError, startDemo, startLenderDemo } from "@fivo/api";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 /**
  * "Try it now": opens a seeded sandbox account (a week of spends, budgets
- * and past calls) with no signup, then lands on the dashboard.
+ * and past calls) with no signup, then lands on the dashboard. With
+ * `lender`, a loan officer on the demo branch, landing on the lender board.
  */
 export function TryDemoButton({
   className,
   children,
+  lender = false,
 }: {
   className: string;
   children: React.ReactNode;
+  lender?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -23,8 +26,13 @@ export function TryDemoButton({
     setBusy(true);
     setError(null);
     try {
-      await startDemo();
-      router.push("/app/");
+      if (lender) {
+        await startLenderDemo();
+        router.push("/lender/");
+      } else {
+        await startDemo();
+        router.push("/app/");
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't open the demo. Try again.");
       setBusy(false);
@@ -37,7 +45,7 @@ export function TryDemoButton({
         type="button"
         onClick={onClick}
         disabled={busy}
-        data-testid="try-demo"
+        data-testid={lender ? "try-lender" : "try-demo"}
         className={className}
       >
         {busy ? "Setting up your demo…" : children}

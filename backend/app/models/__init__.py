@@ -4,6 +4,7 @@ from app.models.category import Category
 from app.models.chat import ChatMessage, ChatSession
 from app.models.embedding import TransactionEmbedding
 from app.models.insight import Insight
+from app.models.lender import BorrowerLink, Lender
 from app.models.loan import Loan, LoanPayment, LoanPromise
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
@@ -31,4 +32,6 @@ __all__ = [
     "Loan",
     "LoanPayment",
     "LoanPromise",
+    "Lender",
+    "BorrowerLink",
 ]

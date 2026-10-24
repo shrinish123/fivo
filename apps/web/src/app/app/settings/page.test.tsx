@@ -15,6 +15,8 @@ vi.mock("@fivo/api", () => ({
   listAccounts: vi.fn(),
   listVoiceCalls: vi.fn().mockResolvedValue([]),
   startVoiceCall: vi.fn(),
+  listSharing: vi.fn().mockResolvedValue([]),
+  setSharing: vi.fn(),
 }));
 
 const setUserMock = vi.fn();

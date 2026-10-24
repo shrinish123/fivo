@@ -17,8 +17,8 @@ import { dueLabel, NextDuesCard } from "./next-dues-card";
 const base: LoanResponse = {
   id: "l1",
   kind: "loan",
-  name: "Ujjivan group loan",
-  lender_name: "Ujjivan SFB",
+  name: "Sahyog group loan",
+  lender_name: "Sahyog Microfinance",
   amount_due: 1200,
   min_due: null,
   frequency: "weekly",

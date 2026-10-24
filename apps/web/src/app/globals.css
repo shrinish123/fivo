@@ -39,6 +39,11 @@
   /* Dark (default) — warm near-black neutrals, emerald accent. Mirrors
      the landing page's dark palette so the product reads as one thing. */
 
+  /* Chart series: money in / money out (validated: lightness band,
+     contrast vs surface; CVD 7.9 → always paired with legend + order). */
+  --color-chart-income: #059669;
+  --color-chart-spend: #D97706;
+
   /* Primary */
   --color-primary: #34D399;
   --color-primary-container: #064E3B;
@@ -135,6 +140,9 @@
 .light {
   /* Light — off-white page, white cards, near-black ink, deep emerald
      for accents (>= 4.5:1 on the page colour). Matches the landing. */
+
+  --color-chart-income: #047857;
+  --color-chart-spend: #B45309;
 
   /* Primary */
   --color-primary: #047857;

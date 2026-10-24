@@ -24,8 +24,8 @@ def _today(user: dict[str, Any]) -> date:
 async def _loan(client, **kw: Any) -> dict[str, Any]:
     body = {
         "kind": "loan",
-        "name": "Ujjivan group loan",
-        "lender_name": "Ujjivan SFB",
+        "name": "Sahyog group loan",
+        "lender_name": "Sahyog Microfinance",
         "amount_due": "1200",
         "frequency": "weekly",
         "next_due_date": kw.pop("next_due_date"),
@@ -44,8 +44,8 @@ async def test_create_list_and_status(auth_client) -> None:
     await _loan(
         client,
         kind="credit_card",
-        name="HDFC Millennia",
-        lender_name="HDFC Bank",
+        name="Shakti Platinum card",
+        lender_name="Shakti Bank",
         amount_due="8400",
         min_due="420",
         frequency="monthly",
@@ -53,8 +53,8 @@ async def test_create_list_and_status(auth_client) -> None:
     )
     loans = (await client.get("/api/v1/loans")).json()
     assert [(x["name"], x["status"], x["days_until_due"]) for x in loans] == [
-        ("HDFC Millennia", "overdue", -2),
-        ("Ujjivan group loan", "due_soon", 1),
+        ("Shakti Platinum card", "overdue", -2),
+        ("Sahyog group loan", "due_soon", 1),
     ]
     # min_due is a card thing.
     resp = await client.post(
@@ -83,10 +83,10 @@ async def test_pay_posts_expense_advances_and_closes(auth_client) -> None:
     assert paid["last_payment"]["amount"] == "1200.00"
     assert paid["last_payment"]["source"] == "app"
 
-    txns = (await client.get("/api/v1/transactions", params={"search": "Ujjivan"})).json()
+    txns = (await client.get("/api/v1/transactions", params={"search": "Sahyog"})).json()
     flat = [t for g in txns.get("groups", []) for t in g["transactions"]] or txns.get("items", [])
     assert any(
-        t["merchant_name"] == "Ujjivan group loan EMI"
+        t["merchant_name"] == "Sahyog group loan EMI"
         and (t.get("category") or {}).get("name") == "Loans & EMIs"
         for t in flat
     ), txns
@@ -125,7 +125,7 @@ async def test_call_mentions_dues_and_marks_paid_by_voice(auth_client, client, _
         call = await voice_call_service.create_call(session, row, trigger="web")
         await session.commit()
         ctx = await voice_call_service.get_today_context(session, call, row)
-    assert "Loan and card dues: [1] Ujjivan group loan EMI ₹1,200 due tomorrow." in ctx["summary"]
+    assert "Loan and card dues: [1] Sahyog group loan EMI ₹1,200 due tomorrow." in ctx["summary"]
     assert "Far loan" not in ctx["summary"]
 
     headers = {"Authorization": f"Bearer {TOKEN}"}
@@ -137,7 +137,7 @@ async def test_call_mentions_dues_and_marks_paid_by_voice(auth_client, client, _
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["ok"] is True
-    assert body["summary"].startswith("Marked Ujjivan group loan paid: ₹1,200. Next due ")
+    assert body["summary"].startswith("Marked Sahyog group loan paid: ₹1,200. Next due ")
 
     again = await client.post(
         "/api/v1/voice-agent/tools/mark_due_paid",
@@ -147,7 +147,7 @@ async def test_call_mentions_dues_and_marks_paid_by_voice(auth_client, client, _
     assert again.json() == {"ok": False, "error": "There's no due numbered 9"}
 
     loans = (await owner.get("/api/v1/loans")).json()
-    ujjivan = next(x for x in loans if x["name"] == "Ujjivan group loan")
+    ujjivan = next(x for x in loans if x["name"] == "Sahyog group loan")
     assert ujjivan["last_payment"]["source"] == "call"
 
 
@@ -157,7 +157,7 @@ async def test_demo_has_an_emi_and_a_card(client) -> None:
     client.headers["Authorization"] = f"Bearer {resp.json()['access_token']}"
     loans = (await client.get("/api/v1/loans")).json()
     assert [(x["name"], x["status"]) for x in loans] == [
-        ("Ujjivan group loan", "due_soon"),
-        ("HDFC Millennia", "upcoming"),
+        ("Sahyog group loan", "due_soon"),
+        ("Shakti Platinum card", "upcoming"),
     ]
     assert loans[0]["last_payment"]["source"] == "call"

@@ -33,6 +33,12 @@ async def start_demo(session: AsyncSession = Depends(get_session)) -> TokenRespo
     return await demo_service.create_demo(session)
 
 
+@router.post("/demo-lender", response_model=TokenResponse, status_code=201)
+async def start_demo_lender(session: AsyncSession = Depends(get_session)) -> TokenResponse:
+    """ "Try the lender view": a loan officer on a demo branch, no signup."""
+    return await demo_service.create_demo_lender(session)
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(
     data: LoginRequest,

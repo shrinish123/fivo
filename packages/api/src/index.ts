@@ -164,6 +164,12 @@ export {
   startWebCall,
   getWeeklyGoal,
   listLoans,
+  startLenderDemo,
+  getPortfolio,
+  getBorrowerDetail,
+  inviteBorrower,
+  listSharing,
+  setSharing,
   createLoan,
   updateLoan,
   deleteLoan,
@@ -300,6 +306,19 @@ export {
   type RecurringResponse,
   type RecurringUpdate,
 } from "./schemas/recurring";
+
+export {
+  borrowerDetailResponse,
+  borrowerRow,
+  lenderLink,
+  portfolioResponse,
+  type BorrowerDetailResponse,
+  type BorrowerRow,
+  type LenderDue,
+  type LenderFlag,
+  type LenderLink,
+  type PortfolioResponse,
+} from "./schemas/lender";
 
 export {
   loanCreate,

@@ -95,6 +95,8 @@ class UserResponse(BaseModel):
     weekly_review_day: int = 6
     weekly_review_time: time | None = None
     is_demo: bool = False
+    # Set on a lender's staff accounts (the lender board).
+    lender_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
 

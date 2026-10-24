@@ -83,6 +83,14 @@ import {
   type RecurringUpdate,
 } from "./schemas/recurring";
 import {
+  borrowerDetailResponse,
+  lenderLink,
+  portfolioResponse,
+  type BorrowerDetailResponse,
+  type LenderLink,
+  type PortfolioResponse,
+} from "./schemas/lender";
+import {
   loanResponse,
   type LoanCreate,
   type LoanResponse,
@@ -198,6 +206,47 @@ export async function startDemo(): Promise<TokenResponse> {
   });
   setTokens(data.access_token, data.refresh_token);
   return data;
+}
+
+/** "Try the lender view": a loan officer on the demo branch, no signup. */
+export async function startLenderDemo(): Promise<TokenResponse> {
+  const data = await request("/auth/demo-lender", {
+    method: "POST",
+    schema: tokenResponse,
+    skipAuth: true,
+  });
+  setTokens(data.access_token, data.refresh_token);
+  return data;
+}
+
+/** Lender board: borrowers sharing with this lender, riskiest first. */
+export function getPortfolio(): Promise<PortfolioResponse> {
+  return request("/lender/portfolio", { schema: portfolioResponse });
+}
+
+export function getBorrowerDetail(id: string): Promise<BorrowerDetailResponse> {
+  return request(`/lender/borrowers/${id}`, { schema: borrowerDetailResponse });
+}
+
+export function inviteBorrower(phone: string): Promise<{ status: string }> {
+  return request("/lender/invite", {
+    method: "POST",
+    body: { phone },
+    schema: z.object({ status: z.string() }),
+  });
+}
+
+/** Borrower: lenders that asked to see, or see, my weekly totals. */
+export function listSharing(): Promise<LenderLink[]> {
+  return request("/sharing", { schema: z.array(lenderLink) });
+}
+
+export function setSharing(linkId: string, share: boolean): Promise<LenderLink[]> {
+  return request(`/sharing/${linkId}`, {
+    method: "POST",
+    body: { share },
+    schema: z.array(lenderLink),
+  });
 }
 
 export async function googleSignin(idToken: string): Promise<TokenResponse> {

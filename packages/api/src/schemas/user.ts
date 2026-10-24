@@ -20,6 +20,8 @@ export const userResponse = z.object({
   onboarded_at: z.string().datetime().nullable().optional(),
   // A "Try Fivo" sandbox account: seeded, no phone calls, gone after a day.
   is_demo: z.boolean().optional(),
+  // Set on a lender's staff accounts (the lender board).
+  lender_id: z.string().nullable().optional(),
   // Daily check-in call. Optional so older API builds still parse.
   phone_number: z.string().nullable().optional(),
   call_language: callLanguage.optional(),

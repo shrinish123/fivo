@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, time
 
-from sqlalchemy import Boolean, DateTime, SmallInteger, String, Time, false, true
+from sqlalchemy import Boolean, DateTime, ForeignKey, SmallInteger, String, Time, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, TimestampMixin, generate_uuid
@@ -70,6 +70,11 @@ class User(TimestampMixin, Base):
     )
     call_retry_minutes: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, default=30, server_default="30"
+    )
+
+    # Set on a lender's staff accounts: they see the lender board (/lender).
+    lender_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("lenders.id", ondelete="SET NULL"), nullable=True
     )
 
     # A "Try Fivo" sandbox account (demo_service): seeded, no phone calls,

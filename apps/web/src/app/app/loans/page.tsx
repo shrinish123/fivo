@@ -173,7 +173,7 @@ export default function LoansPage() {
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder={isCard ? "HDFC Millennia" : "Ujjivan group loan"}
+                placeholder={isCard ? "Shakti Platinum card" : "Sahyog group loan"}
                 data-testid="loan-name"
                 className="ui-input"
               />
@@ -182,7 +182,7 @@ export default function LoansPage() {
               <input
                 value={form.lender_name}
                 onChange={(e) => setForm({ ...form, lender_name: e.target.value })}
-                placeholder={isCard ? "HDFC Bank" : "Ujjivan SFB"}
+                placeholder={isCard ? "Shakti Bank" : "Sahyog Microfinance"}
                 data-testid="loan-lender"
                 className="ui-input"
               />

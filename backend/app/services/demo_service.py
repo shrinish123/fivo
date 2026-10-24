@@ -98,10 +98,10 @@ _CALLS: list[tuple[int, int, str]] = [
 # the demo shows the review → goal → daily follow-up loop.
 _REVIEW_DAYS_AGO = 6
 _REMINDER = (
-    "assistant: Hi {name}, Fivo here! Quick reminder — your Ujjivan group loan EMI of "
+    "assistant: Hi {name}, Fivo here! Quick reminder — your Sahyog group loan EMI of "
     "₹1,200 is due tomorrow. Will you be able to pay it?\n"
     "user: Yes, I'll pay it tomorrow morning.\n"
-    "assistant: Noted: you'll pay the Ujjivan group loan EMI by tomorrow. Thanks — have a "
+    "assistant: Noted: you'll pay the Sahyog group loan EMI by tomorrow. Thanks — have a "
     "good evening!"
 )
 
@@ -158,7 +158,8 @@ async def cleanup_expired(session: AsyncSession) -> int:
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
-async def create_demo(session: AsyncSession) -> TokenResponse:
+async def _guard(session: AsyncSession) -> None:
+    """Demo on, expired accounts swept, and a cap on new ones per hour."""
     if not settings.demo_enabled:
         raise AppException(status_code=404, code="DEMO_DISABLED", message="The demo is off")
     removed = await cleanup_expired(session)
@@ -177,6 +178,22 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
             code="DEMO_BUSY",
             message="Lots of people are trying Fivo right now. Try again in a few minutes.",
         )
+
+
+async def create_demo_lender(session: AsyncSession) -> TokenResponse:
+    """ "Try the lender view": a loan officer on the shared demo branch."""
+    from app.services import lender_service
+
+    await _guard(session)
+    staff = await lender_service.create_demo_staff(session)
+    await session.refresh(staff)
+    return auth_service._build_token_response(staff)  # noqa: SLF001
+
+
+async def create_demo(session: AsyncSession) -> TokenResponse:
+    from app.services import lender_service
+
+    await _guard(session)
 
     tz = ZoneInfo(TIMEZONE)
     now = datetime.now(UTC)
@@ -352,8 +369,8 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
     emi = Loan(
         user_id=user.id,
         kind="loan",
-        name="Ujjivan group loan",
-        lender_name="Ujjivan SFB",
+        name="Sahyog group loan",
+        lender_name="Sahyog Microfinance",
         amount_due=Decimal("1200"),
         frequency="weekly",
         next_due_date=today + timedelta(days=1),
@@ -364,8 +381,8 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
     card = Loan(
         user_id=user.id,
         kind="credit_card",
-        name="HDFC Millennia",
-        lender_name="HDFC Bank",
+        name="Shakti Platinum card",
+        lender_name="Shakti Bank",
         amount_due=Decimal("8400"),
         min_due=Decimal("420"),
         frequency="monthly",
@@ -410,6 +427,9 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
                 source="call" if weeks_ago == 1 else "app",
             )
         )
+
+    # The demo branch asks to see this account's weekly totals (Settings).
+    await lender_service.link_demo_guest(session, user)
 
     await session.flush()
     await session.refresh(user)

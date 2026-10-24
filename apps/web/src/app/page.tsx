@@ -75,6 +75,9 @@ function Hero() {
             <Link href="/signup" className="fl-btn fl-btn-outline">
               Get started free
             </Link>
+            <TryDemoButton lender className="fl-btn fl-btn-outline">
+              Lenders: see the early-warning board
+            </TryDemoButton>
           </div>
           <p className="mt-3 text-[13px] opacity-70">
             A sample week of spends and calls. Talk to Fivo right in your browser.

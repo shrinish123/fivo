@@ -41,7 +41,7 @@ async def _setup(user: dict[str, Any], *, due_in: int, now: datetime, **user_val
             Loan(
                 user_id=uid,
                 kind="loan",
-                name="Ujjivan group loan",
+                name="Sahyog group loan",
                 amount_due=1200,
                 frequency="weekly",
                 next_due_date=local_today + timedelta(days=due_in),
@@ -105,7 +105,7 @@ async def test_reminder_call_opens_on_the_due(auth_client, _bolna) -> None:
         row = await session.get(User, uuid.UUID(user["id"]))
         assert row is not None
         data = await voice_call_service._call_user_data(session, call, row)  # noqa: SLF001
-    assert data["opener"].startswith("Quick reminder — your Ujjivan group loan EMI of ₹1,200")
+    assert data["opener"].startswith("Quick reminder — your Sahyog group loan EMI of ₹1,200")
     assert "Loan and card dues: [1]" in data["today_context"]
     assert "never a collector" in data["call_brief"]
 
@@ -127,9 +127,9 @@ async def test_promises_by_voice_show_on_the_loan(auth_client, client, _bolna) -
 
     assert (await tool(intent="partial", amount=""))["ok"] is False  # needs an amount
     said = await tool(intent="will_pay", pay_by="tomorrow")
-    assert said["ok"] is True and said["summary"].startswith("Noted: you'll pay the Ujjivan")
+    assert said["ok"] is True and said["summary"].startswith("Noted: you'll pay the Sahyog")
     said = await tool(intent="cannot", reason="shop closed for Diwali", amount="")
-    assert said["summary"] == "Noted that the Ujjivan group loan EMI will be hard this time."
+    assert said["summary"] == "Noted that the Sahyog group loan EMI will be hard this time."
 
     loan = (await owner.get("/api/v1/loans")).json()[0]
     assert loan["promise"]["intent"] == "cannot"  # the latest one
