@@ -1,9 +1,9 @@
 ---
 test: ../login.md
 status: passed
-started: 2026-10-24T02:27:52.773Z
+started: 2026-10-24T12:07:48.854Z
 duration_s: 0
-session_id: 8ba7ea80-3f93-4c18-84b8-40708d6b6f2c
+session_id: 94aaf39d-d8f4-4988-816a-245139b2ed75
 ---
 
 # Sign in helper — Result
