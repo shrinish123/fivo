@@ -9,6 +9,7 @@ import Link from "next/link";
 
 import { BudgetProgressCard } from "@/components/budget-progress-card";
 import { CallBadge } from "@/components/call-badge";
+import { DemoGuide } from "@/components/demo-guide";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { PageHeader } from "@/components/page-header";
@@ -108,6 +109,8 @@ export default function DashboardHome() {
           </>
         }
       />
+
+      <DemoGuide />
 
       {/* Stats strip: one panel, cells split by hairlines */}
       <section className="ui-panel mb-6 grid grid-cols-1 divide-y divide-outline-variant sm:grid-cols-3 sm:divide-x sm:divide-y-0">

@@ -60,6 +60,17 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
 
       {/* Right actions */}
       <div className="flex items-center gap-3 md:gap-4">
+        {user?.is_demo && (
+          <span className="flex items-center gap-2" data-testid="topnav-demo">
+            <span className="ui-chip" title="A sample account, wiped 24 hours after it was made">
+              Demo
+            </span>
+            <Link href="/talk" className="ui-btn ui-btn-primary ui-btn-sm hidden md:inline-flex">
+              <span className="material-symbols-outlined">call</span>
+              Talk to Fivo
+            </Link>
+          </span>
+        )}
         <button
           type="button"
           onClick={() => openVoice()}

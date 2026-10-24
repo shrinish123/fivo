@@ -18,6 +18,8 @@ export const userResponse = z.object({
   is_active: z.boolean(),
   // Onboarding stamp — null means the onboarding modal should still show
   onboarded_at: z.string().datetime().nullable().optional(),
+  // A "Try Fivo" sandbox account: seeded, no phone calls, gone after a day.
+  is_demo: z.boolean().optional(),
   // Daily check-in call. Optional so older API builds still parse.
   phone_number: z.string().nullable().optional(),
   call_language: callLanguage.optional(),

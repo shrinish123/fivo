@@ -9,7 +9,7 @@ from app.schemas.user import (
     TokenResponse,
     UserCreate,
 )
-from app.services import auth_service
+from app.services import auth_service, demo_service
 
 
 class GoogleSignInRequest(BaseModel):
@@ -25,6 +25,12 @@ async def signup(
     session: AsyncSession = Depends(get_session),
 ) -> TokenResponse:
     return await auth_service.signup(session, data)
+
+
+@router.post("/demo", response_model=TokenResponse, status_code=201)
+async def start_demo(session: AsyncSession = Depends(get_session)) -> TokenResponse:
+    """A seeded sandbox account, no signup: "Try Fivo" on the landing page."""
+    return await demo_service.create_demo(session)
 
 
 @router.post("/login", response_model=TokenResponse)

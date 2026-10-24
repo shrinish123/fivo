@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
-from app.core.exceptions import ConflictError
+from app.core.exceptions import ConflictError, ForbiddenError
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.user import UserResponse, UserUpdate
@@ -23,6 +23,8 @@ async def update_me(
     session: AsyncSession = Depends(get_session),
 ) -> UserResponse:
     update_data = data.model_dump(exclude_unset=True)
+    if user.is_demo and (update_data.get("phone_number") or update_data.get("daily_call_enabled")):
+        raise ForbiddenError("Phone calls are off in the demo. Try Talk to Fivo instead.")
     phone = update_data.get("phone_number")
     if phone and phone != user.phone_number:
         # Unique: an inbound call is matched to its account by number.

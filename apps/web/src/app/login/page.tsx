@@ -11,6 +11,7 @@ import {
   AuthSubmit,
 } from "@/components/auth-shell";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
+import { TryDemoButton } from "@/components/try-demo-button";
 
 function GoogleDivider() {
   return (
@@ -89,6 +90,13 @@ export default function LoginPage() {
         label="Sign in with Google"
         onSuccess={() => router.replace("/app")}
       />
+
+      <p className="ui-meta mt-6 text-center">
+        Just looking?{" "}
+        <TryDemoButton className="font-medium text-on-surface underline-offset-4 hover:underline">
+          Try the demo, no signup
+        </TryDemoButton>
+      </p>
     </AuthShell>
   );
 }

@@ -178,6 +178,17 @@ export async function login(input: LoginRequest): Promise<TokenResponse> {
   return data;
 }
 
+/** A seeded sandbox account, no signup ("Try Fivo"). Signs the browser in. */
+export async function startDemo(): Promise<TokenResponse> {
+  const data = await request("/auth/demo", {
+    method: "POST",
+    schema: tokenResponse,
+    skipAuth: true,
+  });
+  setTokens(data.access_token, data.refresh_token);
+  return data;
+}
+
 export async function googleSignin(idToken: string): Promise<TokenResponse> {
   const data = await request("/auth/google", {
     method: "POST",

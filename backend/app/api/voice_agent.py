@@ -31,7 +31,7 @@ from app.core.exceptions import UnauthorizedError
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.voice_call import VoiceCall
-from app.services import bolna_client, voice_call_service
+from app.services import bolna_client, demo_service, voice_call_service
 from app.services.voice_call_service import CallToolError
 
 router = APIRouter(prefix="/voice-agent", tags=["voice-agent"])
@@ -210,6 +210,10 @@ async def call_me_now(
     session: AsyncSession = Depends(get_session),
 ) -> VoiceCallResponse:
     """Ring the signed-in user right now (the manual 'Call me' button)."""
+    if user.is_demo:
+        raise HTTPException(
+            status_code=403, detail="Phone calls are off in the demo. Try Talk to Fivo instead."
+        )
     if not user.phone_number:
         raise HTTPException(status_code=422, detail="Add a phone number in settings first")
     if not bolna_client.is_configured():
@@ -237,6 +241,8 @@ async def start_web_call(
     """
     if not bolna_client.is_configured():
         raise HTTPException(status_code=503, detail="Calling is not configured on this server")
+    if user.is_demo:
+        await demo_service.check_web_call(session, user)
     try:
         call, web_session = await voice_call_service.start_web_call(session, user)
     except bolna_client.BolnaError as exc:

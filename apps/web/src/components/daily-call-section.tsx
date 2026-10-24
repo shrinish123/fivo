@@ -123,96 +123,109 @@ export function DailyCallSection() {
         )}
       </div>
 
-      <form onSubmit={onSave}>
-        <div className="flex flex-col gap-4 px-4 py-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Field label="Phone number">
+      {user?.is_demo ? (
+        <div data-testid="daily-call-demo" className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+          <p className="ui-meta max-w-md">
+            Phone calls are off in the demo. Real users get this call on their phone every
+            evening; you can have the same conversation in your browser.
+          </p>
+          <Link href="/talk" className="ui-btn ui-btn-primary">
+            <span className="material-symbols-outlined">call</span>
+            Talk to Fivo
+          </Link>
+        </div>
+      ) : (
+        <form onSubmit={onSave}>
+          <div className="flex flex-col gap-4 px-4 py-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label="Phone number">
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+919876543210"
+                  disabled={saving}
+                  data-testid="daily-call-phone"
+                  className="ui-input ui-num"
+                />
+              </Field>
+              <Field label="Language">
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as CallLanguage)}
+                  disabled={saving}
+                  data-testid="daily-call-language"
+                  className="ui-input"
+                >
+                  {LANGUAGES.map((l) => (
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={`Call time (${user?.timezone ?? "UTC"})`}>
+                <input
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  disabled={saving}
+                  data-testid="daily-call-time"
+                  className="ui-input ui-num"
+                />
+              </Field>
+            </div>
+
+            <label className="flex w-fit cursor-pointer select-none items-center gap-2 text-[14px] text-on-surface">
               <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+919876543210"
-                disabled={saving}
-                data-testid="daily-call-phone"
-                className="ui-input ui-num"
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+                disabled={saving || !phone.trim()}
+                data-testid="daily-call-enabled"
+                className="h-4 w-4 accent-[var(--color-primary)]"
               />
-            </Field>
-            <Field label="Language">
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value as CallLanguage)}
-                disabled={saving}
-                data-testid="daily-call-language"
-                className="ui-input"
+              Call me every day
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant px-4 py-3">
+            {status && (
+              <span data-testid="daily-call-status" className="text-[13px] text-primary">
+                {status}
+              </span>
+            )}
+            {error && (
+              <span data-testid="daily-call-error" className="text-[13px] text-error">
+                {error}
+              </span>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onCallNow}
+                disabled={calling || saving || !savedPhone}
+                title={savedPhone ? undefined : "Save a phone number first"}
+                data-testid="daily-call-now"
+                className="ui-btn ui-btn-secondary"
               >
-                {LANGUAGES.map((l) => (
-                  <option key={l.value} value={l.value}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={`Call time (${user?.timezone ?? "UTC"})`}>
-              <input
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
+                {calling ? "Calling…" : "Call me now"}
+              </button>
+              <Link href="/talk" data-testid="daily-call-web" className="ui-btn ui-btn-secondary">
+                Talk in browser
+              </Link>
+              <button
+                type="submit"
                 disabled={saving}
-                data-testid="daily-call-time"
-                className="ui-input ui-num"
-              />
-            </Field>
+                data-testid="daily-call-save"
+                className="ui-btn ui-btn-primary"
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </div>
           </div>
-
-          <label className="flex w-fit cursor-pointer select-none items-center gap-2 text-[14px] text-on-surface">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-              disabled={saving || !phone.trim()}
-              data-testid="daily-call-enabled"
-              className="h-4 w-4 accent-[var(--color-primary)]"
-            />
-            Call me every day
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant px-4 py-3">
-          {status && (
-            <span data-testid="daily-call-status" className="text-[13px] text-primary">
-              {status}
-            </span>
-          )}
-          {error && (
-            <span data-testid="daily-call-error" className="text-[13px] text-error">
-              {error}
-            </span>
-          )}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onCallNow}
-              disabled={calling || saving || !savedPhone}
-              title={savedPhone ? undefined : "Save a phone number first"}
-              data-testid="daily-call-now"
-              className="ui-btn ui-btn-secondary"
-            >
-              {calling ? "Calling…" : "Call me now"}
-            </button>
-            <Link href="/talk" data-testid="daily-call-web" className="ui-btn ui-btn-secondary">
-              Talk in browser
-            </Link>
-            <button
-              type="submit"
-              disabled={saving}
-              data-testid="daily-call-save"
-              className="ui-btn ui-btn-primary"
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </div>
-        </div>
-      </form>
+        </form>
+      )}
 
       {calls && calls.length > 0 && (
         <div className="border-t border-outline-variant">

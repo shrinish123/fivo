@@ -70,6 +70,7 @@ class UserResponse(BaseModel):
     call_language: str = "en"
     daily_call_enabled: bool = False
     daily_call_time: time | None = None
+    is_demo: bool = False
     created_at: datetime
     updated_at: datetime
 

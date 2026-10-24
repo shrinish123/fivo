@@ -36,6 +36,12 @@ class User(TimestampMixin, Base):
     )
     daily_call_time: Mapped[time | None] = mapped_column(Time, nullable=True)
 
+    # A "Try Fivo" sandbox account (demo_service): seeded, no phone calls,
+    # deleted a day after it's made.
+    is_demo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false(), index=True
+    )
+
     # Relationships
     accounts = relationship("Account", back_populates="user", lazy="selectin")
     transactions = relationship("Transaction", back_populates="user", lazy="noload")

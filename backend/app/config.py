@@ -81,6 +81,14 @@ class Settings(BaseSettings):
     # Off by default so local dev / tests never place real calls.
     daily_call_scheduler_enabled: bool = False
 
+    # "Try Fivo" demo accounts (demo_service). The caps keep a public demo
+    # from running up Bolna minutes or filling the database.
+    demo_enabled: bool = True
+    demo_ttl_hours: int = 24
+    demo_accounts_per_hour: int = 60
+    demo_web_calls_per_account: int = 3
+    demo_web_calls_per_day: int = 50
+
     # Storage
     # Region: "us-east-1" for MinIO local; "auto" for Cloudflare R2.
     s3_endpoint_url: str = "http://localhost:9000"

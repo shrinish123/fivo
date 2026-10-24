@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { TryDemoButton } from "@/components/try-demo-button";
+
 import { LandingFx } from "./_landing-fx";
 import { Icon, type IconName } from "./_landing-icons";
 import { BrandMark, LandingNav } from "./_landing-nav";
@@ -64,16 +66,19 @@ function Hero() {
         <div>
           <h1 className="fl-h1">The finance app that calls you</h1>
           <div className="mt-9 flex flex-wrap gap-3">
-            <Link href="/signup" className="fl-btn fl-btn-primary">
-              Get started free
+            <TryDemoButton className="fl-btn fl-btn-primary">
+              Try it now, no signup
               <span className="fl-chip">
                 <Icon name="arrowRight" size={13} />
               </span>
+            </TryDemoButton>
+            <Link href="/signup" className="fl-btn fl-btn-outline">
+              Get started free
             </Link>
-            <a href="#call" className="fl-btn fl-btn-outline">
-              How a call works
-            </a>
           </div>
+          <p className="mt-3 text-[13px] opacity-70">
+            A sample week of spends and calls. Talk to Fivo right in your browser.
+          </p>
         </div>
         <p className="fl-lead md:pt-3">
           Expense trackers fail for one reason: you forget to open them. Fivo
@@ -692,14 +697,14 @@ function FinalCta() {
           Closed beta is live on Android, iOS coming soon. The call works on any phone.
         </p>
         <div className="mt-9 flex flex-wrap justify-center gap-3">
-          <Link href="/signup" className="fl-btn fl-btn-primary">
-            Get started free
+          <TryDemoButton className="fl-btn fl-btn-primary">
+            Try it now, no signup
             <span className="fl-chip">
               <Icon name="arrowRight" size={13} />
             </span>
-          </Link>
-          <Link href="/login" className="fl-btn fl-btn-outline">
-            Sign in
+          </TryDemoButton>
+          <Link href="/signup" className="fl-btn fl-btn-outline">
+            Get started free
           </Link>
         </div>
       </div>

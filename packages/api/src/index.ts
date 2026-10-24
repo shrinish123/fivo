@@ -141,6 +141,7 @@ export {
   setTransactionDistribution,
   clearTransactionDistribution,
   signup,
+  startDemo,
   parseVoiceCommand,
   commitVoiceCommand,
   streamAssistantReply,
