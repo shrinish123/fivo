@@ -1,15 +1,12 @@
 import {
   ApiError,
-  listVoiceCalls,
   startVoiceCall,
   updateMe,
   type CallLanguage,
   type UserResponse,
-  type VoiceCallResponse,
 } from "@fivo/api";
-import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -22,13 +19,6 @@ import {
 
 import { TextField } from "@/components/PasswordInput";
 import { Button, Label, Meta, Panel, PanelHeader, Row } from "@/components/ui";
-import {
-  callHref,
-  callStatusLabel,
-  callTriggerLabel,
-  callWhen,
-  formatDuration,
-} from "@/lib/calls";
 import { radius, spacing, useTheme, type ColorPalette } from "@/lib/theme";
 
 const LANGUAGES: Array<{ value: CallLanguage; label: string }> = [
@@ -36,8 +26,12 @@ const LANGUAGES: Array<{ value: CallLanguage; label: string }> = [
   { value: "hi", label: "Hindi / Hinglish" },
 ];
 
-// Half-hour slots from 6 am to 11:30 pm — a check-in call outside that
-// window would only wake people up.
+// Monday first, matching the API (weekday 0 = Monday; daily_call_days bit 0).
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const EVERY_DAY = 0b1111111;
+
+// Half-hour slots from 6 am to 11:30 pm — a call outside that window
+// would only wake people up.
 const TIMES = Array.from({ length: 36 }, (_, i) => {
   const minutes = 6 * 60 + i * 30;
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -52,10 +46,13 @@ function timeLabel(value: string): string {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${suffix}`;
 }
 
+type Picker = "language" | "time" | "reviewDay" | "reviewTime" | null;
+
 /**
- * Settings panel for the Bolna daily check-in call: phone, language,
- * time, on/off, a "Call me now" test button and the last few calls.
- * Mirrors the web's DailyCallSection.
+ * Settings for Fivo's calls; mirrors the web's DailyCallSection. Every
+ * call feature is opt-in: the daily check-in (time + days), the weekly
+ * review (day + time), and what calls mention. Past calls live on the
+ * Calls screen, not here.
  */
 export function DailyCallPanel({
   user,
@@ -64,57 +61,57 @@ export function DailyCallPanel({
   user: UserResponse;
   onUserChange: (user: UserResponse) => void;
 }) {
-  const router = useRouter();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const isDemo = !!user.is_demo;
   const [phone, setPhone] = useState(user.phone_number ?? "");
   const [language, setLanguage] = useState<CallLanguage>(user.call_language ?? "en");
+  const [daily, setDaily] = useState(user.daily_call_enabled ?? false);
   const [time, setTime] = useState(user.daily_call_time?.slice(0, 5) ?? "21:00");
-  const [enabled, setEnabled] = useState(user.daily_call_enabled ?? false);
+  const [days, setDays] = useState(user.daily_call_days ?? EVERY_DAY);
+  const [review, setReview] = useState(user.weekly_review_enabled ?? false);
+  const [reviewDay, setReviewDay] = useState(user.weekly_review_day ?? 6);
+  const [reviewTime, setReviewTime] = useState(user.weekly_review_time?.slice(0, 5) ?? "19:00");
+  const [goalUpdates, setGoalUpdates] = useState(user.call_goal_updates ?? true);
+  const [budgetAlerts, setBudgetAlerts] = useState(user.call_budget_alerts ?? true);
   const [saving, setSaving] = useState(false);
   const [calling, setCalling] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [calls, setCalls] = useState<VoiceCallResponse[] | null>(null);
-  const [picker, setPicker] = useState<"language" | "time" | null>(null);
+  const [picker, setPicker] = useState<Picker>(null);
 
-  async function refreshCalls() {
-    try {
-      setCalls(await listVoiceCalls());
-    } catch {
-      setCalls([]);
-    }
+  const hasPhone = !!phone.trim();
+
+  function toggleDay(i: number) {
+    const next = days ^ (1 << i);
+    if (next !== 0) setDays(next); // at least one day
   }
-
-  useEffect(() => {
-    void refreshCalls();
-  }, []);
-
-  const trimmed = phone.trim();
-  const dirty =
-    trimmed !== (user.phone_number ?? "") ||
-    language !== (user.call_language ?? "en") ||
-    time !== (user.daily_call_time?.slice(0, 5) ?? "21:00") ||
-    (enabled && !!trimmed) !== (user.daily_call_enabled ?? false);
 
   async function onSave() {
     setSaving(true);
     setStatus(null);
     setError(null);
     try {
-      const updated = await updateMe({
-        phone_number: trimmed || null,
-        call_language: language,
-        daily_call_time: time,
-        daily_call_enabled: enabled && !!trimmed,
-      });
-      onUserChange(updated);
-      setEnabled(updated.daily_call_enabled ?? false);
-      setStatus(
-        updated.daily_call_enabled
-          ? `Fivo will call you every day at ${timeLabel(time)}.`
-          : "Saved.",
+      const updated = await updateMe(
+        isDemo
+          ? { call_goal_updates: goalUpdates, call_budget_alerts: budgetAlerts }
+          : {
+              phone_number: phone.trim() || null,
+              call_language: language,
+              daily_call_enabled: daily && hasPhone,
+              daily_call_time: time,
+              daily_call_days: days,
+              weekly_review_enabled: review && hasPhone,
+              weekly_review_day: reviewDay,
+              weekly_review_time: reviewTime,
+              call_goal_updates: goalUpdates,
+              call_budget_alerts: budgetAlerts,
+            },
       );
+      onUserChange(updated);
+      setDaily(updated.daily_call_enabled ?? false);
+      setReview(updated.weekly_review_enabled ?? false);
+      setStatus("Saved.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't save call settings");
     } finally {
@@ -128,12 +125,8 @@ export function DailyCallPanel({
     setError(null);
     try {
       const call = await startVoiceCall();
-      if (call.status === "error") {
-        setError(call.error ?? "Couldn't place the call");
-      } else {
-        setStatus("Calling you now. Pick up!");
-      }
-      await refreshCalls();
+      if (call.status === "error") setError(call.error ?? "Couldn't place the call");
+      else setStatus("Calling you now. Pick up!");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't place the call");
     } finally {
@@ -146,48 +139,132 @@ export function DailyCallPanel({
   return (
     <Panel>
       <PanelHeader
-        title="Daily check-in call"
-        subtitle="Fivo calls you once a day to log what you spent. Nothing is saved until you say yes."
+        title="Fivo calls"
+        subtitle="Everything here is opt-in. Nothing is saved until you say yes on the call."
       />
 
-      <View style={styles.body}>
-        <View style={{ gap: 6 }}>
-          <Label>Phone number</Label>
-          <TextField
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="+919876543210"
-            keyboardType="phone-pad"
-            autoComplete="tel"
-            textContentType="telephoneNumber"
-            editable={!saving}
-            testID="daily-call-phone"
-          />
+      {isDemo ? (
+        <View style={styles.body} testID="daily-call-demo">
+          <Meta>
+            Phone calls are off in the demo. Real users choose when Fivo rings them.
+          </Meta>
         </View>
-      </View>
+      ) : (
+        <>
+          <View style={styles.body}>
+            <View style={{ gap: 6 }}>
+              <Label>Phone number</Label>
+              <TextField
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="+919876543210"
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
+                editable={!saving}
+                testID="daily-call-phone"
+              />
+              {!hasPhone ? <Meta>Add your number to turn on the calls below.</Meta> : null}
+            </View>
+          </View>
+          <Row onPress={() => setPicker("language")} testID="daily-call-language">
+            <Text style={styles.rowTitle}>Language</Text>
+            <PickerValue text={languageLabel} />
+          </Row>
 
-      <Row onPress={() => setPicker("language")} testID="daily-call-language">
-        <Text style={styles.rowTitle}>Language</Text>
-        <PickerValue text={languageLabel} />
-      </Row>
-      <Row onPress={() => setPicker("time")} testID="daily-call-time">
+          <Section title="Daily check-in" body="A one-minute call to log the day's spending.">
+            <Switch
+              value={daily && hasPhone}
+              onValueChange={setDaily}
+              disabled={saving || !hasPhone}
+              trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
+              testID="daily-call-enabled"
+              accessibilityLabel="Daily check-in"
+            />
+          </Section>
+          {daily && hasPhone ? (
+            <>
+              <Row onPress={() => setPicker("time")} testID="daily-call-time">
+                <View style={styles.rowMain}>
+                  <Text style={styles.rowTitle}>Call time</Text>
+                  <Meta>{user.timezone || "UTC"}</Meta>
+                </View>
+                <PickerValue text={timeLabel(time)} />
+              </Row>
+              <View style={styles.daysRow} accessibilityLabel="Call days">
+                {WEEKDAYS.map((day, i) => {
+                  const on = !!(days & (1 << i));
+                  return (
+                    <Pressable
+                      key={day}
+                      onPress={() => toggleDay(i)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel={day}
+                      testID={`daily-call-day-${i}`}
+                      style={[styles.dayChip, on && styles.dayChipOn]}
+                    >
+                      <Text style={[styles.dayText, on && styles.dayTextOn]}>{day.slice(0, 2)}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
+
+          <Section
+            title="Weekly review"
+            body="A look back at your week and a goal for the next seven days."
+          >
+            <Switch
+              value={review && hasPhone}
+              onValueChange={setReview}
+              disabled={saving || !hasPhone}
+              trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
+              testID="weekly-review-enabled"
+              accessibilityLabel="Weekly review"
+            />
+          </Section>
+          {review && hasPhone ? (
+            <>
+              <Row onPress={() => setPicker("reviewDay")} testID="weekly-review-day">
+                <Text style={styles.rowTitle}>Day</Text>
+                <PickerValue text={WEEKDAYS[reviewDay]} />
+              </Row>
+              <Row onPress={() => setPicker("reviewTime")} testID="weekly-review-time">
+                <Text style={styles.rowTitle}>Time</Text>
+                <PickerValue text={timeLabel(reviewTime)} />
+              </Row>
+            </>
+          ) : null}
+        </>
+      )}
+
+      <Section title="On calls, Fivo mentions" />
+      <Row>
         <View style={styles.rowMain}>
-          <Text style={styles.rowTitle}>Call time</Text>
-          <Meta>{user.timezone || "UTC"}</Meta>
+          <Text style={styles.rowTitle}>My weekly goal</Text>
+          <Meta>How the goal from your weekly review is going.</Meta>
         </View>
-        <PickerValue text={timeLabel(time)} />
+        <Switch
+          value={goalUpdates}
+          onValueChange={setGoalUpdates}
+          disabled={saving}
+          trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
+          testID="call-goal-updates"
+        />
       </Row>
       <Row>
         <View style={styles.rowMain}>
-          <Text style={styles.rowTitle}>Call me every day</Text>
-          {!trimmed ? <Meta>Add a phone number first.</Meta> : null}
+          <Text style={styles.rowTitle}>Budget heads-up</Text>
+          <Meta>A short warning when a budget is near its limit.</Meta>
         </View>
         <Switch
-          value={enabled && !!trimmed}
-          onValueChange={setEnabled}
-          disabled={saving || !trimmed}
+          value={budgetAlerts}
+          onValueChange={setBudgetAlerts}
+          disabled={saving}
           trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
-          testID="daily-call-enabled"
+          testID="call-budget-alerts"
         />
       </Row>
 
@@ -202,62 +279,25 @@ export function DailyCallPanel({
           </Text>
         ) : null}
         <View style={styles.actions}>
-          <Button
-            title={calling ? "Calling…" : "Call me now"}
-            onPress={onCallNow}
-            disabled={calling || saving || !user.phone_number}
-            style={{ flex: 1 }}
-            testID="daily-call-now"
-          />
+          {!isDemo ? (
+            <Button
+              title={calling ? "Calling…" : "Call me now"}
+              onPress={onCallNow}
+              disabled={calling || saving || !user.phone_number}
+              style={{ flex: 1 }}
+              testID="daily-call-now"
+            />
+          ) : null}
           <Button
             title={saving ? "Saving…" : "Save"}
             variant="primary"
             onPress={onSave}
-            disabled={saving || !dirty}
+            disabled={saving}
             style={{ flex: 1 }}
             testID="daily-call-save"
           />
         </View>
       </View>
-
-      {calls && calls.length > 0 ? (
-        <>
-          <View style={styles.recentHeader}>
-            <Label>Recent calls</Label>
-            <Pressable onPress={() => router.push("/calls" as never)} hitSlop={8}>
-              <Text style={styles.link}>All calls</Text>
-            </Pressable>
-          </View>
-          {calls.slice(0, 3).map((c) => (
-            <Row
-              key={c.id}
-              onPress={() => router.push(callHref(c.id) as never)}
-              testID="daily-call-row"
-            >
-              <View style={styles.rowMain}>
-                <Text style={styles.rowTitle} numberOfLines={1}>
-                  {callWhen(c.created_at)}
-                </Text>
-                <Meta numberOfLines={1}>
-                  {[
-                    callTriggerLabel(c.trigger),
-                    callStatusLabel(c.status),
-                    c.duration_seconds ? formatDuration(c.duration_seconds) : null,
-                    c.expense_count > 0 ? `${c.expense_count} saved` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Meta>
-              </View>
-              <SymbolView
-                name={{ ios: "chevron.right", android: "chevron_right", web: "chevron_right" }}
-                tintColor={colors.onSurfaceVariant}
-                size={13}
-              />
-            </Row>
-          ))}
-        </>
-      ) : null}
 
       <OptionSheet
         title="Language"
@@ -275,7 +315,45 @@ export function DailyCallPanel({
         onSelect={setTime}
         onClose={() => setPicker(null)}
       />
+      <OptionSheet
+        title="Review day"
+        visible={picker === "reviewDay"}
+        options={WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))}
+        selected={String(reviewDay)}
+        onSelect={(v) => setReviewDay(Number(v))}
+        onClose={() => setPicker(null)}
+      />
+      <OptionSheet
+        title="Review time"
+        visible={picker === "reviewTime"}
+        options={TIMES.map((t) => ({ value: t, label: timeLabel(t) }))}
+        selected={reviewTime}
+        onSelect={setReviewTime}
+        onClose={() => setPicker(null)}
+      />
     </Panel>
+  );
+}
+
+function Section({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body?: string;
+  children?: React.ReactNode;
+}) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  return (
+    <View style={styles.section}>
+      <View style={styles.rowMain}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {body ? <Meta>{body}</Meta> : null}
+      </View>
+      {children}
+    </View>
   );
 }
 
@@ -373,6 +451,35 @@ function OptionSheet({
 const makeStyles = (colors: ColorPalette) =>
   StyleSheet.create({
     body: { padding: spacing.lg },
+    section: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.sm,
+      borderTopColor: colors.outlineVariant,
+      borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    sectionTitle: { fontSize: 15, fontWeight: "600", color: colors.onSurface },
+    daysRow: {
+      flexDirection: "row",
+      gap: 6,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.md,
+    },
+    dayChip: {
+      flex: 1,
+      height: 34,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineVariant,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    dayChipOn: { borderColor: colors.onSurface, backgroundColor: colors.surfaceContainerHigh },
+    dayText: { fontSize: 13, fontWeight: "500", color: colors.onSurfaceVariant },
+    dayTextOn: { color: colors.onSurface },
     rowMain: { flex: 1, minWidth: 0, gap: 2 },
     rowTitle: { fontSize: 15, fontWeight: "500", color: colors.onSurface, flexShrink: 1 },
     rowRight: {
@@ -392,17 +499,6 @@ const makeStyles = (colors: ColorPalette) =>
     actions: { flexDirection: "row", gap: spacing.sm },
     statusOk: { color: colors.primary, fontSize: 13, fontWeight: "500" },
     statusErr: { color: colors.error, fontSize: 13, fontWeight: "500" },
-    recentHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.xs,
-      borderTopColor: colors.outlineVariant,
-      borderTopWidth: StyleSheet.hairlineWidth,
-    },
-    link: { fontSize: 13.5, fontWeight: "500", color: colors.onSurface },
     modalBackdrop: {
       flex: 1,
       backgroundColor: "rgba(0,0,0,0.6)",

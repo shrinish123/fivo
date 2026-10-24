@@ -19,10 +19,11 @@ Tap the first call whose status is "Completed".
 Verify the Call screen shows "Saved on this call" and a "Transcript" with chat bubbles.
 Go back twice to return to Profile.
 
-## Daily call settings
+## Call settings
 In Profile, tap "Settings".
-Verify a "Daily check-in call" panel shows a Phone number field, Language, Call time and a "Call me every day" switch.
-Note the time "Call time" shows now.
+Verify a "Fivo calls" panel shows a Phone number field, Language, a "Daily check-in" switch and a "Weekly review" switch, and no "Recent calls" list.
+If the "Daily check-in" switch is off, turn it on. Do not tap "Save" or "Call me now".
+Verify a "Call time" row and day buttons (Mo Tu We Th Fr Sa Su) appear under Daily check-in.
 Tap "Call time" and verify a list of times opens with the current time ticked.
 Tap "9:30 pm" in the list (scroll a little if it isn't visible). Tap nothing else in the list.
-Verify "Call time" now shows "9:30 pm". Do not tap "Save" or "Call me now".
+Verify "Call time" now shows "9:30 pm".
