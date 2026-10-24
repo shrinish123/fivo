@@ -265,6 +265,14 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    if PROD_HOST in args.public_url and settings.bolna_agent_id != PROD_AGENT_ID:
+        print(
+            f"{args.public_url} is prod, but BOLNA_AGENT_ID is "
+            f"{settings.bolna_agent_id or '(empty)'}, not prod's agent; refusing.\n"
+            f"Set BOLNA_AGENT_ID={PROD_AGENT_ID} (backend/.env.production).",
+            file=sys.stderr,
+        )
+        return 1
 
     missing = [
         name
