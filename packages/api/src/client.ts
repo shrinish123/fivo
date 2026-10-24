@@ -580,6 +580,12 @@ export async function listRecentAgentActions(): Promise<AgentRecentAction[]> {
 
 // === Voice ===
 //
+// React Native on Android drops a FormData request without an explicit
+// multipart Content-Type (axios reports "Network Error" and nothing is
+// sent); RN fills in the boundary itself. Browsers are unaffected: axios
+// strips this header for FormData there and the browser sets its own.
+const MULTIPART = { headers: { "Content-Type": "multipart/form-data" } };
+//
 // Parse-then-commit flow. The single /voice/command/parse endpoint
 // handles text, audio, and file inputs uniformly and returns a Draft
 // (no DB writes). /voice/commit then persists the final edited draft.
@@ -602,7 +608,7 @@ export async function parseVoiceCommand(
     const filename = input.filename ?? guessFilename(input.file.type);
     form.append("file", input.file, filename);
   }
-  const res = await http.post("/voice/command/parse", form);
+  const res = await http.post("/voice/command/parse", form, MULTIPART);
   return voiceParseResponse.parse(res.data);
 }
 
@@ -622,7 +628,7 @@ export async function transcribeAudio(
   form.append("audio", blob, filename);
   if (options?.language) form.append("language", options.language);
 
-  const res = await http.post("/voice/transcribe", form);
+  const res = await http.post("/voice/transcribe", form, MULTIPART);
   return voiceTranscriptionResponse.parse(res.data);
 }
 

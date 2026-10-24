@@ -9,7 +9,7 @@ import {
 } from "@fivo/api";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -42,6 +42,8 @@ const TIMES = Array.from({ length: 36 }, (_, i) => {
   const minutes = 6 * 60 + i * 30;
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 });
+
+const PICKER_ROW_HEIGHT = 48;
 
 /** "21:30" → "9:30 pm" */
 function timeLabel(value: string): string {
@@ -311,12 +313,25 @@ function OptionSheet({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const scrollRef = useRef<ScrollView>(null);
+  // Open on the current choice: the time list is 36 rows, and 9 pm sits
+  // far below the fold.
+  const selectedIndex = Math.max(0, options.findIndex((o) => o.value === selected));
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
         <Pressable style={styles.pickerSheet}>
           <PanelHeader title={title} />
-          <ScrollView style={{ maxHeight: 360 }}>
+          <ScrollView
+            ref={scrollRef}
+            style={{ maxHeight: 360 }}
+            onLayout={() =>
+              scrollRef.current?.scrollTo({
+                y: Math.max(0, (selectedIndex - 2) * PICKER_ROW_HEIGHT),
+                animated: false,
+              })
+            }
+          >
             {options.map((opt, i) => {
               const isSelected = opt.value === selected;
               return (
@@ -410,7 +425,7 @@ const makeStyles = (colors: ColorPalette) =>
       justifyContent: "space-between",
       gap: spacing.md,
       paddingHorizontal: spacing.lg,
-      minHeight: 48,
+      height: PICKER_ROW_HEIGHT,
     },
     pickerRowDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
