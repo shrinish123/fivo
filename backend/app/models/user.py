@@ -58,6 +58,19 @@ class User(TimestampMixin, Base):
     call_budget_alerts: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )
+    # The logging streak on Home, mentioned at the end of a call. On by
+    # default (harmless); Settings turns it off.
+    streaks_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    # Opt-in: ring once more, call_retry_minutes after a scheduled call
+    # goes unanswered (call_scheduler.run_due_retries).
+    call_retry_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    call_retry_minutes: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=30, server_default="30"
+    )
 
     # A "Try Fivo" sandbox account (demo_service): seeded, no phone calls,
     # deleted a day after it's made.

@@ -31,6 +31,10 @@ export const userResponse = z.object({
   // What calls mention: weekly goal progress, the budget heads-up.
   call_goal_updates: z.boolean().optional(),
   call_budget_alerts: z.boolean().optional(),
+  // Opt-in: the logging streak, and one retry after a missed call.
+  streaks_enabled: z.boolean().optional(),
+  call_retry_enabled: z.boolean().optional(),
+  call_retry_minutes: z.number().int().optional(),
   weekly_review_enabled: z.boolean().optional(),
   // 0 = Monday … 6 = Sunday.
   weekly_review_day: z.number().int().min(0).max(6).optional(),
@@ -68,6 +72,10 @@ export const userUpdate = z.object({
   // What calls mention: weekly goal progress, the budget heads-up.
   call_goal_updates: z.boolean().optional(),
   call_budget_alerts: z.boolean().optional(),
+  // Opt-in: the logging streak, and one retry after a missed call.
+  streaks_enabled: z.boolean().optional(),
+  call_retry_enabled: z.boolean().optional(),
+  call_retry_minutes: z.union([z.literal(15), z.literal(30), z.literal(60)]).optional(),
   weekly_review_enabled: z.boolean().optional(),
   // 0 = Monday … 6 = Sunday.
   weekly_review_day: z.number().int().min(0).max(6).optional(),

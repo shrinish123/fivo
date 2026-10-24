@@ -31,7 +31,13 @@ from app.core.exceptions import UnauthorizedError
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.voice_call import VoiceCall
-from app.services import bolna_client, demo_service, review_service, voice_call_service
+from app.services import (
+    bolna_client,
+    demo_service,
+    review_service,
+    streak_service,
+    voice_call_service,
+)
 from app.services.voice_call_service import CallToolError
 
 router = APIRouter(prefix="/voice-agent", tags=["voice-agent"])
@@ -364,3 +370,27 @@ async def current_goal(
     return WeeklyGoalResponse.model_validate(
         await review_service.goal_progress(session, user, goal)
     )
+
+
+class StreakDay(BaseModel):
+    date: date
+    # done = logged · missed · off = not a call day · today = not logged yet
+    # · before = before the account existed
+    status: Literal["done", "missed", "off", "today", "before"]
+
+
+class StreakResponse(BaseModel):
+    current: int
+    best: int
+    today_done: bool
+    days: list[StreakDay]
+
+
+@router.get("/streak", response_model=StreakResponse)
+async def current_streak(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> StreakResponse:
+    """Days in a row the user logged something, the best run, and the last
+    two weeks. Shown only when users.streaks_enabled; computed either way."""
+    return StreakResponse.model_validate(await streak_service.get_streak(session, user))

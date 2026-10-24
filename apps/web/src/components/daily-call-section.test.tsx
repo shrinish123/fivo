@@ -91,8 +91,12 @@ describe("DailyCallSection", () => {
     fireEvent.change(screen.getByTestId("weekly-review-time"), {
       target: { value: "18:00" },
     });
-    // Calls skip the budget heads-up.
+    // Calls skip the budget heads-up; ring again after an hour; streak off
+    // (it's on by default).
     fireEvent.click(screen.getByTestId("call-budget-alerts"));
+    fireEvent.click(screen.getByTestId("call-retry-enabled"));
+    fireEvent.change(screen.getByTestId("call-retry-minutes"), { target: { value: "60" } });
+    fireEvent.click(screen.getByTestId("streaks-enabled"));
     fireEvent.click(screen.getByTestId("daily-call-save"));
 
     await waitFor(() =>
@@ -107,6 +111,9 @@ describe("DailyCallSection", () => {
         weekly_review_time: "18:00",
         call_goal_updates: true,
         call_budget_alerts: false,
+        streaks_enabled: false,
+        call_retry_enabled: true,
+        call_retry_minutes: 60,
       }),
     );
     const status = await screen.findByTestId("daily-call-status");
@@ -119,6 +126,9 @@ describe("DailyCallSection", () => {
     expect(screen.getByTestId("daily-call-now")).toBeDisabled();
     expect(screen.getByTestId("daily-call-enabled")).toBeDisabled();
     expect(screen.getByTestId("weekly-review-enabled")).toBeDisabled();
+    expect(screen.getByTestId("call-retry-enabled")).toBeDisabled();
+    // The streak needs no phone.
+    expect(screen.getByTestId("streaks-enabled")).not.toBeDisabled();
     expect(screen.getByTestId("daily-call-enabled")).toHaveAttribute("aria-checked", "false");
   });
 
@@ -141,12 +151,14 @@ describe("DailyCallSection", () => {
 
     expect(screen.getByTestId("daily-call-demo")).toBeInTheDocument();
     expect(screen.queryByTestId("daily-call-phone")).toBeNull();
+    expect(screen.queryByTestId("call-retry-enabled")).toBeNull();
     fireEvent.click(screen.getByTestId("call-goal-updates"));
     fireEvent.click(screen.getByTestId("daily-call-save"));
     await waitFor(() =>
       expect(mockUpdateMe).toHaveBeenCalledWith({
         call_goal_updates: false,
         call_budget_alerts: true,
+        streaks_enabled: true,
       }),
     );
   });

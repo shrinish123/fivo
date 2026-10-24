@@ -249,7 +249,7 @@ async def recap(session: AsyncSession, user: User) -> dict[str, Any]:
     last_progress = await goal_progress(session, user, last) if last else None
 
     # A goal to offer: the top category, about 15% under this week.
-    suggestion = None
+    suggestion: dict[str, Any] | None = None
     if rows and rows[0][0] != "Uncategorized" and rows[0][1] >= 500:
         name, amount = rows[0]
         suggestion = {"category": name, "amount": float(_round_down(amount * Decimal("0.85")))}
@@ -263,7 +263,7 @@ async def recap(session: AsyncSession, user: User) -> dict[str, Any]:
     if top:
         parts.append(
             "Biggest categories: "
-            + ", ".join(f"{t['category']} {_money(t['amount'])}" for t in top)
+            + ", ".join(f"{name} {_money(amount)}" for name, amount in rows[:3])
             + "."
         )
     if biggest:

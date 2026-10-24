@@ -41,6 +41,11 @@ class UserUpdate(BaseModel):
     )
     call_goal_updates: bool | None = None
     call_budget_alerts: bool | None = None
+    streaks_enabled: bool | None = None
+    call_retry_enabled: bool | None = None
+    call_retry_minutes: Literal[15, 30, 60] | None = Field(
+        default=None, description="Minutes after an unanswered call to ring again"
+    )
     weekly_review_enabled: bool | None = None
     weekly_review_day: int | None = Field(default=None, ge=0, le=6, description="0 = Monday")
     weekly_review_time: time | None = Field(
@@ -83,6 +88,9 @@ class UserResponse(BaseModel):
     daily_call_days: int = 127
     call_goal_updates: bool = True
     call_budget_alerts: bool = True
+    streaks_enabled: bool = True
+    call_retry_enabled: bool = False
+    call_retry_minutes: int = 30
     weekly_review_enabled: bool = False
     weekly_review_day: int = 6
     weekly_review_time: time | None = None

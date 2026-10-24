@@ -349,7 +349,8 @@ async def test_call_me_now_dials_with_call_id_and_language(
     assert dialed[0]["recipient_phone_number"] == "+919800000001"
     assert dialed[0]["language"] == "hi"
     assert dialed[0]["user_data"]["fivo_call_id"] == body["id"]
-    assert dialed[0]["user_data"]["today_context"] == "Nothing logged yet today."
+    # Streak is on by default, so its line follows.
+    assert dialed[0]["user_data"]["today_context"].startswith("Nothing logged yet today.")
 
     listed = await client.get("/api/v1/voice-agent/calls")
     assert [c["id"] for c in listed.json()] == [body["id"]]

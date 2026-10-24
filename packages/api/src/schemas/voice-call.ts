@@ -5,7 +5,7 @@ export const voiceCallResponse = z.object({
   id: z.string().uuid(),
   // Agent chat session holding the call's transcript + staged expenses.
   session_id: z.string().uuid().nullable(),
-  trigger: z.enum(["scheduled", "manual", "inbound", "web"]),
+  trigger: z.enum(["scheduled", "retry", "manual", "inbound", "web"]),
   // daily = the evening check-in; review = the weekly review.
   kind: z.enum(["daily", "review"]).default("daily"),
   call_date: z.string(),
@@ -68,4 +68,20 @@ export const weeklyGoalResponse = z.object({
   is_upcoming: z.boolean(),
 });
 export type WeeklyGoalResponse = z.infer<typeof weeklyGoalResponse>;
+
+// GET /voice-agent/streak — days in a row with something logged, the best
+// run, and the last 14 days (oldest first). "off" = not a call day,
+// "before" = before the account existed.
+export const streakResponse = z.object({
+  current: z.number().int(),
+  best: z.number().int(),
+  today_done: z.boolean(),
+  days: z.array(
+    z.object({
+      date: z.string(),
+      status: z.enum(["done", "missed", "off", "today", "before"]),
+    }),
+  ),
+});
+export type StreakResponse = z.infer<typeof streakResponse>;
 

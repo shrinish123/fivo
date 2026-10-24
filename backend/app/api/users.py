@@ -27,6 +27,7 @@ async def update_me(
         update_data.get("phone_number")
         or update_data.get("daily_call_enabled")
         or update_data.get("weekly_review_enabled")
+        or update_data.get("call_retry_enabled")
     ):
         raise ForbiddenError("Phone calls are off in the demo. Try Talk to Fivo instead.")
     phone = update_data.get("phone_number")

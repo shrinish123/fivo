@@ -119,7 +119,7 @@ async def create_call(
     session: AsyncSession,
     user: User,
     *,
-    trigger: Literal["scheduled", "manual", "inbound", "web"],
+    trigger: Literal["scheduled", "retry", "manual", "inbound", "web"],
     kind: Literal["daily", "review"] = "daily",
     now: datetime | None = None,
 ) -> VoiceCall:
@@ -387,7 +387,7 @@ async def _budget_alerts(session: AsyncSession, user: User) -> list[dict[str, An
 
 
 async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
-    from app.services import review_service  # imports this module
+    from app.services import review_service, streak_service  # import this module
 
     logged = await _todays_transactions(session, user)
     staged = await _staged_items(session, call)
@@ -411,6 +411,14 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
             "Due soon: " + ", ".join(f"{d['merchant']} {_money(d['amount'])}" for d in due) + "."
         )
     goal = await review_service.goal_line(session, user) if user.call_goal_updates else None
+    streak = await streak_service.streak_line(session, user) if user.streaks_enabled else None
+    if streak:
+        parts.append(streak)
+    if user.call_retry_enabled and await streak_service.missed_yesterday(session, user):
+        parts.append(
+            "Yesterday has nothing logged. Once today's spends are saved, offer once to add"
+            " yesterday's (stage them with day 'yesterday')."
+        )
     if goal:
         parts.append(goal)
     if alerts:

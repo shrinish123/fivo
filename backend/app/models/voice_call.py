@@ -37,7 +37,8 @@ class VoiceCall(TimestampMixin, Base):
     __tablename__ = "voice_calls"
     __table_args__ = (
         CheckConstraint(
-            "trigger IN ('scheduled','manual','inbound','web')", name="ck_voice_calls_trigger"
+            "trigger IN ('scheduled','manual','inbound','web','retry')",
+            name="ck_voice_calls_trigger",
         ),
         CheckConstraint("kind IN ('daily','review')", name="ck_voice_calls_kind"),
         # At most one scheduled call per user per local day — the
@@ -50,6 +51,15 @@ class VoiceCall(TimestampMixin, Base):
             unique=True,
             postgresql_where=text("trigger = 'scheduled'"),
         ),
+        # …and at most one retry of it (call_scheduler.run_due_retries).
+        Index(
+            "uq_voice_calls_retry_per_day",
+            "user_id",
+            "call_date",
+            "kind",
+            unique=True,
+            postgresql_where=text("trigger = 'retry'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
@@ -61,7 +71,8 @@ class VoiceCall(TimestampMixin, Base):
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True
     )
-    # scheduled | manual | inbound | web
+    # scheduled | manual | inbound | web | retry (a scheduled call nobody
+    # picked up, rung once more)
     trigger: Mapped[str] = mapped_column(String(10), nullable=False)
     # daily = the evening check-in; review = the weekly recap + goal call.
     kind: Mapped[str] = mapped_column(

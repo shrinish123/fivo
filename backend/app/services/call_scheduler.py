@@ -7,7 +7,8 @@ users whose local call time has arrived and dials each one once.
 "Once per day" is enforced by the database, not by this loop: the
 ``uq_voice_calls_scheduled_per_day`` partial unique index rejects a second
 scheduled row for the same user + local date, so overlapping ticks,
-restarts, or two instances can't double-call anyone.
+restarts, or two instances can't double-call anyone. Retries of a missed
+call lean on ``uq_voice_calls_retry_per_day`` the same way.
 """
 
 from __future__ import annotations
@@ -16,12 +17,13 @@ import asyncio
 import logging
 from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import async_session_factory
 from app.models.user import User
+from app.models.voice_call import VoiceCall
 from app.services import bolna_client, voice_call_service
 
 logger = logging.getLogger(__name__)
@@ -93,7 +95,7 @@ async def run_due_calls(session: AsyncSession, now: datetime | None = None) -> i
         await session.commit()
         await voice_call_service.dial(session, call, user)
         placed += 1
-    return placed + await run_due_reviews(session, now)
+    return placed + await run_due_reviews(session, now) + await run_due_retries(session, now)
 
 
 async def run_due_reviews(session: AsyncSession, now: datetime) -> int:
@@ -125,6 +127,70 @@ async def run_due_reviews(session: AsyncSession, now: datetime) -> int:
             continue  # already reviewed today
         await session.commit()
         await voice_call_service.dial(session, call, user)
+        placed += 1
+    return placed
+
+
+# Outcomes worth a second ring. "canceled"/"stopped" mean someone hung up
+# or stopped it; "error"/"balance-low" won't fix themselves in 30 minutes.
+RETRY_ON = frozenset({"no-answer", "busy", "failed"})
+# No retry rings at or after this local time.
+LATEST_RETRY = time(23, 0)
+# A call still "dialing" this long after it was placed lost its final
+# webhook; ask Bolna how it ended before deciding on a retry.
+STALE_DIALING = timedelta(minutes=3)
+
+
+async def run_due_retries(session: AsyncSession, now: datetime) -> int:
+    """Ring once more for today's scheduled calls that went unanswered,
+    call_retry_minutes after they ended. Opt-in (users.call_retry_enabled);
+    one retry per call, never at or after LATEST_RETRY."""
+    rows = (
+        await session.execute(
+            select(VoiceCall, User)
+            .join(User, User.id == VoiceCall.user_id)
+            .where(
+                User.is_active.is_(True),
+                User.call_retry_enabled.is_(True),
+                User.phone_number.is_not(None),
+                VoiceCall.trigger == "scheduled",
+                VoiceCall.created_at >= now - timedelta(days=1),
+                or_(
+                    VoiceCall.status.in_(RETRY_ON),
+                    (VoiceCall.status == "dialing") & (VoiceCall.created_at < now - STALE_DIALING),
+                ),
+            )
+        )
+    ).all()
+
+    placed = 0
+    for call, user in rows:
+        local = voice_call_service.local_now(user, now)
+        if call.call_date != local.date() or local.time() >= LATEST_RETRY:
+            continue
+        enabled = user.weekly_review_enabled if call.kind == "review" else user.daily_call_enabled
+        if not enabled:
+            continue
+        if call.status == "dialing":
+            await voice_call_service.sync_from_bolna(session, call)
+            await session.commit()
+            if call.status not in RETRY_ON:
+                continue
+        if now < call.updated_at + timedelta(minutes=user.call_retry_minutes):
+            continue
+        try:
+            async with session.begin_nested():
+                retry = await voice_call_service.create_call(
+                    session,
+                    user,
+                    trigger="retry",
+                    kind="review" if call.kind == "review" else "daily",
+                    now=now,
+                )
+        except IntegrityError:
+            continue  # already retried today
+        await session.commit()
+        await voice_call_service.dial(session, retry, user)
         placed += 1
     return placed
 

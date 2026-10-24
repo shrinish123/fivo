@@ -14,6 +14,7 @@ const LANGUAGES: Array<{ value: CallLanguage; label: string }> = [
 // Monday first, matching the API (weekday 0 = Monday; daily_call_days bit 0).
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const EVERY_DAY = 0b1111111;
+const RETRY_MINUTES = [15, 30, 60] as const;
 const WEEKDAYS_ONLY = 0b0011111;
 
 /** "21:30:00" → "21:30" for <input type="time">. */
@@ -48,6 +49,9 @@ export function DailyCallSection() {
   const [reviewTime, setReviewTime] = useState("19:00");
   const [goalUpdates, setGoalUpdates] = useState(true);
   const [budgetAlerts, setBudgetAlerts] = useState(true);
+  const [streaks, setStreaks] = useState(true);
+  const [retry, setRetry] = useState(false);
+  const [retryMinutes, setRetryMinutes] = useState(30);
   const [saving, setSaving] = useState(false);
   const [calling, setCalling] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -65,6 +69,9 @@ export function DailyCallSection() {
     setReviewTime(toInputTime(user.weekly_review_time, "19:00"));
     setGoalUpdates(user.call_goal_updates ?? true);
     setBudgetAlerts(user.call_budget_alerts ?? true);
+    setStreaks(user.streaks_enabled ?? true);
+    setRetry(user.call_retry_enabled ?? false);
+    setRetryMinutes(user.call_retry_minutes ?? 30);
   }, [user]);
 
   const isDemo = !!user?.is_demo;
@@ -83,7 +90,11 @@ export function DailyCallSection() {
     try {
       const updated = await updateMe(
         isDemo
-          ? { call_goal_updates: goalUpdates, call_budget_alerts: budgetAlerts }
+          ? {
+              call_goal_updates: goalUpdates,
+              call_budget_alerts: budgetAlerts,
+              streaks_enabled: streaks,
+            }
           : {
               phone_number: phone.trim() || null,
               call_language: language,
@@ -95,6 +106,9 @@ export function DailyCallSection() {
               weekly_review_time: reviewTime,
               call_goal_updates: goalUpdates,
               call_budget_alerts: budgetAlerts,
+              streaks_enabled: streaks,
+              call_retry_enabled: retry && hasPhone,
+              call_retry_minutes: retryMinutes as 15 | 30 | 60,
             },
       );
       setUser(updated);
@@ -285,8 +299,54 @@ export function DailyCallSection() {
                 </Field>
               </div>
             </Group>
+
+            <Group
+              title="Missed calls"
+              description="If you don't pick up a daily check-in or review, Fivo rings once more (never after 11 pm), and the next call offers to catch up on a day with nothing logged."
+              toggle={
+                <Toggle
+                  checked={retry}
+                  onChange={setRetry}
+                  disabled={saving || !hasPhone}
+                  testId="call-retry-enabled"
+                  label="Ring again if I miss a call"
+                />
+              }
+            >
+              <div className={retry ? "" : "opacity-50"}>
+                <Field label="Ring again after">
+                  <select
+                    value={retryMinutes}
+                    onChange={(e) => setRetryMinutes(Number(e.target.value))}
+                    disabled={saving || !retry}
+                    data-testid="call-retry-minutes"
+                    className="ui-input !w-40"
+                  >
+                    {RETRY_MINUTES.map((m) => (
+                      <option key={m} value={m}>
+                        {m === 60 ? "1 hour" : `${m} minutes`}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            </Group>
           </>
         )}
+
+        <Group
+          title="Streak"
+          description="Count the days in a row you log something. It shows on Home, and Fivo mentions it as a call wraps up. Days you've chosen no call don't break it."
+          toggle={
+            <Toggle
+              checked={streaks}
+              onChange={setStreaks}
+              disabled={saving}
+              testId="streaks-enabled"
+              label="Streak"
+            />
+          }
+        />
 
         <Group title="On calls, Fivo mentions">
           <div className="flex flex-col gap-3">
@@ -360,11 +420,11 @@ function Group({
   title: string;
   description?: string;
   toggle?: React.ReactNode;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <div className="border-t border-outline-variant px-4 py-4 first:border-t-0">
-      <div className="mb-3 flex items-start justify-between gap-3">
+      <div className={`flex items-start justify-between gap-3 ${children ? "mb-3" : ""}`}>
         <div className="min-w-0">
           <h3 className="text-[14px] font-medium text-on-surface">{title}</h3>
           {description && <p className="ui-meta mt-0.5">{description}</p>}
