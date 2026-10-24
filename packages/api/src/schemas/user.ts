@@ -3,7 +3,7 @@ import { z } from "zod";
 // Languages the Bolna call agent is configured for (mirrors the backend's
 // CallLanguage).
 // Matches backend app/agent/languages.py and the Bolna agent's languages.
-export const callLanguage = z.enum(["en", "hi", "mr", "ta", "bn"]);
+export const callLanguage = z.enum(["en", "hi", "mr", "ta", "bn", "te"]);
 export type CallLanguage = z.infer<typeof callLanguage>;
 
 export const userResponse = z.object({
@@ -34,6 +34,8 @@ export const userResponse = z.object({
   // What calls mention: weekly goal progress, the budget heads-up.
   call_goal_updates: z.boolean().optional(),
   call_budget_alerts: z.boolean().optional(),
+  call_budget_edits: z.boolean().optional(),
+  call_stats_enabled: z.boolean().optional(),
   // Opt-in: the logging streak, and one retry after a missed call.
   streaks_enabled: z.boolean().optional(),
   call_retry_enabled: z.boolean().optional(),
@@ -75,6 +77,8 @@ export const userUpdate = z.object({
   // What calls mention: weekly goal progress, the budget heads-up.
   call_goal_updates: z.boolean().optional(),
   call_budget_alerts: z.boolean().optional(),
+  call_budget_edits: z.boolean().optional(),
+  call_stats_enabled: z.boolean().optional(),
   // Opt-in: the logging streak, and one retry after a missed call.
   streaks_enabled: z.boolean().optional(),
   call_retry_enabled: z.boolean().optional(),

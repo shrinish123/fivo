@@ -13,12 +13,14 @@ export {
   webCallResponse,
   weeklyGoalResponse,
   streakResponse,
+  callStatsResponse,
   type CallKind,
   type VoiceCallDetailResponse,
   type VoiceCallResponse,
   type WebCallResponse,
   type WeeklyGoalResponse,
   type StreakResponse,
+  type CallStatsResponse,
 } from "./schemas/voice-call";
 
 export {
@@ -175,6 +177,7 @@ export {
   deleteLoan,
   payLoan,
   getStreak,
+  getCallStats,
   cancelWebCall,
   listVoiceCalls,
   getVoiceCall,

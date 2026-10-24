@@ -85,3 +85,19 @@ export const streakResponse = z.object({
 });
 export type StreakResponse = z.infer<typeof streakResponse>;
 
+
+// GET /voice-agent/stats — the last 30 days of calls: how many rang, how
+// many were picked up, length, items saved per call, days with something
+// logged. Shown on Calls when the user turns it on in Settings.
+export const callStatsResponse = z.object({
+  days: z.number().int(),
+  calls: z.number().int(),
+  answered: z.number().int(),
+  answer_rate: z.number().nullable(),
+  avg_seconds: z.number().int().nullable(),
+  items_logged: z.number().int(),
+  items_per_call: z.number().nullable(),
+  days_logged: z.number().int(),
+  by_kind: z.record(z.string(), z.number().int()),
+});
+export type CallStatsResponse = z.infer<typeof callStatsResponse>;

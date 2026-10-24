@@ -97,6 +97,9 @@ describe("DailyCallSection", () => {
     fireEvent.click(screen.getByTestId("call-retry-enabled"));
     fireEvent.change(screen.getByTestId("call-retry-minutes"), { target: { value: "60" } });
     fireEvent.click(screen.getByTestId("streaks-enabled"));
+    // Both off by default: budgets by voice, call stats.
+    fireEvent.click(screen.getByTestId("call-budget-edits"));
+    fireEvent.click(screen.getByTestId("call-stats-enabled"));
     fireEvent.click(screen.getByTestId("daily-call-save"));
 
     await waitFor(() =>
@@ -112,6 +115,8 @@ describe("DailyCallSection", () => {
         call_goal_updates: true,
         call_budget_alerts: false,
         streaks_enabled: false,
+        call_budget_edits: true,
+        call_stats_enabled: true,
         call_retry_enabled: true,
         call_retry_minutes: 60,
       }),
@@ -159,6 +164,8 @@ describe("DailyCallSection", () => {
         call_goal_updates: false,
         call_budget_alerts: true,
         streaks_enabled: true,
+        call_budget_edits: false,
+        call_stats_enabled: false,
       }),
     );
   });

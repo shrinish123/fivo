@@ -8,7 +8,7 @@ const STEPS: Array<{ icon: string; title: string; body: string; href: string; ct
   {
     icon: "call",
     title: "Talk to Fivo",
-    body: "The call Fivo makes every evening, in your browser. Say “auto 80, chai 20”.",
+    body: "The call Fivo makes every evening, in your browser. Say “auto 80, chai 20”, or “make my food budget 3,000”.",
     href: "/talk",
     cta: "Start a call",
   },

@@ -27,6 +27,7 @@ const LANGUAGES: Array<{ value: CallLanguage; label: string }> = [
   { value: "mr", label: "Marathi · मराठी" },
   { value: "ta", label: "Tamil · தமிழ்" },
   { value: "bn", label: "Bengali · বাংলা" },
+  { value: "te", label: "Telugu · తెలుగు" },
 ];
 
 // Monday first, matching the API (weekday 0 = Monday; daily_call_days bit 0).
@@ -84,6 +85,8 @@ export function DailyCallPanel({
   const [goalUpdates, setGoalUpdates] = useState(user.call_goal_updates ?? true);
   const [budgetAlerts, setBudgetAlerts] = useState(user.call_budget_alerts ?? true);
   const [streaks, setStreaks] = useState(user.streaks_enabled ?? true);
+  const [budgetEdits, setBudgetEdits] = useState(user.call_budget_edits ?? false);
+  const [stats, setStats] = useState(user.call_stats_enabled ?? false);
   const [retry, setRetry] = useState(user.call_retry_enabled ?? false);
   const [retryMinutes, setRetryMinutes] = useState(user.call_retry_minutes ?? 30);
   const [saving, setSaving] = useState(false);
@@ -110,6 +113,8 @@ export function DailyCallPanel({
               call_goal_updates: goalUpdates,
               call_budget_alerts: budgetAlerts,
               streaks_enabled: streaks,
+              call_budget_edits: budgetEdits,
+              call_stats_enabled: stats,
             }
           : {
               phone_number: phone.trim() || null,
@@ -123,6 +128,8 @@ export function DailyCallPanel({
               call_goal_updates: goalUpdates,
               call_budget_alerts: budgetAlerts,
               streaks_enabled: streaks,
+              call_budget_edits: budgetEdits,
+              call_stats_enabled: stats,
               call_retry_enabled: retry && hasPhone,
               call_retry_minutes: retryMinutes as 15 | 30 | 60,
             },
@@ -185,6 +192,7 @@ export function DailyCallPanel({
                 testID="daily-call-phone"
               />
               {!hasPhone ? <Meta>Add your number to turn on the calls below.</Meta> : null}
+              <Meta>Calls start in your language; speak another mid-call and Fivo switches.</Meta>
             </View>
           </View>
           <Row onPress={() => setPicker("language")} testID="daily-call-language">
@@ -323,6 +331,35 @@ export function DailyCallPanel({
           testID="call-budget-alerts"
         />
       </Row>
+
+      <Section title="On calls, Fivo can" />
+      <Row>
+        <View style={styles.rowMain}>
+          <Text style={styles.rowTitle}>Change my budgets</Text>
+          <Meta>Say “make my food budget ₹3,000”; saved after your yes.</Meta>
+        </View>
+        <Switch
+          value={budgetEdits}
+          onValueChange={setBudgetEdits}
+          disabled={saving}
+          trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
+          testID="call-budget-edits"
+        />
+      </Row>
+
+      <Section
+        title="Call stats"
+        body="On Calls: calls picked up, call length, saved per call, days logged."
+      >
+        <Switch
+          value={stats}
+          onValueChange={setStats}
+          disabled={saving}
+          trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
+          testID="call-stats-enabled"
+          accessibilityLabel="Call stats"
+        />
+      </Section>
 
       <View style={styles.footer}>
         {status ? (

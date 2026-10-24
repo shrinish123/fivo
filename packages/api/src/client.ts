@@ -119,12 +119,14 @@ import {
   webCallResponse,
   weeklyGoalResponse,
   streakResponse,
+  callStatsResponse,
   type CallKind,
   type VoiceCallDetailResponse,
   type VoiceCallResponse,
   type WebCallResponse,
   type WeeklyGoalResponse,
   type StreakResponse,
+  type CallStatsResponse,
 } from "./schemas/voice-call";
 import { clearTokens, getAccessToken, setTokens } from "./tokens";
 
@@ -305,6 +307,11 @@ export function startWebCall(kind: CallKind = "daily"): Promise<WebCallResponse>
 /** Logging streak: current, best, last 14 days. */
 export function getStreak(): Promise<StreakResponse> {
   return request("/voice-agent/streak", { schema: streakResponse });
+}
+
+/** The last 30 days of calls: answer rate, length, items per call. */
+export function getCallStats(): Promise<CallStatsResponse> {
+  return request("/voice-agent/stats", { schema: callStatsResponse });
 }
 
 /** The goal from the latest weekly review, with progress; null if none. */

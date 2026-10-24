@@ -1,7 +1,9 @@
 import {
   ApiError,
+  getCallStats,
   getMe,
   listVoiceCalls,
+  type CallStatsResponse,
   type VoiceCallResponse,
 } from "@fivo/api";
 import { Stack, useRouter } from "expo-router";
@@ -17,7 +19,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { Button, Chip, Meta, Panel, Row } from "@/components/ui";
+import { Button, Chip, Meta, Panel, PanelHeader, Row } from "@/components/ui";
 import {
   callHref,
   callLabel,
@@ -36,6 +38,8 @@ export default function CallsScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [calls, setCalls] = useState<VoiceCallResponse[] | null>(null);
   const [currency, setCurrency] = useState("INR");
+  // Settings → Call stats (opt-in).
+  const [stats, setStats] = useState<CallStatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -51,7 +55,10 @@ export default function CallsScreen() {
   useEffect(() => {
     void load();
     getMe()
-      .then((u) => setCurrency(u.preferred_currency || "INR"))
+      .then((u) => {
+        setCurrency(u.preferred_currency || "INR");
+        if (u.call_stats_enabled) return getCallStats().then(setStats);
+      })
       .catch(() => {});
   }, [load]);
 
@@ -83,6 +90,8 @@ export default function CallsScreen() {
           }
         >
           <Meta>Every check-in call: what you said and what got saved.</Meta>
+
+          {stats ? <CallStats stats={stats} /> : null}
 
           {error ? (
             <Text style={styles.error}>{error}</Text>
@@ -118,6 +127,43 @@ export default function CallsScreen() {
         </ScrollView>
       </SafeAreaView>
     </>
+  );
+}
+
+/** The last 30 days in four numbers (web: CallStatsCard). */
+function CallStats({ stats }: { stats: CallStatsResponse }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const tiles = [
+    {
+      label: "Calls picked up",
+      value: stats.answer_rate == null ? "—" : `${Math.round(stats.answer_rate * 100)}%`,
+      note: `${stats.answered} of ${stats.calls}`,
+    },
+    {
+      label: "Average call",
+      value: stats.avg_seconds == null ? "—" : formatDuration(stats.avg_seconds),
+    },
+    {
+      label: "Saved per call",
+      value: stats.items_per_call == null ? "—" : String(stats.items_per_call),
+      note: `${stats.items_logged} in all`,
+    },
+    { label: "Days logged", value: String(stats.days_logged), note: `of ${stats.days}` },
+  ];
+  return (
+    <Panel testID="call-stats">
+      <PanelHeader title={`Last ${stats.days} days`} />
+      <View style={styles.tiles}>
+        {tiles.map((t) => (
+          <View key={t.label} style={styles.tile}>
+            <Meta>{t.label}</Meta>
+            <Text style={styles.tileValue}>{t.value}</Text>
+            {t.note ? <Meta>{t.note}</Meta> : null}
+          </View>
+        ))}
+      </View>
+    </Panel>
   );
 }
 
@@ -181,4 +227,19 @@ const makeStyles = (colors: ColorPalette) =>
     rowMain: { flex: 1, minWidth: 0, gap: 2 },
     rowTitle: { fontSize: 15, fontWeight: "500", color: colors.onSurface },
     error: { color: colors.error, fontSize: 13, fontWeight: "500" },
+    tiles: { flexDirection: "row", flexWrap: "wrap" },
+    tile: {
+      width: "50%",
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      gap: 2,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineVariant,
+    },
+    tileValue: {
+      fontSize: 20,
+      fontWeight: "600",
+      color: colors.onSurface,
+      fontVariant: ["tabular-nums"],
+    },
   });

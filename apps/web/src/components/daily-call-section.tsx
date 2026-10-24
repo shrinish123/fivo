@@ -12,6 +12,7 @@ const LANGUAGES: Array<{ value: CallLanguage; label: string }> = [
   { value: "mr", label: "Marathi · मराठी" },
   { value: "ta", label: "Tamil · தமிழ்" },
   { value: "bn", label: "Bengali · বাংলা" },
+  { value: "te", label: "Telugu · తెలుగు" },
 ];
 
 // Monday first, matching the API (weekday 0 = Monday; daily_call_days bit 0).
@@ -37,8 +38,9 @@ function describeDays(mask: number): string {
 /**
  * Settings for Fivo's calls. Every call feature is opt-in: the daily
  * check-in (time + which days), the weekly review (day + time), and what
- * calls mention (weekly goal progress, budget heads-up). Past calls live
- * on the Calls page, not here.
+ * calls mention (weekly goal progress, budget heads-up), what calls may
+ * change (budgets), and the call stats on Calls. Past calls live on the
+ * Calls page, not here.
  */
 export function DailyCallSection() {
   const { user, setUser } = useUser();
@@ -53,6 +55,8 @@ export function DailyCallSection() {
   const [goalUpdates, setGoalUpdates] = useState(true);
   const [budgetAlerts, setBudgetAlerts] = useState(true);
   const [streaks, setStreaks] = useState(true);
+  const [budgetEdits, setBudgetEdits] = useState(false);
+  const [stats, setStats] = useState(false);
   const [retry, setRetry] = useState(false);
   const [retryMinutes, setRetryMinutes] = useState(30);
   const [saving, setSaving] = useState(false);
@@ -73,6 +77,8 @@ export function DailyCallSection() {
     setGoalUpdates(user.call_goal_updates ?? true);
     setBudgetAlerts(user.call_budget_alerts ?? true);
     setStreaks(user.streaks_enabled ?? true);
+    setBudgetEdits(user.call_budget_edits ?? false);
+    setStats(user.call_stats_enabled ?? false);
     setRetry(user.call_retry_enabled ?? false);
     setRetryMinutes(user.call_retry_minutes ?? 30);
   }, [user]);
@@ -97,6 +103,8 @@ export function DailyCallSection() {
               call_goal_updates: goalUpdates,
               call_budget_alerts: budgetAlerts,
               streaks_enabled: streaks,
+              call_budget_edits: budgetEdits,
+              call_stats_enabled: stats,
             }
           : {
               phone_number: phone.trim() || null,
@@ -110,6 +118,8 @@ export function DailyCallSection() {
               call_goal_updates: goalUpdates,
               call_budget_alerts: budgetAlerts,
               streaks_enabled: streaks,
+              call_budget_edits: budgetEdits,
+              call_stats_enabled: stats,
               call_retry_enabled: retry && hasPhone,
               call_retry_minutes: retryMinutes as 15 | 30 | 60,
             },
@@ -203,8 +213,11 @@ export function DailyCallSection() {
                   </select>
                 </Field>
               </div>
+              <p className="ui-meta mt-2">
+                Calls start in this language. Speak another one mid-call and Fivo switches.
+              </p>
               {!hasPhone && (
-                <p className="ui-meta mt-2">Add your number to turn on the calls below.</p>
+                <p className="ui-meta mt-1">Add your number to turn on the calls below.</p>
               )}
             </Group>
 
@@ -371,6 +384,31 @@ export function DailyCallSection() {
             />
           </div>
         </Group>
+
+        <Group title="On calls, Fivo can">
+          <Check
+            checked={budgetEdits}
+            onChange={setBudgetEdits}
+            disabled={saving}
+            testId="call-budget-edits"
+            title="Change my budgets"
+            body="Say “make my food budget ₹3,000” and Fivo reads it back, then saves it after your yes."
+          />
+        </Group>
+
+        <Group
+          title="Call stats"
+          description="On the Calls page: how many calls you picked up, how long they ran, what got saved per call, and days logged — the last 30 days."
+          toggle={
+            <Toggle
+              checked={stats}
+              onChange={setStats}
+              disabled={saving}
+              testId="call-stats-enabled"
+              label="Call stats"
+            />
+          }
+        />
 
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant px-4 py-3">
           {status && (

@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
+import { CallStatsCard } from "@/components/call-stats-card";
 import { PageHeader } from "@/components/page-header";
 import { useUser } from "@/components/user-provider";
 import { useApi } from "@/hooks/use-api";
@@ -26,7 +27,14 @@ function callWhen(iso: string): string {
   });
 }
 
-const LANGUAGE_LABEL: Record<string, string> = { en: "English", hi: "Hindi" };
+const LANGUAGE_LABEL: Record<string, string> = {
+  en: "English",
+  hi: "Hindi",
+  mr: "Marathi",
+  ta: "Tamil",
+  bn: "Bengali",
+  te: "Telugu",
+};
 
 export default function CallsPage() {
   // useSearchParams needs a Suspense boundary under static export.
@@ -71,6 +79,8 @@ function CallsView() {
           </>
         }
       />
+
+      <CallStatsCard />
 
       {calls.error ? (
         <p className="text-[13px] text-error">{calls.error}</p>
