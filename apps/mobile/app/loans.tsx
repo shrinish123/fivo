@@ -281,7 +281,7 @@ function AddLoan({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
         <TextField
           value={name}
           onChangeText={setName}
-          placeholder={isCard ? "HDFC Millennia" : "Ujjivan group loan"}
+          placeholder={isCard ? "Shakti Platinum card" : "Sahyog group loan"}
           testID="loan-name"
         />
       </View>

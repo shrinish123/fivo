@@ -22,6 +22,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { DailyCallPanel } from "@/components/DailyCallPanel";
+import { SharingPanel } from "@/components/SharingPanel";
 import { Button, Chip, Meta, Panel, PanelHeader, Row } from "@/components/ui";
 import { resetOnboardingCheck } from "@/lib/onboarding-gate";
 import {
@@ -216,6 +217,7 @@ export default function SettingsScreen() {
               </Panel>
 
               <DailyCallPanel user={user} onUserChange={setUser} />
+              <SharingPanel />
 
               <Panel>
                 <PanelHeader
