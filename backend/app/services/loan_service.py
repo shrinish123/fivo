@@ -363,9 +363,11 @@ async def record_promise(
     return {"ok": True, "summary": summary}
 
 
-async def reminder_context(session: AsyncSession, user: User) -> tuple[str, str, str]:
-    """(summary, Hindi opener, English opener) for a reminder call: the dues
-    line, and an opener naming the nearest due."""
+async def reminder_context(session: AsyncSession, user: User, language: str) -> tuple[str, str]:
+    """(summary, opener) for a reminder call: the dues line, and an opener
+    naming the nearest due in the call's language ("" when nothing's due)."""
+    from app.agent import languages
+
     today = local_now(user).date()
     loans = [
         loan
@@ -374,22 +376,10 @@ async def reminder_context(session: AsyncSession, user: User) -> tuple[str, str,
     ]
     summary = await dues_line(session, user) or "No loan or card dues in the next three days."
     if not loans:
-        return summary, "", ""
+        return summary, ""
     first = loans[0]
     _, days = status_of(first, today)
-    amount = _money(first.amount_due)
-    en = (
-        f"Quick reminder — your {first.name} {_what(first)} of {amount} is {_when(days)}. "
-        "Will you be able to pay it?"
+    opener = languages.reminder_opener(
+        language, first.name, _money(first.amount_due), days, card=first.kind == "credit_card"
     )
-    hi_when = (
-        "कल है"
-        if days == 1
-        else "आज है"
-        if days == 0
-        else f"{-days} दिन से बाकी है"
-        if days < 0
-        else f"{days} दिन में है"
-    )
-    hi = f"एक छोटी सी याद — आपकी {first.name} की {amount} की EMI {hi_when}। भर पाएँगे?"
-    return summary, hi, en
+    return summary, opener

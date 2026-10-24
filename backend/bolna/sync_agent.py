@@ -30,6 +30,7 @@ from typing import Any
 
 import httpx
 
+from app.agent.languages import PROMPT_NAMES
 from app.config import settings
 
 HERE = Path(__file__).parent
@@ -211,6 +212,7 @@ def _api_tools(public_url: str) -> dict[str, Any]:
 def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, Any]:
     prompt_en = (HERE / "prompt_en.md").read_text()
     prompt_hi = (HERE / "prompt_hi.md").read_text()
+    lang_rule = (HERE / "prompt_lang.md").read_text()
     task = {
         "task_type": "conversation",
         "toolchain": {
@@ -258,6 +260,21 @@ def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, 
                         "handoff_message": "ठीक है, हिंदी में बात करते हैं।",
                         "agent_name": "Fivo",
                     },
+                    **{
+                        code: {
+                            "transcriber": {"language": code, "model": TRANSCRIBER_MODEL},
+                            "synthesizer": {
+                                "provider": "sarvam",
+                                "provider_config": {**VOICE, "language": code},
+                            },
+                            "system_prompt": lang_rule.replace("<<LANGUAGE>>", name).replace(
+                                "<<SCRIPT>>", script
+                            )
+                            + prompt_en,
+                            "agent_name": "Fivo",
+                        }
+                        for code, (name, script) in PROMPT_NAMES.items()
+                    },
                 },
             },
         },
@@ -270,7 +287,8 @@ def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, 
     return {
         "agent_config": {
             "agent_name": name,
-            "agent_welcome_message": "Hi {user_name}, Fivo here! {opener}",
+            # Both rendered per call, in the call's language (app/agent/languages.py).
+            "agent_welcome_message": "{greeting} {opener}",
             "webhook_url": (
                 f"{public_url}/api/v1/voice-agent/webhook?token={settings.bolna_tool_token}"
             ),

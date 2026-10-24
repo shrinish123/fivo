@@ -24,6 +24,9 @@ import { radius, spacing, useTheme, type ColorPalette } from "@/lib/theme";
 const LANGUAGES: Array<{ value: CallLanguage; label: string }> = [
   { value: "en", label: "English" },
   { value: "hi", label: "Hindi / Hinglish" },
+  { value: "mr", label: "Marathi · मराठी" },
+  { value: "ta", label: "Tamil · தமிழ்" },
+  { value: "bn", label: "Bengali · বাংলা" },
 ];
 
 // Monday first, matching the API (weekday 0 = Monday; daily_call_days bit 0).

@@ -299,13 +299,10 @@ async def recap(session: AsyncSession, user: User) -> dict[str, Any]:
 
 
 def review_opener(data: dict[str, Any], language: str) -> str:
+    from app.agent import languages
+
     top = data["top"][0]["category"] if data["top"] else None
-    total = _money(data["total"])
-    if language == "hi":
-        lead = f"इस हफ़्ते {total} रुपये खर्च हुए" + (f", सबसे ज़्यादा {top} पर" if top else "")
-        return f"{lead}। हफ़्ता कैसा रहा?"
-    lead = f"Your week in one line: {total} rupees spent" + (f", mostly on {top}" if top else "")
-    return f"{lead}. How did the week feel?"
+    return languages.review_opener(language, _money(data["total"]), top)
 
 
 async def set_goal(

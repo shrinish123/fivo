@@ -2,7 +2,8 @@ import { z } from "zod";
 
 // Languages the Bolna call agent is configured for (mirrors the backend's
 // CallLanguage).
-export const callLanguage = z.enum(["en", "hi"]);
+// Matches backend app/agent/languages.py and the Bolna agent's languages.
+export const callLanguage = z.enum(["en", "hi", "mr", "ta", "bn"]);
 export type CallLanguage = z.infer<typeof callLanguage>;
 
 export const userResponse = z.object({

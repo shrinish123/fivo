@@ -39,7 +39,7 @@ from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import call_briefs
+from app.agent import call_briefs, languages
 from app.agent.tools import reads, writes
 from app.models.agent_proposal import AgentProposal
 from app.models.category import Category
@@ -163,12 +163,7 @@ async def create_call(
 def _opener(context: dict[str, Any], language: str) -> str:
     """Question spoken right after the welcome line, so the user hears a
     prompt immediately instead of waiting on the first LLM turn."""
-    n = len(context["logged_today"])
-    if language == "hi":
-        return f"आज {n} खर्चे log हैं — और कुछ?" if n else "आज क्या-क्या खर्चा हुआ?"
-    if n:
-        return f"I see {n} thing{'s' if n > 1 else ''} logged today. Anything else?"
-    return "What did you spend on today?"
+    return languages.daily_opener(language, len(context["logged_today"]))
 
 
 async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
@@ -183,10 +178,9 @@ async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) ->
     elif call.kind == "reminder":
         from app.services import loan_service
 
-        summary, hi, en = await loan_service.reminder_context(session, user)
-        opener = (hi if call.language == "hi" else en) or _opener(
-            await get_today_context(session, call, user), call.language
-        )
+        summary, opener = await loan_service.reminder_context(session, user, call.language)
+        if not opener:
+            opener = _opener(await get_today_context(session, call, user), call.language)
     else:
         context = await get_today_context(session, call, user)
         summary = context["summary"]
@@ -194,6 +188,7 @@ async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) ->
     return {
         "fivo_call_id": str(call.id),
         "user_name": user.first_name,
+        "greeting": languages.greeting(call.language, user.first_name),
         "today": local_now(user).strftime("%A, %d %B"),
         "today_context": summary,
         "opener": opener,

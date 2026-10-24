@@ -5,9 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-# Languages the Bolna call agent is configured for. Adding one here without
-# adding it to the agent's language config makes Bolna 400 the call.
-CallLanguage = Literal["en", "hi"]
+# Languages the Bolna call agent is configured for (bolna/sync_agent.py).
+# Adding one without adding it to the agent's language config makes Bolna
+# 400 the call.
+from app.agent.languages import CallLanguage
 
 
 class UserCreate(BaseModel):

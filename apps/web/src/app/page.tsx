@@ -22,7 +22,7 @@ import "./landing.css";
 export const metadata = {
   title: "Fivo — the phone call that keeps borrowers on track",
   description:
-    "Every evening Fivo rings your borrowers for a minute, in Hindi or English. They log what they spent and earned; you see trouble weeks before a missed EMI.",
+    "Every evening Fivo rings your borrowers for a minute, in Hindi, Marathi, Tamil, Bengali or English. They log what they spent and earned; you see trouble weeks before a missed EMI.",
 };
 
 export default function LandingPage() {
@@ -86,7 +86,8 @@ function Hero() {
           </p>
         </div>
         <p className="fl-lead md:pt-3">
-          Every evening Fivo rings for a minute, in Hindi or English. Borrowers say what they spent
+          Every evening Fivo rings for a minute, in Hindi, Marathi, Tamil, Bengali or English.
+          Borrowers say what they spent
           and earned, hear it read back, and say yes. They get a money habit that works on any
           phone. Their lender gets an early warning, weeks before a missed EMI.
         </p>
@@ -282,7 +283,7 @@ const CALL_ROWS: CallRow[] = [
     body: "Fivo opens with the only question that matters, takes spends and earnings in one breath, reads them back, and saves on a yes.",
     link: { label: "Try a check-in", href: "/talk" },
     points: [
-      "English, Hindi or Hinglish",
+      "Hindi, Marathi, Tamil, Bengali or English",
       "Nothing saves until they say yes",
       "Asks what came in, not just what went out",
     ],
@@ -511,7 +512,7 @@ function BorrowersSection() {
           {
             icon: "translate",
             title: "In their language",
-            body: "Hindi, English or Hinglish, mixed mid-sentence. Works on any phone that can take a call — no smartphone needed.",
+            body: "Hindi, Marathi, Tamil, Bengali or English — Hinglish mid-sentence is fine. Works on any phone that can take a call, no smartphone needed.",
           },
           {
             icon: "phone",
@@ -688,7 +689,7 @@ const COMPARE: Array<[string, string, string, string]> = [
   ["What you learn", "A promise to pay", "Declared income", "Weekly money in and out, dues, reasons"],
   ["For the borrower", "Pressure", "Paperwork", "A free money habit"],
   ["Works on a basic phone", "Yes", "—", "Yes"],
-  ["Hindi / Hinglish", "Varies", "—", "Yes"],
+  ["Regional languages", "Varies", "—", "Hindi, Marathi, Tamil, Bengali"],
   ["Consent and control", "None", "One-time", "Opt-in, revocable any time"],
 ];
 
