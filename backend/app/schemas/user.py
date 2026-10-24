@@ -1,7 +1,13 @@
+import re
 import uuid
-from datetime import datetime
+from datetime import datetime, time
+from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+# Languages the Bolna call agent is configured for. Adding one here without
+# adding it to the agent's language config makes Bolna 400 the call.
+CallLanguage = Literal["en", "hi"]
 
 
 class UserCreate(BaseModel):
@@ -21,6 +27,29 @@ class UserUpdate(BaseModel):
     # multi-currency ships — see memory/project_multi_currency_deferred.md.
     timezone: str | None = Field(default=None, max_length=50)
     avatar_url: str | None = None
+    phone_number: str | None = Field(
+        default=None,
+        description="E.164, e.g. +919876543210. The number the daily call rings.",
+    )
+    call_language: CallLanguage | None = None
+    daily_call_enabled: bool | None = None
+    daily_call_time: time | None = Field(
+        default=None, description="Local time (user's timezone) for the daily call."
+    )
+
+    @field_validator("phone_number")
+    @classmethod
+    def _e164(cls, value: str | None) -> str | None:
+        # People type "+91 98765-43210"; Bolna needs "+919876543210".
+        if value is None:
+            return None
+        cleaned = re.sub(r"[\s\-().]", "", value)
+        if not _E164.match(cleaned):
+            raise ValueError("Use international format with country code, e.g. +919876543210")
+        return cleaned
+
+
+_E164 = re.compile(r"^\+[1-9]\d{6,14}$")
 
 
 class UserResponse(BaseModel):
@@ -37,6 +66,10 @@ class UserResponse(BaseModel):
     avatar_url: str | None
     is_active: bool
     onboarded_at: datetime | None = None
+    phone_number: str | None = None
+    call_language: str = "en"
+    daily_call_enabled: bool = False
+    daily_call_time: time | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -1,0 +1,75 @@
+import uuid
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base, TimestampMixin, generate_uuid
+
+
+class VoiceCall(TimestampMixin, Base):
+    """One Bolna phone call with the user.
+
+    Lifecycle (``status``):
+      pending → dialing → <Bolna status> (completed | no-answer | busy | failed …)
+      pending → error    (Bolna rejected the dial request)
+
+    A ``web`` call has no phone leg — the browser joins over WebRTC with a
+    session we mint — but follows the same lifecycle once connected.
+
+    The row is created *before* dialing so its id can travel to Bolna as
+    the ``fivo_call_id`` prompt variable — every tool call during the
+    conversation carries it back, which is how tool requests find the
+    user and the call's chat session.
+    """
+
+    __tablename__ = "voice_calls"
+    __table_args__ = (
+        CheckConstraint(
+            "trigger IN ('scheduled','manual','inbound','web')", name="ck_voice_calls_trigger"
+        ),
+        # At most one scheduled call per user per local day — the
+        # scheduler leans on this instead of a lock.
+        Index(
+            "uq_voice_calls_scheduled_per_day",
+            "user_id",
+            "call_date",
+            unique=True,
+            postgresql_where=text("trigger = 'scheduled'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Agent chat session holding this call's proposals and transcript, so
+    # the call shows up in the app's agent history like any other chat.
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    # scheduled | manual | inbound | web
+    trigger: Mapped[str] = mapped_column(String(10), nullable=False)
+    # The user's *local* date — what "one scheduled call a day" is keyed on.
+    call_date: Mapped[date] = mapped_column(Date, nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    bolna_execution_id: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, nullable=True
+    )
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

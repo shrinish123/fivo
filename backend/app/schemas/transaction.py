@@ -104,6 +104,8 @@ class TransactionResponse(BaseModel):
     receipt_url: str | None
     occurred_at: datetime
     recurring_transaction_id: uuid.UUID | None = None
+    # Set when this transaction was saved during a phone call.
+    voice_call_id: uuid.UUID | None = None
     distribution: TransactionDistributionResponse | None = None
     created_at: datetime
     updated_at: datetime

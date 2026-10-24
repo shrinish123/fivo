@@ -8,6 +8,7 @@ from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.transaction_allocation import TransactionAllocation
 from app.models.user import User
+from app.models.voice_call import VoiceCall
 from app.models.voice_record import VoiceRecord
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "ChatMessage",
     "Insight",
     "VoiceRecord",
+    "VoiceCall",
     "TransactionEmbedding",
     "RecurringTransaction",
     "TransactionAllocation",

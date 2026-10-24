@@ -56,7 +56,9 @@ class Settings(BaseSettings):
     # Groq (free tier — used for chat completions + whisper STT, OpenAI-compatible API)
     groq_api_key: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    groq_chat_model: str = "llama-3.3-70b-versatile"
+    groq_chat_model: str = "openai/gpt-oss-120b"
+    # Short user-facing replies after the planning round — speed over depth.
+    groq_reply_model: str = "openai/gpt-oss-20b"
     groq_whisper_model: str = "whisper-large-v3-turbo"
     # Multimodal model used for receipt / bill image parsing. Llama 4 Scout
     # is the cheapest Groq vision option as of 2026 (~$0.11/M input tokens).
@@ -66,6 +68,18 @@ class Settings(BaseSettings):
     xai_base_url: str = "https://api.x.ai/v1"
     voyage_api_key: str = ""
     voyage_model: str = "voyage-finance-2"
+
+    # Bolna (voice-call agent). Empty api key/agent id → dialing is disabled
+    # and the scheduler no-ops; the tool endpoints still work for testing.
+    bolna_api_key: str = ""
+    bolna_api_base: str = "https://api.bolna.ai"
+    bolna_agent_id: str = ""
+    # Shared secret Bolna sends on every tool call (`api_token` in the
+    # custom-function config) and on the post-call webhook (`?token=`).
+    # Empty → the endpoints refuse all requests.
+    bolna_tool_token: str = ""
+    # Off by default so local dev / tests never place real calls.
+    daily_call_scheduler_enabled: bool = False
 
     # Storage
     # Region: "us-east-1" for MinIO local; "auto" for Cloudflare R2.

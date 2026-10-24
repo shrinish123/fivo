@@ -56,6 +56,12 @@ class Transaction(TimestampMixin, Base):
         ForeignKey("recurring_transactions.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # Non-NULL = saved during this Bolna phone call (confirm_staged).
+    voice_call_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("voice_calls.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     # Relationships
     user = relationship("User", back_populates="transactions")

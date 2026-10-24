@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from app.api.router import api_router
 from app.config import settings
 from app.core import storage
 from app.core.database import async_session_factory, engine
+from app.services import call_scheduler
 from app.services.category_service import seed_default_categories
 
 logger = logging.getLogger(__name__)
@@ -60,8 +62,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         await storage.ensure_bucket()
     except Exception as exc:  # noqa: BLE001 - non-fatal at boot
         logger.warning("storage.ensure_bucket failed at startup: %s", exc)
+    scheduler: asyncio.Task[None] | None = None
+    if call_scheduler.should_run():
+        scheduler = asyncio.create_task(call_scheduler.scheduler_loop())
     yield
     # Shutdown
+    if scheduler is not None:
+        scheduler.cancel()
     await engine.dispose()
 
 

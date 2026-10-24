@@ -67,6 +67,7 @@ async def _initialize_schema() -> AsyncIterator[None]:
         recurring,
         transaction,
         user,
+        voice_call,
         voice_record,
     )
     from app.services.category_service import seed_default_categories

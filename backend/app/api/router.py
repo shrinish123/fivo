@@ -16,6 +16,7 @@ from app.api.recurring import router as recurring_router
 from app.api.transactions import router as transactions_router
 from app.api.users import router as users_router
 from app.api.voice import router as voice_router
+from app.api.voice_agent import router as voice_agent_router
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -31,6 +32,7 @@ api_router.include_router(budgets_router)
 api_router.include_router(chat_router)
 api_router.include_router(agent_router)
 api_router.include_router(voice_router)
+api_router.include_router(voice_agent_router)
 api_router.include_router(analytics_router)
 api_router.include_router(insights_router)
 api_router.include_router(exports_router)

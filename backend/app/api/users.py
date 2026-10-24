@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
+from app.core.exceptions import ConflictError
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.user import UserResponse, UserUpdate
@@ -21,6 +23,14 @@ async def update_me(
     session: AsyncSession = Depends(get_session),
 ) -> UserResponse:
     update_data = data.model_dump(exclude_unset=True)
+    phone = update_data.get("phone_number")
+    if phone and phone != user.phone_number:
+        # Unique: an inbound call is matched to its account by number.
+        taken = await session.scalar(
+            select(User.id).where(User.phone_number == phone, User.id != user.id)
+        )
+        if taken is not None:
+            raise ConflictError("That number is already linked to another Fivo account")
     for field, value in update_data.items():
         setattr(user, field, value)
     await session.flush()

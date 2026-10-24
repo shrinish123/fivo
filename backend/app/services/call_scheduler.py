@@ -1,0 +1,100 @@
+"""In-process scheduler for the daily check-in call.
+
+Runs as a background task inside the API process (Render has no separate
+worker; an external pinger keeps the instance awake). Every tick it finds
+users whose local call time has arrived and dials each one once.
+
+"Once per day" is enforced by the database, not by this loop: the
+``uq_voice_calls_scheduled_per_day`` partial unique index rejects a second
+scheduled row for the same user + local date, so overlapping ticks,
+restarts, or two instances can't double-call anyone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import async_session_factory
+from app.models.user import User
+from app.services import bolna_client, voice_call_service
+
+logger = logging.getLogger(__name__)
+
+TICK_SECONDS = 60
+# A call that's overdue by more than this is skipped for the day — after
+# a long outage we'd rather miss one call than ring someone at midnight.
+DIAL_WINDOW = timedelta(hours=2)
+
+
+def is_due(user: User, now: datetime) -> bool:
+    if user.daily_call_time is None:
+        return False
+    local = voice_call_service.local_now(user, now)
+    scheduled = local.replace(
+        hour=user.daily_call_time.hour,
+        minute=user.daily_call_time.minute,
+        second=0,
+        microsecond=0,
+    )
+    return scheduled <= local < scheduled + DIAL_WINDOW
+
+
+async def run_due_calls(session: AsyncSession, now: datetime | None = None) -> int:
+    """Dial every user whose call is due and who hasn't been called today.
+    Returns the number of calls placed (attempted)."""
+    now = now or datetime.now(UTC)
+    users = (
+        (
+            await session.execute(
+                select(User).where(
+                    User.is_active.is_(True),
+                    User.daily_call_enabled.is_(True),
+                    User.phone_number.is_not(None),
+                    User.daily_call_time.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    placed = 0
+    for user in users:
+        if not is_due(user, now):
+            continue
+        try:
+            async with session.begin_nested():
+                call = await voice_call_service.create_call(
+                    session, user, trigger="scheduled", now=now
+                )
+        except IntegrityError:
+            continue  # already called today
+        await session.commit()
+        await voice_call_service.dial(session, call, user)
+        placed += 1
+    return placed
+
+
+async def scheduler_loop() -> None:
+    logger.info("daily call scheduler started (tick=%ss)", TICK_SECONDS)
+    while True:
+        try:
+            async with async_session_factory() as session:
+                placed = await run_due_calls(session)
+            if placed:
+                logger.info("daily call scheduler placed %d call(s)", placed)
+        except Exception:  # noqa: BLE001 - one bad tick must not kill the loop
+            logger.exception("daily call scheduler tick failed")
+        await asyncio.sleep(TICK_SECONDS)
+
+
+def should_run() -> bool:
+    from app.config import settings
+
+    return settings.daily_call_scheduler_enabled and bolna_client.is_configured()
