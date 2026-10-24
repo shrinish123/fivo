@@ -42,6 +42,8 @@ class UserUpdate(BaseModel):
     )
     call_goal_updates: bool | None = None
     call_budget_alerts: bool | None = None
+    call_budget_edits: bool | None = None
+    call_stats_enabled: bool | None = None
     streaks_enabled: bool | None = None
     call_retry_enabled: bool | None = None
     call_retry_minutes: Literal[15, 30, 60] | None = Field(
@@ -89,6 +91,8 @@ class UserResponse(BaseModel):
     daily_call_days: int = 127
     call_goal_updates: bool = True
     call_budget_alerts: bool = True
+    call_budget_edits: bool = False
+    call_stats_enabled: bool = False
     streaks_enabled: bool = True
     call_retry_enabled: bool = False
     call_retry_minutes: int = 30

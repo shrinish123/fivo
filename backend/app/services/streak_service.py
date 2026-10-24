@@ -129,3 +129,57 @@ async def streak_line(session: AsyncSession, user: User) -> str | None:
         f"Logging streak: {n} day{'s' if n != 1 else ''} in a row before today; "
         f"finishing this call makes it {n + 1}."
     )
+
+
+STATS_DAYS = 30
+# A call that rang: picked up, or not. (Cancelled web calls and dial errors
+# never reached the user.)
+_RANG = ("completed", "no-answer", "busy", "failed")
+
+
+async def call_stats(session: AsyncSession, user: User, days: int = STATS_DAYS) -> dict[str, Any]:
+    """How the calls are going over the last `days` local days: answer
+    rate, call length, items logged per call, days with something logged.
+    Shown only when users.call_stats_enabled; computed either way."""
+    today = local_now(user).date()
+    since = today - timedelta(days=days - 1)
+    calls = (
+        await session.execute(
+            select(
+                VoiceCall.id, VoiceCall.kind, VoiceCall.status, VoiceCall.duration_seconds
+            ).where(
+                VoiceCall.user_id == user.id,
+                VoiceCall.call_date >= since,
+                VoiceCall.status.in_(_RANG),
+            )
+        )
+    ).all()
+    answered = [c for c in calls if c.status == "completed"]
+    items = 0
+    if answered:
+        items = (
+            await session.scalar(
+                select(func.count())
+                .select_from(Transaction)
+                .where(
+                    Transaction.user_id == user.id,
+                    Transaction.voice_call_id.in_([c.id for c in answered]),
+                )
+            )
+        ) or 0
+    lengths = [c.duration_seconds for c in answered if c.duration_seconds]
+    logged = {d for d in await logged_days(session, user, since) if d <= today}
+    return {
+        "days": days,
+        "calls": len(calls),
+        "answered": len(answered),
+        "answer_rate": round(len(answered) / len(calls), 2) if calls else None,
+        "avg_seconds": round(sum(lengths) / len(lengths)) if lengths else None,
+        "items_logged": items,
+        "items_per_call": round(items / len(answered), 1) if answered else None,
+        "days_logged": len(logged),
+        "by_kind": {
+            kind: sum(1 for c in answered if c.kind == kind)
+            for kind in ("daily", "review", "reminder")
+        },
+    }

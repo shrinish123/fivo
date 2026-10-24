@@ -34,7 +34,8 @@ class BudgetResponse(BaseModel):
 
     id: uuid.UUID
     user_id: uuid.UUID
-    category: CategoryResponse
+    # None for the overall budget (category_id NULL).
+    category: CategoryResponse | None
     amount: Decimal
     period: str
     start_date: date

@@ -452,6 +452,11 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
         )
     if goal:
         parts.append(goal)
+    if user.call_budget_edits:
+        parts.append(
+            "Budgets: they can set or change a monthly budget on this call (set_budget), "
+            "after you read it back and they say yes."
+        )
     if alerts:
         parts.append(
             "Budgets near/over limit: "

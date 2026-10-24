@@ -33,6 +33,7 @@ from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.services import (
     bolna_client,
+    budget_service,
     demo_service,
     loan_service,
     review_service,
@@ -110,6 +111,12 @@ class SetWeeklyGoalRequest(ToolRequest):
     # A category name, or "all" for total spending.
     category: str = "all"
     # Bolna may send numbers as strings; pydantic coerces "2000".
+    amount: float
+
+
+class SetBudgetRequest(ToolRequest):
+    # A category name, or "all" for the overall budget.
+    category: str = "all"
     amount: float
 
 
@@ -213,6 +220,19 @@ async def tool_set_weekly_goal(
         session,
         data.fivo_call_id,
         lambda call, user: review_service.set_goal(
+            session, call, user, data.category, data.amount
+        ),
+    )
+
+
+@router.post("/tools/set_budget", dependencies=[Depends(require_bolna_token)])
+async def tool_set_budget(
+    data: SetBudgetRequest, session: AsyncSession = Depends(get_session)
+) -> dict[str, Any]:
+    return await _run_tool(
+        session,
+        data.fivo_call_id,
+        lambda call, user: budget_service.set_from_call(
             session, call, user, data.category, data.amount
         ),
     )
@@ -448,3 +468,27 @@ async def current_streak(
     """Days in a row the user logged something, the best run, and the last
     two weeks. Shown only when users.streaks_enabled; computed either way."""
     return StreakResponse.model_validate(await streak_service.get_streak(session, user))
+
+
+class CallStatsResponse(BaseModel):
+    days: int
+    # Calls that rang (picked up or not) in the window.
+    calls: int
+    answered: int
+    answer_rate: float | None
+    avg_seconds: int | None
+    # Expenses and income saved on those calls.
+    items_logged: int
+    items_per_call: float | None
+    days_logged: int
+    by_kind: dict[str, int]
+
+
+@router.get("/stats", response_model=CallStatsResponse)
+async def call_stats(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> CallStatsResponse:
+    """How the last 30 days of calls went. Shown on the Calls page when
+    users.call_stats_enabled; computed either way."""
+    return CallStatsResponse.model_validate(await streak_service.call_stats(session, user))

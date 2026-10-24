@@ -112,7 +112,9 @@ async def _days_logged(session: AsyncSession, user: User, window: Window) -> int
     return len({stamp.astimezone(tz).date() for stamp in stamps})
 
 
-async def _category(session: AsyncSession, user: User, spoken: str | None) -> Category | None:
+async def spoken_category(
+    session: AsyncSession, user: User, spoken: str | None
+) -> Category | None:
     """The category a spoken goal names; None means all spending."""
     name = (spoken or "").strip().lower()
     if name in _OVERALL:
@@ -314,7 +316,7 @@ async def set_goal(
 ) -> dict[str, Any]:
     if amount <= 0:
         raise CallToolError("The goal needs an amount above zero")
-    found = await _category(session, user, category)
+    found = await spoken_category(session, user, category)
     today = local_now(user).date()
     start = today + timedelta(days=1)
     end = start + timedelta(days=WEEK - 1)

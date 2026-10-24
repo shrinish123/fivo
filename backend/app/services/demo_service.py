@@ -97,6 +97,8 @@ _CALLS: list[tuple[int, int, str]] = [
 # Last Sunday's weekly review, and the food goal it set (still running), so
 # the demo shows the review → goal → daily follow-up loop.
 _REVIEW_DAYS_AGO = 6
+# A daily call that went unanswered (no call on that day in _CALLS).
+_MISSED_DAYS_AGO = 3
 _REMINDER = (
     "assistant: Hi {name}, Fivo here! Quick reminder — your Sahyog group loan EMI of "
     "₹1,200 is due tomorrow. Will you be able to pay it?\n"
@@ -210,6 +212,9 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
         timezone=TIMEZONE,
         onboarded_at=now,
         is_demo=True,
+        # Show the opt-ins a judge would try: budgets by voice, call stats.
+        call_budget_edits=True,
+        call_stats_enabled=True,
     )
     session.add(user)
     await session.flush()
@@ -250,6 +255,17 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
     for call, (days_ago, _, _) in zip(calls, _CALLS, strict=True):
         # created_at drives the Calls list's "Thu 23 Oct, 9:04 pm".
         call.created_at = _at(today - timedelta(days=days_ago), "21:04", tz)
+    # One evening nobody picked up, so the call stats aren't a perfect 100%.
+    missed = VoiceCall(
+        user_id=user.id,
+        trigger="scheduled",
+        call_date=today - timedelta(days=_MISSED_DAYS_AGO),
+        language="en",
+        status="no-answer",
+    )
+    session.add(missed)
+    await session.flush()
+    missed.created_at = _at(today - timedelta(days=_MISSED_DAYS_AGO), "21:00", tz)
 
     netflix = RecurringTransaction(
         user_id=user.id,
