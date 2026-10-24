@@ -1544,3 +1544,115 @@ async def test_propose_budget_unknown_category_is_actionable(auth_client) -> Non
     )
     assert result["ok"] is False
     assert "list_categories" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_planner_native_tool_call_runs_as_tool_round(monkeypatch) -> None:
+    """gpt-oss sometimes answers JSON mode with a native tool call (Groq 400
+    tool_use_failed). The call is still what the planner meant, so it runs
+    as a one-tool round instead of failing the turn."""
+    from app.agent import groq_client
+    from app.services import agent_service
+
+    calls = iter(
+        [
+            groq_client.GroqToolCallError("400", "tool_list_transactions", {"month": "2026-10"}),
+            groq_client.GroqToolCallError("400", "tool:list_transactions", {}),
+            groq_client.GroqToolCallError("400", "no_such_tool", {}),
+            json.dumps({"thought": "", "tools": [], "step_summary": "", "final": True}),
+        ]
+    )
+
+    async def fake_complete_json(
+        _messages, *, system, model, temperature=0.0, fallback_model=None
+    ):
+        nxt = next(calls)
+        if isinstance(nxt, Exception):
+            raise nxt
+        return nxt
+
+    monkeypatch.setattr(groq_client, "complete_json", fake_complete_json)
+
+    first = await agent_service._planning_round("sys", [], [])
+    assert first.final is False
+    assert [(t.name, t.args) for t in first.tools] == [("list_transactions", {"month": "2026-10"})]
+    colon = await agent_service._planning_round("sys", [], [])
+    assert [t.name for t in colon.tools] == ["list_transactions"]
+
+    # An unknown native call re-prompts; the next valid envelope wins.
+    second = await agent_service._planning_round("sys", [], [])
+    assert second.final is True
+
+
+@pytest.mark.asyncio
+async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) -> None:
+    """A rate-limited reply after the card was shown must not roll back
+    the proposal: the turn finishes with a stock reply and Save works."""
+    from sqlalchemy import select
+
+    from app.agent import groq_client
+    from app.core.database import async_session_factory
+    from app.models.agent_proposal import AgentProposal
+
+    client, _ = auth_client
+    account_id = await _make_account(client)
+    txn_id = await _make_transaction(client, account_id, amount=60000)
+
+    async def fake_complete_json(messages, *, system, model, temperature=0.0, fallback_model=None):
+        last_msg = messages[-1]["content"] if messages else ""
+        if "tool_results" not in last_msg:
+            return json.dumps(
+                {
+                    "tools": [
+                        {
+                            "name": "propose_distribute_transaction",
+                            "args": {"transaction_id": txn_id, "months": 6},
+                        }
+                    ],
+                    "step_summary": "Drafting distribution",
+                    "final": False,
+                }
+            )
+        result = json.loads(last_msg)["tool_results"][0]["result"]
+        return json.dumps(
+            {
+                "proposal": {
+                    "kind": "distribute",
+                    "payload": {**result["payload"], "proposal_id": result["proposal_id"]},
+                },
+                "final": True,
+            }
+        )
+
+    seen_while_streaming: list[int] = []
+
+    async def rate_limited_stream(*_args, **_kwargs):
+        # The card is on screen by now, so its Save must already find the
+        # row from another connection.
+        async with async_session_factory() as db:
+            rows = await db.execute(
+                select(AgentProposal).where(AgentProposal.status == "proposed")
+            )
+            seen_while_streaming.append(len(rows.scalars().all()))
+        raise groq_client.GroqError("groq stream rate-limited (per-minute)")
+        yield ""  # pragma: no cover — makes this an async generator
+
+    monkeypatch.setattr(groq_client, "complete_json", fake_complete_json)
+    monkeypatch.setattr(groq_client, "stream_chat", rate_limited_stream)
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "spread it over 6 months"})
+    events: dict[str, dict] = {}
+    for block in resp.text.split("\n\n"):
+        lines = block.splitlines()
+        name = next(
+            (ln.removeprefix("event:").strip() for ln in lines if ln.startswith("event:")), ""
+        )
+        data = "".join(ln.removeprefix("data:").strip() for ln in lines if ln.startswith("data:"))
+        if name and data:
+            events[name] = json.loads(data)
+    assert "error" not in events
+    assert "done" in events
+    proposal_id = events["card.proposal"]["proposal_id"]
+    commit = await client.post(f"/api/v1/agent/proposals/{proposal_id}/commit")
+    assert commit.status_code == 200, commit.text
+    assert seen_while_streaming and seen_while_streaming[0] >= 1

@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 
 from fastapi import APIRouter, Depends, Query
@@ -9,6 +10,8 @@ from app.core.exceptions import AppException, ValidationError
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.services import export_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 
@@ -46,12 +49,14 @@ async def export_summary_pdf(
 ) -> Response:
     try:
         body = await export_service.monthly_summary_pdf(session, user.id, month=month)
-    except OSError as exc:
-        # WeasyPrint native libs missing — surface a clear 503 rather than 500
+    except OSError:
+        # WeasyPrint native libs missing — surface a clear 503 rather than
+        # 500. The OSError names server paths, so it stays in the log.
+        logger.exception("PDF renderer unavailable")
         raise AppException(
             status_code=503,
             code="PDF_RENDERER_UNAVAILABLE",
-            message=f"PDF renderer is unavailable: {exc}",
+            message="PDF export isn't available right now. Try the CSV instead.",
         ) from None
     filename = f"fivo-summary-{month}.pdf"
     return Response(

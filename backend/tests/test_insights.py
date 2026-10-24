@@ -174,3 +174,47 @@ async def test_patch_unknown_insight_404(auth_client):
     missing = uuid.uuid4()
     resp = await client.patch(f"/api/v1/insights/{missing}", json={"status": "dismissed"})
     assert resp.status_code == 404
+
+
+async def test_feed_rebuilds_after_transactions_change(seeded):
+    """Insights written before a transaction change can be wrong; the feed
+    rebuilds them (but not when nothing changed)."""
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from app.models.insight import Insight
+
+    client, user = seeded
+    user_id = uuid.UUID(user["id"])
+    first = (await client.get("/api/v1/insights/feed")).json()["items"]
+    assert first
+
+    # Age the batch past the rebuild debounce, and the seed data further.
+    async with async_session_factory() as session:
+        await session.execute(
+            update(Insight)
+            .where(Insight.user_id == user_id)
+            .values(created_at=datetime.now(UTC) - timedelta(minutes=5))
+        )
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.user_id == user_id)
+            .values(updated_at=datetime.now(UTC) - timedelta(minutes=10))
+        )
+        await session.commit()
+
+    unchanged = (await client.get("/api/v1/insights/feed")).json()["items"]
+    assert [i["id"] for i in unchanged] == [i["id"] for i in first]
+
+    async with async_session_factory() as session:
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.user_id == user_id, Transaction.merchant_name == "Whole Foods")
+            .values(amount=Decimal("350.00"), updated_at=datetime.now(UTC))
+        )
+        await session.commit()
+
+    rebuilt = (await client.get("/api/v1/insights/feed")).json()
+    assert rebuilt["age_seconds"] == 0
+    assert {i["id"] for i in rebuilt["items"]}.isdisjoint({i["id"] for i in first})

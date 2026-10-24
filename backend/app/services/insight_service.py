@@ -1,14 +1,15 @@
 import json
 import logging
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError, ValidationError
 from app.models.insight import Insight
+from app.models.transaction import Transaction
 from app.schemas.insight import INSIGHT_STATUSES, INSIGHT_TYPES, InsightResponse
 from app.services import ai_service, analytics_service
 
@@ -220,6 +221,17 @@ async def generate_for_user(
     await session.commit()
 
     return [InsightResponse.model_validate(i) for i in created]
+
+
+async def transactions_changed_since(
+    session: AsyncSession, user_id: uuid.UUID, since: datetime
+) -> bool:
+    """Whether any of the user's transactions was added or edited after
+    ``since`` — i.e. insights written then may no longer hold."""
+    latest = await session.scalar(
+        select(func.max(Transaction.updated_at)).where(Transaction.user_id == user_id)
+    )
+    return latest is not None and latest > since
 
 
 async def list_for_user(

@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -35,20 +36,26 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import groq_client, tool_registry
-from app.agent.envelope import Envelope
+from app.agent.envelope import Envelope, ToolCall
 from app.agent.system_prompt import UserContext, planning_prompt, reply_prompt
+from app.config import settings
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
-PLANNING_MODEL = "llama-3.3-70b-versatile"
-REPLY_MODEL = "llama-3.1-8b-instant"
+# From settings so a provider retiring a model is a config change, not a
+# code change (Groq dropped the Llama 3.x models these used to pin).
+PLANNING_MODEL = settings.groq_chat_model
+REPLY_MODEL = settings.groq_reply_model
 
 MAX_PLANNING_ROUNDS = 5
 MAX_ENVELOPE_RETRIES = 2
 MAX_HISTORY_TURNS = 12
+
+# Stands in for the reply when its stream fails after a card was proposed.
+PROPOSAL_FALLBACK_REPLY = "Here's the draft. Check it and save when it looks right."
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +229,11 @@ async def run_turn(
                     "kind": final_proposal["kind"],
                     "payload": final_proposal["payload"],
                 }
+                # The card's Save is live the moment it renders, while the
+                # reply may stream for a while yet (longer under Groq
+                # backoff). Commit first so the proposal row is visible to
+                # the commit request instead of 404ing.
+                await session.commit()
                 yield _sse("card.proposal", proposal_event)
                 # The Workspace pane on web is a read-only mirror of the
                 # active proposal. Emit the same shape under a separate
@@ -325,11 +337,21 @@ async def run_turn(
             ]
         )
         pieces: list[str] = []
-        async for chunk in groq_client.stream_chat(
-            reply_history, system=reply_sys, model=REPLY_MODEL
-        ):
-            pieces.append(chunk)
-            yield _sse("text.delta", {"delta": chunk})
+        try:
+            async for chunk in groq_client.stream_chat(
+                reply_history, system=reply_sys, model=REPLY_MODEL
+            ):
+                pieces.append(chunk)
+                yield _sse("text.delta", {"delta": chunk})
+        except groq_client.GroqError:
+            # The card is already on screen; failing the turn here would
+            # roll back its proposal row and its Save would 404. The card
+            # says it all, so a stock line stands in for the reply.
+            if final_proposal is None or pieces:
+                raise
+            logger.warning("reply stream failed after a proposal; using stock reply")
+            pieces.append(PROPOSAL_FALLBACK_REPLY)
+            yield _sse("text.delta", {"delta": PROPOSAL_FALLBACK_REPLY})
 
         final_text = "".join(pieces).strip() or "(no response)"
     except groq_client.GroqQuotaError:
@@ -929,16 +951,35 @@ async def _planning_round(
                 f"YOUR LAST RESPONSE WAS INVALID: {last_error}\n"
                 "Re-emit a valid envelope per the spec above."
             )
-        raw = await groq_client.complete_json(
-            messages,
-            system=sys,
-            model=PLANNING_MODEL,
-            # When the 70B's TPD is exhausted, fall back to the 8B for
-            # planning. The 8B has its own Groq daily bucket and is
-            # already trusted with the reply stream. Quality dip > total
-            # failure for the user.
-            fallback_model=REPLY_MODEL,
-        )
+        try:
+            raw = await groq_client.complete_json(
+                messages,
+                system=sys,
+                model=PLANNING_MODEL,
+                # When the 70B's TPD is exhausted, fall back to the 8B for
+                # planning. The 8B has its own Groq daily bucket and is
+                # already trusted with the reply stream. Quality dip > total
+                # failure for the user.
+                fallback_model=REPLY_MODEL,
+            )
+        except groq_client.GroqToolCallError as exc:
+            # The model called a tool natively instead of writing the
+            # envelope. Same intent: run it as a one-tool round.
+            # Seen in the wild: "list_transactions", "tool_list_transactions",
+            # "functions.list_transactions", "tool:propose_create_transaction".
+            name = re.split(r"[.:]", exc.name)[-1].removeprefix("tool_")
+            if name in tool_registry.REGISTRY:
+                return Envelope(
+                    tools=[ToolCall(name=name, args=exc.arguments)],
+                    step_summary=f"Checking {name.replace('_', ' ')}",
+                    final=False,
+                )
+            last_error = (
+                f"you called '{exc.name}' as a native tool call. Do not call tools "
+                "directly; list them in the envelope's tools array."
+            )
+            logger.warning("planner made an unknown native tool call: %s", exc.name)
+            continue
         try:
             return Envelope.model_validate_json(raw)
         except ValidationError as exc:

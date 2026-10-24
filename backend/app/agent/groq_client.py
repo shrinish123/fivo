@@ -34,6 +34,18 @@ class GroqError(Exception):
     """Wraps any non-recoverable Groq failure after the retry stack."""
 
 
+class GroqToolCallError(GroqError):
+    """A JSON-mode request where the model emitted a native tool call
+    instead of JSON (Groq 400 ``tool_use_failed``; gpt-oss does this when
+    the prompt describes tools). Carries the call so the caller can still
+    act on it."""
+
+    def __init__(self, message: str, name: str, arguments: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.name = name
+        self.arguments = arguments
+
+
 class GroqQuotaError(GroqError):
     """Raised when Groq returns a 429 whose body says the *daily* (TPD)
     quota is exhausted — not a per-minute throttle. Retrying in-process
@@ -86,25 +98,33 @@ async def complete_json(
             }
         )
 
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "stream": False,
         "temperature": temperature,
         "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system}, *messages],
     }
+    if model.startswith("openai/gpt-oss"):
+        # Reasoning models: keep the hidden reasoning short. Long reasoning
+        # makes JSON mode more likely to come back empty, and it's slower.
+        payload["reasoning_effort"] = "low"
     try:
-        body = await _post_with_retry("/chat/completions", payload)
+        # With a fallback available, a per-minute 429 switches models at
+        # once (each model has its own token bucket) instead of sleeping
+        # through a minute of backoff while the user watches a spinner.
+        body = await _post_json_mode(payload, fail_fast_429=fallback_model is not None)
     except GroqQuotaError:
         if fallback_model is None:
             raise
         logger.warning(
-            "groq TPD exhausted on %s; falling back to %s for planning",
+            "groq quota/rate limit on %s; falling back to %s for planning",
             model,
             fallback_model,
         )
         payload["model"] = fallback_model
-        body = await _post_with_retry("/chat/completions", payload)
+        payload.pop("reasoning_effort", None)
+        body = await _post_json_mode(payload)
     try:
         content: str = body["choices"][0]["message"]["content"]
         return content
@@ -200,8 +220,33 @@ async def stream_chat(
         raise GroqError(str(last_exc)) from last_exc
 
 
+async def _post_json_mode(
+    payload: dict[str, Any], attempts: int = 3, *, fail_fast_429: bool = False
+) -> dict[str, Any]:
+    """JSON-mode POST that retries Groq's `json_validate_failed` 400s.
+
+    That 400 means the model produced output Groq couldn't validate as
+    JSON (often an empty generation from a reasoning model). It's a
+    sampling miss, not a contract bug, so a fresh sample usually works.
+    """
+    for attempt in range(attempts):
+        try:
+            return await _post_with_retry(
+                "/chat/completions", payload, fail_fast_429=fail_fast_429
+            )
+        except GroqError as exc:
+            if "json_validate_failed" not in str(exc) or attempt == attempts - 1:
+                raise
+            logger.warning("groq json_validate_failed (attempt %d/%d)", attempt + 1, attempts)
+    raise AssertionError("unreachable")
+
+
 async def _post_with_retry(
-    path: str, payload: dict[str, Any], *, max_attempts: int = 10
+    path: str,
+    payload: dict[str, Any],
+    *,
+    max_attempts: int = 10,
+    fail_fast_429: bool = False,
 ) -> dict[str, Any]:
     """POST with the 10-attempt exponential-backoff stack."""
     timeout = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
@@ -225,6 +270,10 @@ async def _post_with_retry(
                     raise GroqQuotaError(
                         f"groq daily token quota exhausted on {path}: {resp.text[:300]}"
                     )
+                if resp.status_code == 429 and fail_fast_429:
+                    raise GroqQuotaError(
+                        f"groq rate limited on {path}, switching model: {resp.text[:200]}"
+                    )
                 logger.warning(
                     "groq %s retriable %d (attempt %d/%d)",
                     path,
@@ -234,6 +283,8 @@ async def _post_with_retry(
                 )
                 last_exc = GroqError(f"groq {resp.status_code}: {resp.text[:200]}")
             elif resp.status_code >= 400:
+                if "tool_use_failed" in resp.text:
+                    raise _tool_call_error(resp)
                 # 4xx (non-429) is a contract bug — don't retry.
                 raise GroqError(f"groq {resp.status_code}: {resp.text[:500]}")
             else:
@@ -256,3 +307,20 @@ async def _post_with_retry(
 
 def _chunk(s: str, *, size: int) -> list[str]:
     return [s[i : i + size] for i in range(0, len(s), size)] or [""]
+
+
+def _tool_call_error(resp: httpx.Response) -> GroqError:
+    """Turn a ``tool_use_failed`` 400 into a GroqToolCallError when the
+    failed generation parses as a call, else a plain GroqError."""
+    text = f"groq {resp.status_code}: {resp.text[:500]}"
+    try:
+        call = json.loads(resp.json()["error"]["failed_generation"])
+        name = call["name"]
+        args = call.get("arguments") or {}
+        if isinstance(args, str):
+            args = json.loads(args)
+    except (ValueError, KeyError, TypeError):
+        return GroqError(text)
+    if not isinstance(name, str) or not isinstance(args, dict):
+        return GroqError(text)
+    return GroqToolCallError(text, name, args)

@@ -26,6 +26,11 @@ router = APIRouter(prefix="/insights", tags=["insights"])
 # background. Reads well as 6 hours for the "lazy + cache" UX.
 INSIGHT_MAX_AGE_SECONDS = 6 * 60 * 60
 
+# Insights written before the latest transaction change can be flat wrong
+# ("no spending this month" above a fresh expense), so they're rebuilt
+# inline — but at most this often, so a burst of logging costs one rebuild.
+INSIGHT_REBUILD_AFTER_CHANGE_SECONDS = 60
+
 
 @router.get("", response_model=InsightListResponse)
 async def list_insights(
@@ -68,6 +73,12 @@ async def insights_feed(
 
     newest = max(i.created_at for i in items)
     age = int((datetime.now(UTC) - newest).total_seconds())
+    if age > INSIGHT_REBUILD_AFTER_CHANGE_SECONDS and (
+        await insight_service.transactions_changed_since(session, user.id, newest)
+    ):
+        generated = await insight_service.generate_for_user(session, user.id)
+        if generated:
+            return InsightFeedResponse(items=generated[:limit], age_seconds=0, refreshing=False)
     refreshing = False
     if age > max_age_seconds:
         # Cache is stale. Kick the regen to Celery (silent — if the broker

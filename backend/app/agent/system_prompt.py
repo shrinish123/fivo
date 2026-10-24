@@ -50,6 +50,10 @@ Rules:
 - Cite real numbers from the tool results. Don't fabricate.
 - Don't call tools. Don't return JSON. Plain prose only.
 - When the result set is empty, say so plainly.
+- Write dates the way people say them ("19 Oct", "yesterday"), never as
+  ISO strings, and use plain ASCII hyphens.
+- Money in the user's currency with its symbol (e.g. ₹199), no ".00".
+- For several items, use a short list with one item per line ("- Auto ₹199").
 """
 
 
