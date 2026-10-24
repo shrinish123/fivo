@@ -200,6 +200,15 @@ export default function ProfileScreen() {
                 onPress={() => router.push("/(tabs)/recurring" as never)}
               />
               <NavRow
+                icon={{
+                  ios: "building.columns",
+                  android: "account_balance",
+                  web: "account_balance",
+                }}
+                label="Loans & cards"
+                onPress={() => router.push("/loans" as never)}
+              />
+              <NavRow
                 icon={{ ios: "phone", android: "call", web: "call" }}
                 label="Calls"
                 onPress={() => router.push("/calls" as never)}

@@ -7,13 +7,16 @@ import {
   getOverallBudgetProgress,
   getRecentTransactions,
   getStreak,
+  listLoans,
   listRecurring,
+  payLoan,
   type AccountSummaryResponse,
   type BudgetOverallProgressResponse,
   type InsightResponse,
   type MonthlySummaryResponse,
   type RecurringResponse,
   type StreakResponse,
+  type LoanResponse,
   type TransactionResponse,
   type UserResponse,
 } from "@fivo/api";
@@ -41,6 +44,7 @@ import {
   Row,
   StatStrip,
 } from "@/components/ui";
+import { dueLabel, formatLoanAmount } from "@/lib/loans";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { ColorPalette, TextStyles } from "@/lib/theme";
 
@@ -53,6 +57,7 @@ interface HomeData {
   topInsight: InsightResponse | null;
   budget: BudgetOverallProgressResponse | null;
   streak: StreakResponse | null;
+  dues: LoanResponse[];
 }
 
 export default function HomeScreen() {
@@ -67,7 +72,7 @@ export default function HomeScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [user, summary, month, recent, recurring, insightsFeed, budget, streak] =
+      const [user, summary, month, recent, recurring, insightsFeed, budget, streak, loans] =
         await Promise.all([
           getMe(),
           getAccountsSummary(),
@@ -88,6 +93,7 @@ export default function HomeScreen() {
           getOverallBudgetProgress().catch(() => null),
           // Hidden when the user turned the streak off (Settings).
           getStreak().catch(() => null),
+          listLoans().catch(() => [] as LoanResponse[]),
         ]);
       setData({
         user,
@@ -98,6 +104,7 @@ export default function HomeScreen() {
         topInsight: insightsFeed.items[0] ?? null,
         budget,
         streak: (user.streaks_enabled ?? true) ? streak : null,
+        dues: loans.filter((l) => l.is_active && l.status !== "upcoming"),
       });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't load");
@@ -153,6 +160,9 @@ export default function HomeScreen() {
               transactions={data.recent}
               currency={data.summary.currency}
             />
+            {data.dues.length > 0 ? (
+              <DuesPanel dues={data.dues} currency={data.summary.currency} onPaid={load} />
+            ) : null}
             {data.streak ? <StreakPanel streak={data.streak} /> : null}
             {data.topInsight ? <InsightPanel insight={data.topInsight} /> : null}
             {data.budget ? (
@@ -241,6 +251,49 @@ function SummaryStrip({
 }
 
 // -- Insight ----------------------------------------------------------------
+
+function DuesPanel({
+  dues,
+  currency,
+  onPaid,
+}: {
+  dues: LoanResponse[];
+  currency: string;
+  onPaid: () => void;
+}) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const router = useRouter();
+  return (
+    <Panel testID="next-dues">
+      <PanelHeader
+        title="Dues"
+        right={<Button title="All" size="sm" onPress={() => router.push("/loans" as never)} />}
+      />
+      {dues.slice(0, 3).map((loan, i) => (
+        <Row key={loan.id} first={i === 0}>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle} numberOfLines={1}>
+              {loan.name}
+            </Text>
+            <Meta style={loan.status === "overdue" ? { color: colors.error } : undefined}>
+              {`${dueLabel(loan)} · ${formatLoanAmount(loan.amount_due, currency)}`}
+            </Meta>
+          </View>
+          <Button
+            title="Paid"
+            size="sm"
+            onPress={async () => {
+              await payLoan(loan.id).catch(() => {});
+              onPaid();
+            }}
+            testID="next-dues-pay"
+          />
+        </Row>
+      ))}
+    </Panel>
+  );
+}
 
 const STREAK_LABEL: Record<StreakResponse["days"][number]["status"], string> = {
   done: "logged",

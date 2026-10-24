@@ -115,6 +115,7 @@ function RootLayoutNav() {
           options={{ headerShown: true, title: "Settings" }}
         />
         <Stack.Screen name="calls/index" options={{ headerShown: true, title: "Calls" }} />
+        <Stack.Screen name="loans" options={{ headerShown: true, title: "Loans & cards" }} />
         <Stack.Screen name="calls/[id]" options={{ headerShown: true, title: "Call" }} />
         <Stack.Screen
           name="onboarding"
