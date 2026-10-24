@@ -14,6 +14,10 @@ Usage (from backend/):
 
 --public-url is where Bolna can reach this backend (a cloudflared tunnel
 locally, the Render URL in prod). Re-run the script whenever it changes.
+
+Two agents, so local testing never touches prod: prod's id is in
+render.yaml, and backend/.env holds a separate dev agent. bolna/dev_tunnel.sh
+starts a tunnel and points the dev agent at it in one step.
 """
 
 from __future__ import annotations
@@ -29,6 +33,11 @@ import httpx
 from app.config import settings
 
 HERE = Path(__file__).parent
+
+# The agent prod's Render service uses (render.yaml). Never point it at a
+# tunnel: that silently moves every prod call onto a laptop.
+PROD_AGENT_ID = "5b350e12-209c-483e-87a7-427133f33805"
+PROD_HOST = "fivo.onrender.com"
 
 # Voice stack — Sarvam for both languages (Indian-accent English + Hindi /
 # Hinglish code-mixing). Swap per language here to A/B other providers.
@@ -144,7 +153,7 @@ def _api_tools(public_url: str) -> dict[str, Any]:
     return {"tools": tools, "tools_params": params}
 
 
-def build_agent(public_url: str, max_call_seconds: int) -> dict[str, Any]:
+def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, Any]:
     prompt_en = (HERE / "prompt_en.md").read_text()
     prompt_hi = (HERE / "prompt_hi.md").read_text()
     task = {
@@ -205,7 +214,7 @@ def build_agent(public_url: str, max_call_seconds: int) -> dict[str, Any]:
     }
     return {
         "agent_config": {
-            "agent_name": "Fivo daily check-in",
+            "agent_name": name,
             "agent_welcome_message": "Hi {user_name}, Fivo here! {opener}",
             "webhook_url": (
                 f"{public_url}/api/v1/voice-agent/webhook?token={settings.bolna_tool_token}"
@@ -225,8 +234,21 @@ def main() -> int:
         default=300,
         help="Hard cap per call (testing guard). Default 300.",
     )
+    parser.add_argument(
+        "--name",
+        default="Fivo daily check-in",
+        help='Agent name in the Bolna dashboard, e.g. "Fivo daily check-in (dev)"',
+    )
     parser.add_argument("--dry-run", action="store_true", help="Print the config, don't send")
     args = parser.parse_args()
+
+    if settings.bolna_agent_id == PROD_AGENT_ID and PROD_HOST not in args.public_url:
+        print(
+            f"BOLNA_AGENT_ID is prod's agent; refusing to point it at {args.public_url}.\n"
+            "Use the dev agent's id in backend/.env (or leave it empty to create one).",
+            file=sys.stderr,
+        )
+        return 1
 
     missing = [
         name
@@ -240,7 +262,7 @@ def main() -> int:
         print(f"Set {', '.join(missing)} in backend/.env first.", file=sys.stderr)
         return 1
 
-    body = build_agent(args.public_url.rstrip("/"), args.max_call_seconds)
+    body = build_agent(args.public_url.rstrip("/"), args.max_call_seconds, args.name)
     if args.dry_run:
         redacted = json.dumps(body, indent=2, ensure_ascii=False).replace(
             settings.bolna_tool_token, "<BOLNA_TOOL_TOKEN>"
