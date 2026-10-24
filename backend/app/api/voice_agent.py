@@ -31,7 +31,7 @@ from app.core.exceptions import UnauthorizedError
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.voice_call import VoiceCall
-from app.services import bolna_client, demo_service, voice_call_service
+from app.services import bolna_client, demo_service, review_service, voice_call_service
 from app.services.voice_call_service import CallToolError
 
 router = APIRouter(prefix="/voice-agent", tags=["voice-agent"])
@@ -68,6 +68,13 @@ class SelectStagedRequest(ToolRequest):
 
 class SpendingSummaryRequest(ToolRequest):
     period: Literal["today", "week", "month"] = "month"
+
+
+class SetWeeklyGoalRequest(ToolRequest):
+    # A category name, or "all" for total spending.
+    category: str = "all"
+    # Bolna may send numbers as strings; pydantic coerces "2000".
+    amount: float
 
 
 async def _run_tool(
@@ -138,6 +145,19 @@ async def tool_spending_summary(
     )
 
 
+@router.post("/tools/set_weekly_goal", dependencies=[Depends(require_bolna_token)])
+async def tool_set_weekly_goal(
+    data: SetWeeklyGoalRequest, session: AsyncSession = Depends(get_session)
+) -> dict[str, Any]:
+    return await _run_tool(
+        session,
+        data.fivo_call_id,
+        lambda call, user: review_service.set_goal(
+            session, call, user, data.category, data.amount
+        ),
+    )
+
+
 @router.post("/webhook")
 async def bolna_webhook(
     request: Request,
@@ -163,6 +183,8 @@ class VoiceCallResponse(BaseModel):
     id: uuid.UUID
     session_id: uuid.UUID | None
     trigger: str
+    # daily = evening check-in, review = weekly review.
+    kind: str = "daily"
     call_date: date
     language: str
     status: str
@@ -206,6 +228,7 @@ def _call_response(
 
 @router.post("/calls", response_model=VoiceCallResponse, status_code=201)
 async def call_me_now(
+    kind: Literal["daily", "review"] = Query("daily"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> VoiceCallResponse:
@@ -218,7 +241,7 @@ async def call_me_now(
         raise HTTPException(status_code=422, detail="Add a phone number in settings first")
     if not bolna_client.is_configured():
         raise HTTPException(status_code=503, detail="Calling is not configured on this server")
-    call = await voice_call_service.start_call(session, user, trigger="manual")
+    call = await voice_call_service.start_call(session, user, trigger="manual", kind=kind)
     return _call_response(call, {})
 
 
@@ -231,6 +254,7 @@ class WebCallResponse(BaseModel):
 
 @router.post("/web-call", response_model=WebCallResponse, status_code=201)
 async def start_web_call(
+    kind: Literal["daily", "review"] = Query("daily"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> WebCallResponse:
@@ -244,7 +268,7 @@ async def start_web_call(
     if user.is_demo:
         await demo_service.check_web_call(session, user)
     try:
-        call, web_session = await voice_call_service.start_web_call(session, user)
+        call, web_session = await voice_call_service.start_web_call(session, user, kind)
     except bolna_client.BolnaError as exc:
         raise HTTPException(status_code=502, detail="Couldn't start the call, try again") from exc
     return WebCallResponse(call=_call_response(call, {}), session=web_session)
@@ -310,4 +334,33 @@ async def get_my_call(
             )
             for t in txns
         ],
+    )
+
+
+class WeeklyGoalResponse(BaseModel):
+    label: str
+    category: str | None
+    amount: float
+    spent: float
+    left: float
+    days_left: int
+    start_date: date
+    end_date: date
+    is_over: bool
+    # Set on a review and starting tomorrow.
+    is_upcoming: bool
+
+
+@router.get("/goal", response_model=WeeklyGoalResponse | None)
+async def current_goal(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> WeeklyGoalResponse | None:
+    """The goal set on the latest weekly review, with its progress: running,
+    or starting tomorrow when the review was today."""
+    goal = await review_service.latest_goal(session, user)
+    if goal is None:
+        return None
+    return WeeklyGoalResponse.model_validate(
+        await review_service.goal_progress(session, user, goal)
     )

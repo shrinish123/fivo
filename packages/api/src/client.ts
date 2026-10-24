@@ -103,9 +103,12 @@ import {
   voiceCallDetailResponse,
   voiceCallResponse,
   webCallResponse,
+  weeklyGoalResponse,
+  type CallKind,
   type VoiceCallDetailResponse,
   type VoiceCallResponse,
   type WebCallResponse,
+  type WeeklyGoalResponse,
 } from "./schemas/voice-call";
 import { clearTokens, getAccessToken, setTokens } from "./tokens";
 
@@ -221,8 +224,12 @@ export function updateMe(input: UserUpdate): Promise<UserResponse> {
 // === Voice calls (Bolna daily check-in) ===
 
 /** Ring the signed-in user now. 422 if they have no phone number. */
-export function startVoiceCall(): Promise<VoiceCallResponse> {
-  return request("/voice-agent/calls", { method: "POST", schema: voiceCallResponse });
+export function startVoiceCall(kind: CallKind = "daily"): Promise<VoiceCallResponse> {
+  return request("/voice-agent/calls", {
+    method: "POST",
+    query: { kind },
+    schema: voiceCallResponse,
+  });
 }
 
 export function listVoiceCalls(): Promise<VoiceCallResponse[]> {
@@ -230,8 +237,17 @@ export function listVoiceCalls(): Promise<VoiceCallResponse[]> {
 }
 
 /** Start an in-browser call: creates the call and mints its SDK session. */
-export function startWebCall(): Promise<WebCallResponse> {
-  return request("/voice-agent/web-call", { method: "POST", schema: webCallResponse });
+export function startWebCall(kind: CallKind = "daily"): Promise<WebCallResponse> {
+  return request("/voice-agent/web-call", {
+    method: "POST",
+    query: { kind },
+    schema: webCallResponse,
+  });
+}
+
+/** The goal from the latest weekly review, with progress; null if none. */
+export function getWeeklyGoal(): Promise<WeeklyGoalResponse | null> {
+  return request("/voice-agent/goal", { schema: weeklyGoalResponse.nullable() });
 }
 
 /** Close a web call that ended before the agent answered. */

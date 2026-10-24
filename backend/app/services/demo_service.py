@@ -32,6 +32,7 @@ from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
+from app.models.weekly_goal import WeeklyGoal
 from app.schemas.user import TokenResponse
 from app.services import auth_service
 
@@ -91,6 +92,25 @@ _CALLS: list[tuple[int, int, str]] = [
         "assistant: Saved. 650 today. Hope you feel better. Talk tomorrow!",
     ),
 ]
+
+# Last Sunday's weekly review, and the food goal it set (still running), so
+# the demo shows the review → goal → daily follow-up loop.
+_REVIEW_DAYS_AGO = 6
+_REVIEW = (
+    "assistant: Hi {name}, Fivo here! Your week in one line: 9,850 rupees spent, mostly "
+    "on food. How did the week feel?\n"
+    "user: Honestly too much eating out. Swiggy almost every day.\n"
+    "assistant: That tracks: food was 4,120, about a third more than the week before, and "
+    "your biggest single spend was a 1,600 dinner. Was all of that worth it, or something "
+    "you'd like to cut?\n"
+    "user: The dinner was fine, the daily Swiggy wasn't.\n"
+    "assistant: Then how about food under 3,500 for the next seven days?\n"
+    "user: Yeah, let's do 3,500.\n"
+    "assistant: Goal set: food under 3,500, from tomorrow to Saturday. I'll keep you posted "
+    "on it in the daily calls. Have a good week!"
+)
+_GOAL_CATEGORY = "Food & Dining"
+_GOAL_AMOUNT = Decimal("3500")
 
 _SPENDS: list[_Spend] = [
     _Spend(0, "08:40", "Chai", "Food & Dining", 20, "cash"),
@@ -280,6 +300,31 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
             call=calls[spend.call] if spend.call is not None else None,
         )
     account.balance = balance
+
+    review_day = today - timedelta(days=_REVIEW_DAYS_AGO)
+    review = VoiceCall(
+        user_id=user.id,
+        trigger="scheduled",
+        kind="review",
+        call_date=review_day,
+        language="en",
+        status="completed",
+        duration_seconds=98,
+        transcript=_REVIEW.format(name=user.first_name),
+    )
+    session.add(review)
+    await session.flush()
+    review.created_at = _at(review_day, "19:02", tz)
+    session.add(
+        WeeklyGoal(
+            user_id=user.id,
+            category_id=categories.get(_GOAL_CATEGORY),
+            amount=_GOAL_AMOUNT,
+            start_date=review_day + timedelta(days=1),
+            end_date=review_day + timedelta(days=7),
+            call_id=review.id,
+        )
+    )
 
     for category, amount in ((None, MONTHLY_BUDGET), ("Food & Dining", FOOD_BUDGET)):
         session.add(

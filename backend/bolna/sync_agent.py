@@ -121,6 +121,22 @@ TOOLS: list[dict[str, Any]] = [
             "period": {"type": "string", "description": "today, week, or month."},
         },
     },
+    {
+        "name": "set_weekly_goal",
+        "description": (
+            "On the weekly review: save the spending goal the user agreed to for the next "
+            "seven days. Call once they've said yes to a category and amount."
+        ),
+        "pre_call_message": "Setting that.",
+        "properties": {
+            "fivo_call_id": ID_PARAM,
+            "category": {
+                "type": "string",
+                "description": "A category name (e.g. Food & Dining), or all for total spending.",
+            },
+            "amount": {"type": "string", "description": "The cap in rupees, a number."},
+        },
+    },
 ]
 
 

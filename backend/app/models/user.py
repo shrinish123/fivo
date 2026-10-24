@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, time
 
-from sqlalchemy import Boolean, DateTime, String, Time, false
+from sqlalchemy import Boolean, DateTime, SmallInteger, String, Time, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, TimestampMixin, generate_uuid
@@ -35,6 +35,29 @@ class User(TimestampMixin, Base):
         Boolean, nullable=False, default=False, server_default=false()
     )
     daily_call_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+
+    # Weekly review call: opt-in, on weekly_review_day (0 = Monday) at
+    # weekly_review_time (default 7 pm), in the user's timezone.
+    weekly_review_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    weekly_review_day: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=6, server_default="6"
+    )
+    weekly_review_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+
+    # Which local weekdays the daily call runs: bit 0 = Monday … bit 6 =
+    # Sunday; 127 = every day.
+    daily_call_days: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=127, server_default="127"
+    )
+    # What calls mention: the weekly goal's progress, the budget heads-up.
+    call_goal_updates: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    call_budget_alerts: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
 
     # A "Try Fivo" sandbox account (demo_service): seeded, no phone calls,
     # deleted a day after it's made.

@@ -1,6 +1,6 @@
 "use client";
 
-import { ApiError, cancelWebCall, startWebCall } from "@fivo/api";
+import { ApiError, cancelWebCall, startWebCall, type CallKind } from "@fivo/api";
 import {
   BolnaWebCall,
   type CallError,
@@ -32,7 +32,7 @@ export function useWebCall() {
 
   // Must run from a click handler: the SDK needs the user gesture for
   // mic permission and audio playback.
-  const start = useCallback(() => {
+  const start = useCallback((kind: CallKind = "daily") => {
     callRef.current?.stop();
     mintError.current = null;
     setError(null);
@@ -46,7 +46,7 @@ export function useWebCall() {
     const call = new BolnaWebCall({
       getSession: async () => {
         try {
-          const res = await startWebCall();
+          const res = await startWebCall(kind);
           id = res.call.id;
           setCallId(id);
           return res.session as unknown as Session;

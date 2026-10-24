@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -36,12 +36,27 @@ def is_due(user: User, now: datetime) -> bool:
     if user.daily_call_time is None:
         return False
     local = voice_call_service.local_now(user, now)
+    if not user.daily_call_days & (1 << local.weekday()):
+        return False  # not one of their call days
     scheduled = local.replace(
         hour=user.daily_call_time.hour,
         minute=user.daily_call_time.minute,
         second=0,
         microsecond=0,
     )
+    return scheduled <= local < scheduled + DIAL_WINDOW
+
+
+# The weekly review's slot when the user hasn't picked one.
+DEFAULT_REVIEW_TIME = time(19, 0)
+
+
+def is_review_due(user: User, now: datetime) -> bool:
+    local = voice_call_service.local_now(user, now)
+    if local.weekday() != user.weekly_review_day:
+        return False
+    at = user.weekly_review_time or DEFAULT_REVIEW_TIME
+    scheduled = local.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
     return scheduled <= local < scheduled + DIAL_WINDOW
 
 
@@ -75,6 +90,39 @@ async def run_due_calls(session: AsyncSession, now: datetime | None = None) -> i
                 )
         except IntegrityError:
             continue  # already called today
+        await session.commit()
+        await voice_call_service.dial(session, call, user)
+        placed += 1
+    return placed + await run_due_reviews(session, now)
+
+
+async def run_due_reviews(session: AsyncSession, now: datetime) -> int:
+    """Weekly review calls, same once-per-day guard (the unique index is per
+    kind, so the daily check-in and the review can share a Sunday)."""
+    users = (
+        (
+            await session.execute(
+                select(User).where(
+                    User.is_active.is_(True),
+                    User.weekly_review_enabled.is_(True),
+                    User.phone_number.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    placed = 0
+    for user in users:
+        if not is_review_due(user, now):
+            continue
+        try:
+            async with session.begin_nested():
+                call = await voice_call_service.create_call(
+                    session, user, trigger="scheduled", kind="review", now=now
+                )
+        except IntegrityError:
+            continue  # already reviewed today
         await session.commit()
         await voice_call_service.dial(session, call, user)
         placed += 1

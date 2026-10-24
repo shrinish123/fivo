@@ -39,12 +39,14 @@ class VoiceCall(TimestampMixin, Base):
         CheckConstraint(
             "trigger IN ('scheduled','manual','inbound','web')", name="ck_voice_calls_trigger"
         ),
+        CheckConstraint("kind IN ('daily','review')", name="ck_voice_calls_kind"),
         # At most one scheduled call per user per local day — the
         # scheduler leans on this instead of a lock.
         Index(
             "uq_voice_calls_scheduled_per_day",
             "user_id",
             "call_date",
+            "kind",
             unique=True,
             postgresql_where=text("trigger = 'scheduled'"),
         ),
@@ -61,6 +63,10 @@ class VoiceCall(TimestampMixin, Base):
     )
     # scheduled | manual | inbound | web
     trigger: Mapped[str] = mapped_column(String(10), nullable=False)
+    # daily = the evening check-in; review = the weekly recap + goal call.
+    kind: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="daily", server_default="daily"
+    )
     # The user's *local* date — what "one scheduled call a day" is keyed on.
     call_date: Mapped[date] = mapped_column(Date, nullable=False)
     language: Mapped[str] = mapped_column(String(10), nullable=False)

@@ -1,6 +1,9 @@
 "use client";
 
+import type { CallKind } from "@fivo/api";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 
 import { AuthGuard } from "@/components/auth-guard";
 import { BrandMark } from "@/components/brand-mark";
@@ -21,10 +24,20 @@ export default function TalkPage() {
             </Link>
           </header>
           <main className="flex flex-1 flex-col items-center justify-center px-4 py-10">
-            <WebCallPanel />
+            {/* useSearchParams needs a Suspense boundary under static export. */}
+            <Suspense fallback={<WebCallPanel />}>
+              <PanelFromQuery />
+            </Suspense>
           </main>
         </div>
       </UserProvider>
     </AuthGuard>
   );
+}
+
+/** `/talk?kind=review` opens on the weekly review. */
+function PanelFromQuery() {
+  const kind: CallKind = useSearchParams().get("kind") === "review" ? "review" : "daily";
+
+  return <WebCallPanel key={kind} initialKind={kind} />;
 }

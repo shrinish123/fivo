@@ -27,6 +27,11 @@ export function callTriggerLabel(trigger: string): string {
   return CALL_TRIGGER_LABEL[trigger] ?? trigger;
 }
 
+/** "Weekly review" for a review call, else how the call was started. */
+export function callLabel(call: { trigger: string; kind?: string }): string {
+  return call.kind === "review" ? "Weekly review" : callTriggerLabel(call.trigger);
+}
+
 export function callStatusLabel(status: string): string {
   return CALL_STATUS_LABEL[status] ?? status;
 }

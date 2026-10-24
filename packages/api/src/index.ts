@@ -11,9 +11,12 @@ export {
   voiceCallDetailResponse,
   voiceCallResponse,
   webCallResponse,
+  weeklyGoalResponse,
+  type CallKind,
   type VoiceCallDetailResponse,
   type VoiceCallResponse,
   type WebCallResponse,
+  type WeeklyGoalResponse,
 } from "./schemas/voice-call";
 
 export {
@@ -157,6 +160,7 @@ export {
   updateMe,
   startVoiceCall,
   startWebCall,
+  getWeeklyGoal,
   cancelWebCall,
   listVoiceCalls,
   getVoiceCall,

@@ -39,6 +39,7 @@ from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import call_briefs
 from app.agent.tools import reads, writes
 from app.models.agent_proposal import AgentProposal
 from app.models.category import Category
@@ -119,6 +120,7 @@ async def create_call(
     user: User,
     *,
     trigger: Literal["scheduled", "manual", "inbound", "web"],
+    kind: Literal["daily", "review"] = "daily",
     now: datetime | None = None,
 ) -> VoiceCall:
     """Insert the call row + its chat session (flushed, not committed).
@@ -132,7 +134,11 @@ async def create_call(
     chat = ChatSession(
         user_id=user.id,
         kind="agent",
-        title=f"{'Web call' if trigger == 'web' else 'Phone call'} · {today.strftime('%d %b')}",
+        title=(
+            f"Weekly review · {today.strftime('%d %b')}"
+            if kind == "review"
+            else f"{'Web call' if trigger == 'web' else 'Phone call'} · {today.strftime('%d %b')}"
+        ),
     )
     session.add(chat)
     await session.flush()
@@ -141,6 +147,7 @@ async def create_call(
         user_id=user.id,
         session_id=chat.id,
         trigger=trigger,
+        kind=kind,
         call_date=today,
         language=user.call_language,
         status="pending",
@@ -163,14 +170,25 @@ def _opener(context: dict[str, Any], language: str) -> str:
 
 
 async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
-    """Prompt variables for the agent — identical for phone and web calls."""
-    context = await get_today_context(session, call, user)
+    """Prompt variables for the agent — identical for phone and web calls.
+    `call_brief` is the per-kind goal + call flow (app/agent/briefs)."""
+    from app.services import review_service  # imports this module
+
+    if call.kind == "review":
+        recap = await review_service.recap(session, user)
+        summary = recap["summary"]
+        opener = review_service.review_opener(recap, call.language)
+    else:
+        context = await get_today_context(session, call, user)
+        summary = context["summary"]
+        opener = _opener(context, call.language)
     return {
         "fivo_call_id": str(call.id),
         "user_name": user.first_name,
         "today": local_now(user).strftime("%A, %d %B"),
-        "today_context": context["summary"],
-        "opener": _opener(context, call.language),
+        "today_context": summary,
+        "opener": opener,
+        "call_brief": call_briefs.brief(call.kind, call.language),
     }
 
 
@@ -207,14 +225,17 @@ async def start_call(
     user: User,
     *,
     trigger: Literal["scheduled", "manual"],
+    kind: Literal["daily", "review"] = "daily",
 ) -> VoiceCall:
     """Create + commit + dial. The one-shot path for 'call me now'."""
-    call = await create_call(session, user, trigger=trigger)
+    call = await create_call(session, user, trigger=trigger, kind=kind)
     await session.commit()
     return await dial(session, call, user)
 
 
-async def start_web_call(session: AsyncSession, user: User) -> tuple[VoiceCall, dict[str, Any]]:
+async def start_web_call(
+    session: AsyncSession, user: User, kind: Literal["daily", "review"] = "daily"
+) -> tuple[VoiceCall, dict[str, Any]]:
     """Create + commit a ``web`` call row, then mint the browser's Web Call
     SDK session for it. Returns the row and the session to hand back.
 
@@ -224,7 +245,7 @@ async def start_web_call(session: AsyncSession, user: User) -> tuple[VoiceCall, 
     sessions). Raises ``BolnaError`` (row marked ``error``)
     if Bolna won't mint.
     """
-    call = await create_call(session, user, trigger="web")
+    call = await create_call(session, user, trigger="web", kind=kind)
     await session.commit()
 
     user_data = await _call_user_data(session, call, user)
@@ -345,6 +366,12 @@ async def _due_soon(session: AsyncSession, user: User) -> list[dict[str, Any]]:
     return due
 
 
+async def _call_budget_alerts(session: AsyncSession, user: User) -> list[dict[str, Any]]:
+    """The budget heads-up calls volunteer — none if the user turned it off.
+    (Asked outright, spending_summary still answers with budgets.)"""
+    return await _budget_alerts(session, user) if user.call_budget_alerts else []
+
+
 async def _budget_alerts(session: AsyncSession, user: User) -> list[dict[str, Any]]:
     result = await reads.list_budgets(reads.ListBudgetsArgs(), session=session, user_id=user.id)
     return [
@@ -360,11 +387,13 @@ async def _budget_alerts(session: AsyncSession, user: User) -> list[dict[str, An
 
 
 async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
+    from app.services import review_service  # imports this module
+
     logged = await _todays_transactions(session, user)
     staged = await _staged_items(session, call)
     usual = await _usual_merchants(session, user)
     due = await _due_soon(session, user)
-    alerts = await _budget_alerts(session, user)
+    alerts = await _call_budget_alerts(session, user)
 
     spent = sum(t["amount"] for t in logged if t["type"] == "expense")
     parts = []
@@ -381,6 +410,9 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
         parts.append(
             "Due soon: " + ", ".join(f"{d['merchant']} {_money(d['amount'])}" for d in due) + "."
         )
+    goal = await review_service.goal_line(session, user) if user.call_goal_updates else None
+    if goal:
+        parts.append(goal)
     if alerts:
         parts.append(
             "Budgets near/over limit: "
@@ -597,7 +629,7 @@ async def confirm_staged(
 
     logged = await _todays_transactions(session, user)
     spent = sum(t["amount"] for t in logged if t["type"] == "expense")
-    alerts = await _budget_alerts(session, user)
+    alerts = await _call_budget_alerts(session, user)
     summary = f"Saved {len(saved)}: {', '.join(saved)}. Spent today: {_money(spent)}."
     if alerts:
         summary += " Budget heads-up: " + ", ".join(

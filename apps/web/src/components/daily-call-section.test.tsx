@@ -43,6 +43,7 @@ const call = {
   id: "22222222-2222-2222-2222-222222222222",
   session_id: null,
   trigger: "manual" as const,
+  kind: "daily" as const,
   call_date: "2026-10-20",
   language: "hi",
   status: "completed",
@@ -62,13 +63,12 @@ describe("DailyCallSection", () => {
     mockListCalls.mockResolvedValue([]);
   });
 
-  it("saves phone, language, time and the daily toggle", async () => {
+  it("saves every opt-in: daily days, weekly review, what calls mention", async () => {
     mockUpdateMe.mockResolvedValue({
       ...baseUser,
       phone_number: "+919876543210",
-      call_language: "hi",
       daily_call_enabled: true,
-      daily_call_time: "21:30:00",
+      weekly_review_enabled: true,
     } as never);
     render(<DailyCallSection />);
 
@@ -78,47 +78,77 @@ describe("DailyCallSection", () => {
     fireEvent.change(screen.getByTestId("daily-call-language"), {
       target: { value: "hi" },
     });
+    // Daily check-in: on, 21:30, weekdays only (untick Sat + Sun).
+    fireEvent.click(screen.getByTestId("daily-call-enabled"));
     fireEvent.change(screen.getByTestId("daily-call-time"), {
       target: { value: "21:30" },
     });
-    fireEvent.click(screen.getByTestId("daily-call-enabled"));
+    fireEvent.click(screen.getByTestId("daily-call-day-5"));
+    fireEvent.click(screen.getByTestId("daily-call-day-6"));
+    // Weekly review: on, Saturday 18:00.
+    fireEvent.click(screen.getByTestId("weekly-review-enabled"));
+    fireEvent.change(screen.getByTestId("weekly-review-day"), { target: { value: "5" } });
+    fireEvent.change(screen.getByTestId("weekly-review-time"), {
+      target: { value: "18:00" },
+    });
+    // Calls skip the budget heads-up.
+    fireEvent.click(screen.getByTestId("call-budget-alerts"));
     fireEvent.click(screen.getByTestId("daily-call-save"));
 
     await waitFor(() =>
       expect(mockUpdateMe).toHaveBeenCalledWith({
         phone_number: "+919876543210",
         call_language: "hi",
-        daily_call_time: "21:30",
         daily_call_enabled: true,
+        daily_call_time: "21:30",
+        daily_call_days: 0b0011111,
+        weekly_review_enabled: true,
+        weekly_review_day: 5,
+        weekly_review_time: "18:00",
+        call_goal_updates: true,
+        call_budget_alerts: false,
       }),
     );
-    expect(await screen.findByTestId("daily-call-status")).toHaveTextContent(
-      "every day at 21:30",
-    );
+    const status = await screen.findByTestId("daily-call-status");
+    expect(status).toHaveTextContent("a check-in on weekdays at 21:30");
+    expect(status).toHaveTextContent("a review every Saturday at 18:00");
   });
 
-  it("disables 'Call me now' until a phone number is saved", () => {
+  it("keeps calls off until there's a phone number", () => {
     render(<DailyCallSection />);
     expect(screen.getByTestId("daily-call-now")).toBeDisabled();
     expect(screen.getByTestId("daily-call-enabled")).toBeDisabled();
+    expect(screen.getByTestId("weekly-review-enabled")).toBeDisabled();
+    expect(screen.getByTestId("daily-call-enabled")).toHaveAttribute("aria-checked", "false");
   });
 
-  it("places a call and shows recent calls", async () => {
+  it("places a call, and lists no past calls here", async () => {
     userValue = { ...baseUser, phone_number: "+919876543210" };
     mockStartCall.mockResolvedValue({ ...call, status: "dialing" });
-    mockListCalls.mockResolvedValueOnce([]).mockResolvedValueOnce([call]);
     render(<DailyCallSection />);
 
     fireEvent.click(screen.getByTestId("daily-call-now"));
 
-    expect(await screen.findByTestId("daily-call-status")).toHaveTextContent(
-      "pick up",
+    expect(await screen.findByTestId("daily-call-status")).toHaveTextContent("Pick up");
+    expect(screen.queryByText("Recent calls")).toBeNull();
+    expect(mockListCalls).not.toHaveBeenCalled();
+  });
+
+  it("lets a demo account choose what calls mention, without phone settings", async () => {
+    userValue = { ...baseUser, is_demo: true };
+    mockUpdateMe.mockResolvedValue({ ...baseUser, is_demo: true } as never);
+    render(<DailyCallSection />);
+
+    expect(screen.getByTestId("daily-call-demo")).toBeInTheDocument();
+    expect(screen.queryByTestId("daily-call-phone")).toBeNull();
+    fireEvent.click(screen.getByTestId("call-goal-updates"));
+    fireEvent.click(screen.getByTestId("daily-call-save"));
+    await waitFor(() =>
+      expect(mockUpdateMe).toHaveBeenCalledWith({
+        call_goal_updates: false,
+        call_budget_alerts: true,
+      }),
     );
-    const row = await screen.findByTestId("daily-call-row");
-    expect(row).toHaveTextContent("Completed · 1m 15s");
-    expect(row).toHaveTextContent("2 saved");
-    expect(row.getAttribute("href")).toContain(`/app/calls`);
-    expect(row.getAttribute("href")).toContain(`?id=${call.id}`);
   });
 
   it("surfaces a Bolna dial failure", async () => {

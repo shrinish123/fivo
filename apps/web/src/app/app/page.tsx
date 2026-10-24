@@ -10,6 +10,7 @@ import Link from "next/link";
 import { BudgetProgressCard } from "@/components/budget-progress-card";
 import { CallBadge } from "@/components/call-badge";
 import { DemoGuide } from "@/components/demo-guide";
+import { WeeklyGoalCard } from "@/components/weekly-goal-card";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { PageHeader } from "@/components/page-header";
@@ -206,6 +207,7 @@ export default function DashboardHome() {
         </section>
 
         <div className="flex min-w-0 flex-col gap-6">
+          <WeeklyGoalCard refreshKey={refreshTick} />
           <InsightsFeedCard refreshKey={refreshTick} limit={2} />
           <BudgetProgressCard refreshKey={refreshTick} />
         </div>

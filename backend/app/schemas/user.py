@@ -36,6 +36,16 @@ class UserUpdate(BaseModel):
     daily_call_time: time | None = Field(
         default=None, description="Local time (user's timezone) for the daily call."
     )
+    daily_call_days: int | None = Field(
+        default=None, ge=1, le=127, description="Weekday bitmask, bit 0 = Monday; 127 = every day"
+    )
+    call_goal_updates: bool | None = None
+    call_budget_alerts: bool | None = None
+    weekly_review_enabled: bool | None = None
+    weekly_review_day: int | None = Field(default=None, ge=0, le=6, description="0 = Monday")
+    weekly_review_time: time | None = Field(
+        default=None, description="Local time for the weekly review call (default 19:00)."
+    )
 
     @field_validator("phone_number")
     @classmethod
@@ -70,6 +80,12 @@ class UserResponse(BaseModel):
     call_language: str = "en"
     daily_call_enabled: bool = False
     daily_call_time: time | None = None
+    daily_call_days: int = 127
+    call_goal_updates: bool = True
+    call_budget_alerts: bool = True
+    weekly_review_enabled: bool = False
+    weekly_review_day: int = 6
+    weekly_review_time: time | None = None
     is_demo: bool = False
     created_at: datetime
     updated_at: datetime

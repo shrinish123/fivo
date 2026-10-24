@@ -1,10 +1,11 @@
 "use client";
 
-import { getVoiceCall, type VoiceCallDetailResponse } from "@fivo/api";
+import { getVoiceCall, type CallKind, type VoiceCallDetailResponse } from "@fivo/api";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { useUser } from "@/components/user-provider";
+import { WeeklyGoalCard } from "@/components/weekly-goal-card";
 import { useWebCall } from "@/hooks/use-web-call";
 import { callHref } from "@/lib/calls";
 import { formatCurrency } from "@/lib/format";
@@ -20,8 +21,22 @@ const LANGUAGE_LABEL: Record<string, string> = { en: "English", hi: "Hindi" };
  * Talk to the Fivo voice agent from the browser: one big call button,
  * mute / hang up while live, and the expenses saved so far on this call.
  */
-export function WebCallPanel() {
+const KINDS: Array<{ value: CallKind; label: string; hint: string }> = [
+  {
+    value: "daily",
+    label: "Daily check-in",
+    hint: "Say what you spent, like “auto 80, chai 20”. Fivo reads it back before saving.",
+  },
+  {
+    value: "review",
+    label: "Weekly review",
+    hint: "Fivo looks back at your last seven days with you and helps you set a goal for the next seven.",
+  },
+];
+
+export function WebCallPanel({ initialKind = "daily" }: { initialKind?: CallKind }) {
   const { user } = useUser();
+  const [kind, setKind] = useState<CallKind>(initialKind);
   const currency = user?.preferred_currency ?? "INR";
   const { state, callId, connected, error, muted, level, start, stop, setMuted } =
     useWebCall();
@@ -45,9 +60,39 @@ export function WebCallPanel() {
 
   return (
     <div className="flex w-full flex-col items-center">
+      {!(live || busy) && (
+        <div
+          role="radiogroup"
+          aria-label="Kind of call"
+          className="mb-8 flex rounded-md border border-outline-variant bg-surface-container-low p-0.5"
+        >
+          {KINDS.map((k) => (
+            <button
+              key={k.value}
+              type="button"
+              role="radio"
+              aria-checked={kind === k.value}
+              data-testid={`call-kind-${k.value}`}
+              onClick={() => setKind(k.value)}
+              className={`rounded px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                kind === k.value
+                  ? "bg-surface-container-high text-on-surface shadow-[inset_0_0_0_1px_var(--color-outline)]"
+                  : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {!(live || busy) && (
+        <p className="ui-meta -mt-5 mb-8 max-w-xs text-center">
+          {KINDS.find((k) => k.value === kind)?.hint}
+        </p>
+      )}
       <button
         type="button"
-        onClick={live || busy ? stop : start}
+        onClick={live || busy ? stop : () => start(kind)}
         aria-label={live || busy ? "End call" : "Start call"}
         data-testid="web-call-button"
         className={`relative grid size-40 place-items-center rounded-full transition-colors duration-200 ${
@@ -72,7 +117,7 @@ export function WebCallPanel() {
       </p>
       <p className="ui-meta mt-1 max-w-xs text-center">
         {live || busy
-          ? "Say what you spent, like “auto 80, chai 20”. Fivo reads it back before saving."
+          ? KINDS.find((k) => k.value === kind)?.hint
           : `Fivo answers in ${LANGUAGE_LABEL[user?.call_language ?? "en"] ?? "English"}. No phone number needed.`}
       </p>
 
@@ -103,7 +148,9 @@ export function WebCallPanel() {
         </p>
       )}
 
-      {callId && connected && (saved?.transactions.length || state === "ended") ? (
+      {callId &&
+      connected &&
+      (saved?.transactions.length || (state === "ended" && kind === "daily")) ? (
         <section className="ui-panel mt-8 w-full max-w-md overflow-hidden" data-testid="web-call-saved">
           <div className="ui-panel-header">
             <h2 className="ui-panel-title">Saved on this call</h2>
@@ -137,6 +184,12 @@ export function WebCallPanel() {
           )}
         </section>
       ) : null}
+
+      {kind === "review" && state === "ended" && connected && (
+        <div className="mt-6 w-full max-w-md">
+          <WeeklyGoalCard refreshKey={callId ? callId.length : 0} showEmpty={false} />
+        </div>
+      )}
     </div>
   );
 }

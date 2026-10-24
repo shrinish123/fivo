@@ -13,9 +13,16 @@ const STEPS: Array<{ icon: string; title: string; body: string; href: string; ct
     cta: "Start a call",
   },
   {
+    icon: "event_repeat",
+    title: "Try the weekly review",
+    body: "Fivo recaps your week, asks one question, and helps you set next week's goal.",
+    href: "/talk?kind=review",
+    cta: "Start a review",
+  },
+  {
     icon: "history",
     title: "Read a past call",
-    body: "Three evening check-ins, with the transcript and what each one logged.",
+    body: "Three evening check-ins and last Sunday's review, with transcripts and what each logged.",
     href: "/app/calls/",
     cta: "Open Calls",
   },
@@ -47,7 +54,7 @@ export function DemoGuide() {
           Make it yours
         </Link>
       </div>
-      <ol className="grid grid-cols-1 divide-y divide-outline-variant md:grid-cols-3 md:divide-x md:divide-y-0">
+      <ol className="grid grid-cols-1 divide-y divide-outline-variant sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 [&>li]:border-outline-variant sm:[&>li:nth-child(n+3)]:border-t xl:[&>li:nth-child(n+3)]:border-t-0 sm:[&>li:nth-child(even)]:border-l xl:[&>li:not(:first-child)]:border-l">
         {STEPS.map((step, i) => (
           <li key={step.href} className="flex flex-col gap-2 px-4 py-4">
             <p className="flex items-center gap-2 text-[14px] font-medium text-on-surface">

@@ -27,6 +27,7 @@ const mockGet = vi.mocked(getVoiceCall);
 const base = {
   session_id: null,
   trigger: "manual" as const,
+  kind: "daily" as const,
   call_date: "2026-10-21",
   language: "en",
   status: "completed",

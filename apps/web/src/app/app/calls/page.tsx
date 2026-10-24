@@ -13,7 +13,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useUser } from "@/components/user-provider";
 import { useApi } from "@/hooks/use-api";
-import { callHref, callStatusLabel, callTriggerLabel, formatDuration } from "@/lib/calls";
+import { callHref, callLabel, callStatusLabel, formatDuration } from "@/lib/calls";
 import { formatCurrency } from "@/lib/format";
 
 function callWhen(iso: string): string {
@@ -163,7 +163,7 @@ function CallRow({
           {callWhen(call.created_at)}
         </p>
         <p className="ui-meta ui-num mt-0.5">
-          {callTriggerLabel(call.trigger)}
+          {callLabel(call)}
           {call.duration_seconds ? ` · ${formatDuration(call.duration_seconds)}` : ""}
           {call.expense_count > 0 &&
             ` · ${call.expense_count} saved · ${formatCurrency(call.expense_total, currency)}`}
@@ -193,6 +193,7 @@ function CallDetail({
             <span className={failed ? "text-error" : undefined}>
               {callStatusLabel(call.status)}
             </span>
+            {` · ${callLabel(call)}`}
             {call.duration_seconds ? ` · ${formatDuration(call.duration_seconds)}` : ""}
             {` · ${LANGUAGE_LABEL[call.language] ?? call.language}`}
           </p>

@@ -23,7 +23,11 @@ async def update_me(
     session: AsyncSession = Depends(get_session),
 ) -> UserResponse:
     update_data = data.model_dump(exclude_unset=True)
-    if user.is_demo and (update_data.get("phone_number") or update_data.get("daily_call_enabled")):
+    if user.is_demo and (
+        update_data.get("phone_number")
+        or update_data.get("daily_call_enabled")
+        or update_data.get("weekly_review_enabled")
+    ):
         raise ForbiddenError("Phone calls are off in the demo. Try Talk to Fivo instead.")
     phone = update_data.get("phone_number")
     if phone and phone != user.phone_number:

@@ -26,6 +26,15 @@ export const userResponse = z.object({
   daily_call_enabled: z.boolean().optional(),
   // "HH:MM:SS", in the user's timezone.
   daily_call_time: z.string().nullable().optional(),
+  // Which weekdays the daily call runs: bit 0 = Monday … bit 6 = Sunday.
+  daily_call_days: z.number().int().min(1).max(127).optional(),
+  // What calls mention: weekly goal progress, the budget heads-up.
+  call_goal_updates: z.boolean().optional(),
+  call_budget_alerts: z.boolean().optional(),
+  weekly_review_enabled: z.boolean().optional(),
+  // 0 = Monday … 6 = Sunday.
+  weekly_review_day: z.number().int().min(0).max(6).optional(),
+  weekly_review_time: z.string().nullable().optional(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
@@ -54,6 +63,15 @@ export const userUpdate = z.object({
   call_language: callLanguage.optional(),
   daily_call_enabled: z.boolean().optional(),
   daily_call_time: z.string().nullable().optional(),
+  // Which weekdays the daily call runs: bit 0 = Monday … bit 6 = Sunday.
+  daily_call_days: z.number().int().min(1).max(127).optional(),
+  // What calls mention: weekly goal progress, the budget heads-up.
+  call_goal_updates: z.boolean().optional(),
+  call_budget_alerts: z.boolean().optional(),
+  weekly_review_enabled: z.boolean().optional(),
+  // 0 = Monday … 6 = Sunday.
+  weekly_review_day: z.number().int().min(0).max(6).optional(),
+  weekly_review_time: z.string().nullable().optional(),
 });
 export type UserUpdate = z.infer<typeof userUpdate>;
 

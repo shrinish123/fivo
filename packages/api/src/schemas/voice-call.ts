@@ -6,6 +6,8 @@ export const voiceCallResponse = z.object({
   // Agent chat session holding the call's transcript + staged expenses.
   session_id: z.string().uuid().nullable(),
   trigger: z.enum(["scheduled", "manual", "inbound", "web"]),
+  // daily = the evening check-in; review = the weekly review.
+  kind: z.enum(["daily", "review"]).default("daily"),
   call_date: z.string(),
   language: z.string(),
   // pending | dialing | error | any Bolna status (completed, no-answer, …)
@@ -47,3 +49,23 @@ export const webCallResponse = z.object({
   session: z.record(z.string(), z.unknown()),
 });
 export type WebCallResponse = z.infer<typeof webCallResponse>;
+
+export type CallKind = "daily" | "review";
+
+// GET /voice-agent/goal — the goal set on the latest weekly review, with
+// its progress; null when there's none running.
+export const weeklyGoalResponse = z.object({
+  label: z.string(),
+  category: z.string().nullable(),
+  amount: z.coerce.number(),
+  spent: z.coerce.number(),
+  left: z.coerce.number(),
+  days_left: z.number().int(),
+  start_date: z.string(),
+  end_date: z.string(),
+  is_over: z.boolean(),
+  // Set on a review and starting tomorrow.
+  is_upcoming: z.boolean(),
+});
+export type WeeklyGoalResponse = z.infer<typeof weeklyGoalResponse>;
+

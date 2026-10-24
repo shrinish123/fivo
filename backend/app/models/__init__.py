@@ -10,6 +10,7 @@ from app.models.transaction_allocation import TransactionAllocation
 from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.models.voice_record import VoiceRecord
+from app.models.weekly_goal import WeeklyGoal
 
 __all__ = [
     "User",
@@ -25,4 +26,5 @@ __all__ = [
     "TransactionEmbedding",
     "RecurringTransaction",
     "TransactionAllocation",
+    "WeeklyGoal",
 ]
