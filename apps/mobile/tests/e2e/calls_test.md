@@ -27,3 +27,4 @@ Verify a "Call time" row and day buttons (Mo Tu We Th Fr Sa Su) appear under Dai
 Tap "Call time" and verify a list of times opens with the current time ticked.
 Tap "9:30 pm" in the list (scroll a little if it isn't visible). Tap nothing else in the list.
 Verify "Call time" now shows "9:30 pm".
+Scroll down within Settings. Verify a "Missed calls" switch and a "Streak" switch are shown, and that "Streak" is off. Do not change them.

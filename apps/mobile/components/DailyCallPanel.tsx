@@ -39,6 +39,12 @@ const TIMES = Array.from({ length: 36 }, (_, i) => {
 
 const PICKER_ROW_HEIGHT = 48;
 
+const RETRY_OPTIONS = [
+  { value: "15", label: "15 minutes" },
+  { value: "30", label: "30 minutes" },
+  { value: "60", label: "1 hour" },
+];
+
 /** "21:30" → "9:30 pm" */
 function timeLabel(value: string): string {
   const [h, m] = value.split(":").map(Number);
@@ -46,7 +52,7 @@ function timeLabel(value: string): string {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${suffix}`;
 }
 
-type Picker = "language" | "time" | "reviewDay" | "reviewTime" | null;
+type Picker = "language" | "time" | "reviewDay" | "reviewTime" | "retry" | null;
 
 /**
  * Settings for Fivo's calls; mirrors the web's DailyCallSection. Every
@@ -74,6 +80,9 @@ export function DailyCallPanel({
   const [reviewTime, setReviewTime] = useState(user.weekly_review_time?.slice(0, 5) ?? "19:00");
   const [goalUpdates, setGoalUpdates] = useState(user.call_goal_updates ?? true);
   const [budgetAlerts, setBudgetAlerts] = useState(user.call_budget_alerts ?? true);
+  const [streaks, setStreaks] = useState(user.streaks_enabled ?? true);
+  const [retry, setRetry] = useState(user.call_retry_enabled ?? false);
+  const [retryMinutes, setRetryMinutes] = useState(user.call_retry_minutes ?? 30);
   const [saving, setSaving] = useState(false);
   const [calling, setCalling] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -94,7 +103,11 @@ export function DailyCallPanel({
     try {
       const updated = await updateMe(
         isDemo
-          ? { call_goal_updates: goalUpdates, call_budget_alerts: budgetAlerts }
+          ? {
+              call_goal_updates: goalUpdates,
+              call_budget_alerts: budgetAlerts,
+              streaks_enabled: streaks,
+            }
           : {
               phone_number: phone.trim() || null,
               call_language: language,
@@ -106,11 +119,15 @@ export function DailyCallPanel({
               weekly_review_time: reviewTime,
               call_goal_updates: goalUpdates,
               call_budget_alerts: budgetAlerts,
+              streaks_enabled: streaks,
+              call_retry_enabled: retry && hasPhone,
+              call_retry_minutes: retryMinutes as 15 | 30 | 60,
             },
       );
       onUserChange(updated);
       setDaily(updated.daily_call_enabled ?? false);
       setReview(updated.weekly_review_enabled ?? false);
+      setRetry(updated.call_retry_enabled ?? false);
       setStatus("Saved.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't save call settings");
@@ -237,8 +254,44 @@ export function DailyCallPanel({
               </Row>
             </>
           ) : null}
+
+          <Section
+            title="Missed calls"
+            body="Ring once more if I don't pick up (never after 11 pm), and catch up on an empty day on the next call."
+          >
+            <Switch
+              value={retry && hasPhone}
+              onValueChange={setRetry}
+              disabled={saving || !hasPhone}
+              trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
+              testID="call-retry-enabled"
+              accessibilityLabel="Ring again if I miss a call"
+            />
+          </Section>
+          {retry && hasPhone ? (
+            <Row onPress={() => setPicker("retry")} testID="call-retry-minutes">
+              <Text style={styles.rowTitle}>Ring again after</Text>
+              <PickerValue
+                text={RETRY_OPTIONS.find((o) => o.value === String(retryMinutes))?.label ?? ""}
+              />
+            </Row>
+          ) : null}
         </>
       )}
+
+      <Section
+        title="Streak"
+        body="Days in a row you log something, on Home and at the end of a call."
+      >
+        <Switch
+          value={streaks}
+          onValueChange={setStreaks}
+          disabled={saving}
+          trackColor={{ true: colors.primary, false: colors.surfaceContainerHigh }}
+          testID="streaks-enabled"
+          accessibilityLabel="Streak"
+        />
+      </Section>
 
       <Section title="On calls, Fivo mentions" />
       <Row>
@@ -321,6 +374,14 @@ export function DailyCallPanel({
         options={WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))}
         selected={String(reviewDay)}
         onSelect={(v) => setReviewDay(Number(v))}
+        onClose={() => setPicker(null)}
+      />
+      <OptionSheet
+        title="Ring again after"
+        visible={picker === "retry"}
+        options={RETRY_OPTIONS}
+        selected={String(retryMinutes)}
+        onSelect={(v) => setRetryMinutes(Number(v))}
         onClose={() => setPicker(null)}
       />
       <OptionSheet

@@ -105,9 +105,21 @@ function useUiStyles() {
   );
 }
 
-export function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+export function Panel({
+  children,
+  style,
+  testID,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}) {
   const s = useUiStyles();
-  return <View style={[s.panel, style]}>{children}</View>;
+  return (
+    <View style={[s.panel, style]} testID={testID}>
+      {children}
+    </View>
+  );
 }
 
 export function PanelHeader({

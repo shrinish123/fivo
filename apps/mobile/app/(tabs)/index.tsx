@@ -6,12 +6,14 @@ import {
   getMonthlySummary,
   getOverallBudgetProgress,
   getRecentTransactions,
+  getStreak,
   listRecurring,
   type AccountSummaryResponse,
   type BudgetOverallProgressResponse,
   type InsightResponse,
   type MonthlySummaryResponse,
   type RecurringResponse,
+  type StreakResponse,
   type TransactionResponse,
   type UserResponse,
 } from "@fivo/api";
@@ -50,6 +52,7 @@ interface HomeData {
   recurring: RecurringResponse[];
   topInsight: InsightResponse | null;
   budget: BudgetOverallProgressResponse | null;
+  streak: StreakResponse | null;
 }
 
 export default function HomeScreen() {
@@ -64,7 +67,7 @@ export default function HomeScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [user, summary, month, recent, recurring, insightsFeed, budget] =
+      const [user, summary, month, recent, recurring, insightsFeed, budget, streak] =
         await Promise.all([
           getMe(),
           getAccountsSummary(),
@@ -83,6 +86,8 @@ export default function HomeScreen() {
           // Same soft-fail for the budget summary so a transient 500
           // doesn't crater the whole home screen.
           getOverallBudgetProgress().catch(() => null),
+          // Hidden when the user turned the streak off (Settings).
+          getStreak().catch(() => null),
         ]);
       setData({
         user,
@@ -92,6 +97,7 @@ export default function HomeScreen() {
         recurring,
         topInsight: insightsFeed.items[0] ?? null,
         budget,
+        streak: (user.streaks_enabled ?? true) ? streak : null,
       });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't load");
@@ -147,6 +153,7 @@ export default function HomeScreen() {
               transactions={data.recent}
               currency={data.summary.currency}
             />
+            {data.streak ? <StreakPanel streak={data.streak} /> : null}
             {data.topInsight ? <InsightPanel insight={data.topInsight} /> : null}
             {data.budget ? (
               <BudgetPanel
@@ -234,6 +241,57 @@ function SummaryStrip({
 }
 
 // -- Insight ----------------------------------------------------------------
+
+const STREAK_LABEL: Record<StreakResponse["days"][number]["status"], string> = {
+  done: "logged",
+  missed: "missed",
+  off: "not a call day",
+  today: "today, not logged yet",
+  before: "before you joined",
+};
+
+function StreakPanel({ streak }: { streak: StreakResponse }) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const { current, best, today_done } = streak;
+  return (
+    <Panel testID="streak">
+      <PanelHeader title="Streak" right={<Chip>{`Best ${best}`}</Chip>} />
+      <View style={styles.streakBody}>
+        <Text style={styles.rowTitle} testID="streak-current">
+          <Text style={styles.streakNumber}>{current}</Text>
+          {` day${current === 1 ? "" : "s"} in a row`}
+        </Text>
+        <View style={styles.streakDays}>
+          {streak.days.map((d) => (
+            <View
+              key={d.date}
+              accessibilityLabel={`${d.date}: ${STREAK_LABEL[d.status]}`}
+              style={[
+                styles.streakDay,
+                d.status === "done" && { backgroundColor: colors.primary, borderColor: colors.primary },
+                d.status === "today" && { borderColor: colors.primary },
+                d.status === "off" && { borderStyle: "dashed", opacity: 0.5 },
+                d.status === "before" && {
+                  borderColor: "transparent",
+                  backgroundColor: colors.surfaceContainerHigh,
+                  opacity: 0.4,
+                },
+              ]}
+            />
+          ))}
+        </View>
+        <Meta>
+          {today_done
+            ? "Today's logged. See you tomorrow."
+            : current > 0
+              ? "Log something today, or take today's call, to keep it going."
+              : "Log something today to start one."}
+        </Meta>
+      </View>
+    </Panel>
+  );
+}
 
 function InsightPanel({ insight }: { insight: InsightResponse }) {
   const { colors, text } = useTheme();
@@ -582,6 +640,16 @@ const makeStyles = (colors: ColorPalette, text: TextStyles) =>
     // Shared row content: title 15/500 over a Meta line.
     rowBody: { flex: 1, minWidth: 0 },
     rowTitle: { ...text.body, fontWeight: "500" },
+    streakBody: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+    streakNumber: { fontSize: 22, fontWeight: "600", color: colors.onSurface },
+    streakDays: { flexDirection: "row", gap: 4 },
+    streakDay: {
+      flex: 1,
+      height: 12,
+      borderRadius: 3,
+      borderWidth: 1,
+      borderColor: colors.outlineVariant,
+    },
     rowMeta: { marginTop: 2 },
     alignTop: { alignItems: "flex-start" },
     amount: {

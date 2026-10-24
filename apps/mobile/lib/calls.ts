@@ -19,6 +19,7 @@ const CALL_STATUS_LABEL: Record<string, string> = {
 
 const CALL_TRIGGER_LABEL: Record<string, string> = {
   scheduled: "Daily call",
+  retry: "Missed call, rung again",
   manual: "Call me now",
   inbound: "You called",
   web: "Web call",
