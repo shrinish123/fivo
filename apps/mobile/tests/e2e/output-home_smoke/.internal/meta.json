@@ -1,0 +1,18 @@
+{
+  "test_id": "cd3a1aee-2707-4a1c-a3a2-b620694f4a53",
+  "project_id": "01JPYPF8JXZQRTBY99460GMYTW",
+  "folder_id": "01JPYPF8N22608B1KPJ3NHV73F",
+  "org_id": "33244476",
+  "session_name": "home_smoke",
+  "commit_id": "569e0380-228b-422b-9dab-21ca9fcb50e6",
+  "testcase_id": "01M5NQSJWQ9NFQH6DBX7WATYK6",
+  "executions": [
+    {
+      "execution_id": "00495c41-5af0-4139-9a7c-ff2952a578ee",
+      "run_kind": "author",
+      "status": "passed",
+      "valid": true,
+      "at": "2026-10-24T01:21:55.488Z"
+    }
+  ]
+}

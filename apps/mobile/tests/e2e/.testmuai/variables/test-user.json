@@ -1,0 +1,5 @@
+{
+  "email": { "value": "shrinish.local@example.com", "secret": false },
+  "password": { "value": "LocalTest123!", "secret": true },
+  "first_name": { "value": "Shrinish", "secret": false }
+}

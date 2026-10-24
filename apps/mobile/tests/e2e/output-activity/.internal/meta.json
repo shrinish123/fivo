@@ -1,0 +1,18 @@
+{
+  "test_id": "731fbb8d-2cdc-4da3-8b21-648ea7179045",
+  "project_id": "01JPYPF8JXZQRTBY99460GMYTW",
+  "folder_id": "01JPYPF8N22608B1KPJ3NHV73F",
+  "org_id": "33244476",
+  "session_name": "activity",
+  "commit_id": "9b1340db-d7fd-4fad-806a-24101e8f07a4",
+  "testcase_id": "01M5NR11VYVDC15SKEVHX8WB2Z",
+  "executions": [
+    {
+      "execution_id": "4a05fc38-d12f-46a1-a760-4e44facf73b0",
+      "run_kind": "author",
+      "status": "passed",
+      "valid": true,
+      "at": "2026-10-24T01:31:05.534Z"
+    }
+  ]
+}
