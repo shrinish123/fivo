@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 import { Icon } from "./_landing-icons";
 
 const LINKS = [
-  { href: "#call", label: "The call" },
-  { href: "#features", label: "Features" },
-  { href: "#compare", label: "Compare" },
+  { href: "#calls", label: "The calls" },
+  { href: "#borrowers", label: "Borrowers" },
+  { href: "#lenders", label: "Lenders" },
   { href: "#privacy", label: "Privacy" },
 ];
 
@@ -46,8 +46,8 @@ export function LandingNav() {
           >
             Sign in
           </Link>
-          <a href="#call" className="fl-btn fl-btn-outline !py-2 !text-[14px]">
-            How it works
+          <a href="#lenders" className="fl-btn fl-btn-outline !py-2 !text-[14px]">
+            For lenders
           </a>
           <Link href="/signup" className="fl-btn fl-btn-primary !py-2 !text-[14px]">
             Get started free
