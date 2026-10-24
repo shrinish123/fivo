@@ -161,3 +161,21 @@ async def test_demo_has_an_emi_and_a_card(client) -> None:
         ("Shakti Platinum card", "upcoming"),
     ]
     assert loans[0]["last_payment"]["source"] == "call"
+
+
+@pytest.mark.asyncio
+async def test_income_question_only_for_borrowers(auth_client) -> None:
+    owner, user = auth_client
+
+    async def summary() -> str:
+        async with async_session_factory() as session:
+            row = await session.get(User, uuid.UUID(user["id"]))
+            assert row is not None
+            call = await voice_call_service.create_call(session, row, trigger="web")
+            ctx = await voice_call_service.get_today_context(session, call, row)
+            await session.rollback()
+            return str(ctx["summary"])
+
+    assert "Income:" not in await summary()  # no loan, no lender: don't ask
+    await _loan(owner, next_due_date=str(_today(user) + timedelta(days=9)))
+    assert "Income: nothing logged as coming in today." in await summary()

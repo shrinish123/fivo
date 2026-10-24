@@ -336,6 +336,25 @@ async def _todays_transactions(session: AsyncSession, user: User) -> list[dict[s
     return [{"merchant": m, "amount": float(a), "type": t, "category": c} for m, a, t, c in rows]
 
 
+async def _tracks_income(session: AsyncSession, user: User) -> bool:
+    """Ask about money coming in only for someone repaying a loan or
+    sharing with a lender — cash flow is what matters to them."""
+    from app.models.lender import BorrowerLink
+    from app.models.loan import Loan
+
+    loan = await session.scalar(
+        select(Loan.id).where(Loan.user_id == user.id, Loan.is_active.is_(True)).limit(1)
+    )
+    if loan is not None:
+        return True
+    link = await session.scalar(
+        select(BorrowerLink.id)
+        .where(BorrowerLink.user_id == user.id, BorrowerLink.status == "active")
+        .limit(1)
+    )
+    return link is not None
+
+
 async def _usual_merchants(session: AsyncSession, user: User) -> list[dict[str, Any]]:
     since = datetime.now(UTC) - timedelta(days=USUAL_LOOKBACK_DAYS)
     count = func.count().label("n")
@@ -426,6 +445,11 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
     dues = await loan_service.dues_line(session, user)
     if dues:
         parts.append(dues)
+    if not any(t["type"] == "income" for t in logged) and await _tracks_income(session, user):
+        parts.append(
+            "Income: nothing logged as coming in today. After the spends, ask once whether "
+            "any money came in (wages, sales, payments) and log it with type income."
+        )
     if user.call_retry_enabled and await streak_service.missed_yesterday(session, user):
         parts.append(
             "Yesterday has nothing logged. Once today's spends are saved, offer once to add"
