@@ -152,28 +152,28 @@ export default function AssistantPage() {
   }, [attachInfoOpen]);
 
   return (
-    <div className="flex flex-col h-[calc(100vh-5rem)] -mt-10 -mx-10">
-      <div className="px-10 py-4 border-b border-outline-variant/30">
-        <div className="flex items-center gap-4">
-          <span className="text-xs font-label text-on-surface-variant/70 uppercase tracking-widest">
-            Workspace
-          </span>
-          <span className="text-on-surface-variant/60">/</span>
-          <span className="text-sm font-semibold text-primary tracking-wide font-headline">
-            AI Assistant
-          </span>
-        </div>
+    <div className="flex flex-col h-[calc(100vh-3.5rem)] -mt-5 -mx-4 md:-mt-6 md:-mx-8">
+      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-outline-variant px-8">
+        <h1 className="text-[14px] font-semibold text-on-surface">
+          AI Assistant
+        </h1>
+        <span className="ui-meta">{sending ? "Replying…" : "Ready"}</span>
       </div>
 
       <div
         ref={scrollRef}
         data-testid="assistant-scroll"
-        className="flex-1 overflow-y-auto px-10 pt-12 pb-48"
+        className="flex-1 overflow-y-auto px-8 py-6"
       >
-        <div className="max-w-3xl mx-auto space-y-10">
+        <div className="mx-auto flex max-w-3xl flex-col gap-5">
           {messages.length === 0 && (
-            <div className="text-center text-on-surface-variant/60 text-sm">
-              Ask anything about your finances to get started.
+            <div className="py-10 text-center">
+              <p className="text-[14px] font-medium text-on-surface">
+                No messages yet
+              </p>
+              <p className="ui-meta mt-1">
+                Ask anything about your finances to get started.
+              </p>
             </div>
           )}
           {messages.map((msg) =>
@@ -188,19 +188,21 @@ export default function AssistantPage() {
             ),
           )}
           {streamError && (
-            <div className="text-center text-error text-xs">{streamError}</div>
+            <div className="text-center text-[13px] text-error">
+              {streamError}
+            </div>
           )}
         </div>
       </div>
 
-      <div className="absolute bottom-0 right-0 w-[calc(100%-16rem)] p-8 bg-gradient-to-t from-surface-container-lowest via-surface-container-lowest to-transparent">
-        <div className="max-w-3xl mx-auto relative">
+      <div className="shrink-0 border-t border-outline-variant bg-background px-8 py-4">
+        <div className="relative mx-auto max-w-3xl">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void submit();
             }}
-            className="bg-surface-container rounded-[2rem] p-2 pr-4 pl-6 border border-outline-variant/40 shadow-2xl flex items-center gap-4 group focus-within:border-primary/40 transition-all duration-500"
+            className="ui-panel flex items-center gap-2 px-2 py-1.5 transition-colors focus-within:border-outline"
           >
             <div className="relative">
               <button
@@ -208,16 +210,18 @@ export default function AssistantPage() {
                 onClick={() => setAttachInfoOpen((v) => !v)}
                 aria-label="Attach file (coming soon)"
                 data-testid="assistant-attach"
-                className="text-on-surface-variant/70 group-focus-within:text-primary hover:text-on-surface transition-colors cursor-pointer flex items-center"
+                className="ui-btn ui-btn-ghost w-8 px-0"
               >
-                <span className="material-symbols-outlined">attachment</span>
+                <span className="material-symbols-outlined text-[18px]">
+                  attachment
+                </span>
               </button>
               {attachInfoOpen && (
                 <div
                   data-testid="assistant-attach-popover"
-                  className="absolute bottom-full left-0 mb-3 w-64 bg-surface-container-high border border-outline-variant/50 rounded-xl shadow-2xl p-3 z-50"
+                  className="ui-panel absolute bottom-full left-0 z-50 mb-2 w-64 px-3 py-2.5"
                 >
-                  <p className="text-[11px] text-on-surface leading-relaxed">
+                  <p className="ui-meta leading-relaxed">
                     File attachments are coming. For now, type or use voice to
                     describe what you want to ask.
                   </p>
@@ -231,32 +235,28 @@ export default function AssistantPage() {
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask anything about your finances..."
               disabled={sending}
-              className="flex-1 bg-transparent border-none focus:ring-0 text-on-surface placeholder-on-surface-variant/60 text-[15px] outline-none disabled:opacity-50"
+              className="h-8 min-w-0 flex-1 border-none bg-transparent px-1 text-[14px] text-on-surface outline-none placeholder:text-on-surface-variant focus:ring-0 disabled:opacity-50"
             />
-            <div className="flex items-center gap-3">
-              <button
-                type="submit"
-                data-testid="assistant-send"
-                disabled={sending || !input.trim()}
-                className="text-xs font-bold uppercase tracking-widest text-primary disabled:opacity-30"
-              >
-                Send
-              </button>
-              <button
-                type="button"
-                onClick={openVoiceForChat}
-                aria-label="Ask by voice"
-                data-testid="assistant-mic"
-                className="w-12 h-12 rounded-full bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg shadow-primary/20 hover:scale-105 active:scale-90 transition-all cursor-pointer relative"
-              >
-                <span
-                  className="material-symbols-outlined text-on-primary text-2xl"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                >
-                  mic
-                </span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={openVoiceForChat}
+              aria-label="Ask by voice"
+              data-testid="assistant-mic"
+              className="ui-btn ui-btn-secondary w-8 px-0"
+            >
+              <span className="material-symbols-outlined text-[18px]">mic</span>
+            </button>
+            <button
+              type="submit"
+              data-testid="assistant-send"
+              aria-label="Send"
+              disabled={sending || !input.trim()}
+              className="ui-btn ui-btn-primary w-8 px-0"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden>
+                arrow_upward
+              </span>
+            </button>
           </form>
         </div>
       </div>
@@ -267,8 +267,8 @@ export default function AssistantPage() {
 function UserMessage({ content }: { content: string }) {
   return (
     <div className="flex flex-col items-end" data-testid="message-user">
-      <div className="max-w-[80%] bg-primary-container/20 border border-primary/10 rounded-2xl rounded-tr-none p-5 shadow-2xl">
-        <p className="text-on-surface font-body leading-relaxed whitespace-pre-wrap">
+      <div className="max-w-[80%] rounded-lg bg-on-surface px-3.5 py-2 text-surface">
+        <p className="whitespace-pre-wrap text-[14px] leading-relaxed">
           {content}
         </p>
       </div>
@@ -285,26 +285,19 @@ function AssistantMessage({
 }) {
   return (
     <div className="flex flex-col items-start" data-testid="message-assistant">
-      <div className="flex gap-4 max-w-[90%]">
-        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center border border-outline-variant/40 shadow-lg">
-          <span
-            className="material-symbols-outlined text-primary text-xl"
-            style={{ fontVariationSettings: "'FILL' 1" }}
-          >
-            auto_awesome
-          </span>
-        </div>
-
-        <div className="space-y-6 flex-1">
-          <div className="bg-surface-container-low rounded-2xl rounded-tl-none p-6 border border-outline-variant/30">
-            <p className="text-on-surface leading-relaxed text-[15px] whitespace-pre-wrap">
-              {content}
-              {pending && (
-                <span className="ml-1 inline-block w-2 h-4 align-middle bg-primary/60 animate-pulse" />
-              )}
-            </p>
-          </div>
-        </div>
+      <div className="flex max-w-[90%] gap-3">
+        <span
+          className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
+          auto_awesome
+        </span>
+        <p className="min-w-0 flex-1 whitespace-pre-wrap text-[14px] leading-relaxed text-on-surface">
+          {content}
+          {pending && (
+            <span className="ml-1 inline-block h-4 w-1.5 animate-pulse bg-on-surface-variant align-middle" />
+          )}
+        </p>
       </div>
     </div>
   );

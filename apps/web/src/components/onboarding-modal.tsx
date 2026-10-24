@@ -70,135 +70,134 @@ export function OnboardingModal({ onComplete }: Props) {
   return (
     <div
       data-testid="onboarding-modal"
-      className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-surface-container-lowest/95 backdrop-blur-md"
+      className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto bg-surface-container-lowest/80 p-4 backdrop-blur-sm"
     >
-      <div className="bg-surface-container rounded-3xl p-8 max-w-md w-full shadow-2xl border border-outline-variant/40">
-        <div className="flex items-center justify-between mb-6">
-          <p className="text-[10px] uppercase font-bold tracking-widest text-primary">
-            Step {step} of 3
-          </p>
-          <div className="flex gap-1">
-            {[1, 2, 3].map((n) => (
-              <span
-                key={n}
-                className={`h-1 w-8 rounded-full ${n <= step ? "bg-primary" : "bg-outline-variant/30"}`}
-              />
-            ))}
+      <div className="ui-panel my-auto w-full max-w-md text-[14px] text-on-surface">
+        <div className="ui-panel-header">
+          <h2 className="ui-panel-title">Set up Fivo</h2>
+          <div className="flex items-center gap-3">
+            <span className="ui-meta ui-num">Step {step} of 3</span>
+            <div className="flex gap-1">
+              {[1, 2, 3].map((n) => (
+                <span
+                  key={n}
+                  className={`h-1 w-6 rounded-full ${n <= step ? "bg-on-surface" : "bg-surface-container-high"}`}
+                />
+              ))}
+            </div>
           </div>
         </div>
 
-        {step === 1 && (
-          <div data-testid="onboarding-step-1">
-            <h2 className="text-2xl font-headline font-bold mb-2">
-              What currency do you use?
-            </h2>
-            <p className="text-sm text-on-surface-variant mb-6 leading-relaxed">
-              This sets the currency for your account and all transactions.
-              Multi-currency support is coming later — once you record
-              transactions, this is locked.
-            </p>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              data-testid="onboarding-currency"
-              className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-4 py-3 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none text-lg"
-            >
-              {CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {step === 2 && (
-          <div data-testid="onboarding-step-2">
-            <h2 className="text-2xl font-headline font-bold mb-2">
-              Opening balance?
-            </h2>
-            <p className="text-sm text-on-surface-variant mb-6 leading-relaxed">
-              How much money is in your account today? Skip if you want to
-              start at zero — you can edit this from Settings later.
-            </p>
-            <div className="flex items-center gap-2">
-              <span className="text-2xl font-headline font-bold text-on-surface-variant w-12 text-center">
-                {currency}
-              </span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.target.value)}
-                placeholder="0.00"
-                data-testid="onboarding-opening-balance"
-                className="flex-1 bg-surface-container-high border border-outline-variant/50 rounded-lg px-4 py-3 text-on-surface tabular-nums focus:ring-2 focus:ring-primary/40 outline-none text-lg"
-              />
+        <div className="px-4 py-4">
+          {step === 1 && (
+            <div data-testid="onboarding-step-1">
+              <h3 className="text-[16px] font-semibold text-on-surface">
+                What currency do you use?
+              </h3>
+              <p className="ui-meta mt-1 mb-4">
+                This sets the currency for your account and all transactions.
+                Multi-currency support is coming later — once you record
+                transactions, this is locked.
+              </p>
+              <label className="block">
+                <span className="ui-label mb-1.5 block">Currency</span>
+                <select
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  data-testid="onboarding-currency"
+                  className="ui-input"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-          </div>
-        )}
+          )}
 
-        {step === 3 && (
-          <div data-testid="onboarding-step-3">
-            <h2 className="text-2xl font-headline font-bold mb-2">
-              Set a monthly budget?
-            </h2>
-            <p className="text-sm text-on-surface-variant mb-6 leading-relaxed">
-              Optional. We&apos;ll show your spend vs this number on the
-              dashboard.
-              You can add per-category and weekly budgets later from the
-              Budgets page.
-            </p>
-            <label className="flex items-center gap-3 mb-4 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={wantsBudget}
-                onChange={(e) => setWantsBudget(e.target.checked)}
-                data-testid="onboarding-budget-toggle"
-                className="w-5 h-5 rounded"
-              />
-              <span className="text-sm font-medium">
-                Yes, set a monthly budget
-              </span>
-            </label>
-            {wantsBudget && (
-              <div className="flex items-center gap-2 mt-4">
-                <span className="text-2xl font-headline font-bold text-on-surface-variant w-12 text-center">
-                  {currency}
-                </span>
+          {step === 2 && (
+            <div data-testid="onboarding-step-2">
+              <h3 className="text-[16px] font-semibold text-on-surface">
+                Opening balance?
+              </h3>
+              <p className="ui-meta mt-1 mb-4">
+                How much money is in your account today? Skip if you want to
+                start at zero — you can edit this from Settings later.
+              </p>
+              <label className="block">
+                <span className="ui-label mb-1.5 block">Opening balance ({currency})</span>
                 <input
                   type="number"
                   min="0"
-                  step="100"
-                  value={monthlyBudget}
-                  onChange={(e) => setMonthlyBudget(e.target.value)}
-                  placeholder="e.g. 30000"
-                  data-testid="onboarding-budget-amount"
-                  className="flex-1 bg-surface-container-high border border-outline-variant/50 rounded-lg px-4 py-3 text-on-surface tabular-nums focus:ring-2 focus:ring-primary/40 outline-none text-lg"
-                  autoFocus
+                  step="0.01"
+                  value={openingBalance}
+                  onChange={(e) => setOpeningBalance(e.target.value)}
+                  placeholder="0.00"
+                  data-testid="onboarding-opening-balance"
+                  className="ui-input ui-num"
                 />
-              </div>
-            )}
-          </div>
-        )}
+              </label>
+            </div>
+          )}
 
-        {error && (
-          <p
-            data-testid="onboarding-error"
-            className="text-xs text-error mt-4"
-          >
-            {error}
-          </p>
-        )}
+          {step === 3 && (
+            <div data-testid="onboarding-step-3">
+              <h3 className="text-[16px] font-semibold text-on-surface">
+                Set a monthly budget?
+              </h3>
+              <p className="ui-meta mt-1 mb-4">
+                Optional. We&apos;ll show your spend vs this number on the
+                dashboard.
+                You can add per-category and weekly budgets later from the
+                Budgets page.
+              </p>
+              <label className="flex cursor-pointer items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={wantsBudget}
+                  onChange={(e) => setWantsBudget(e.target.checked)}
+                  data-testid="onboarding-budget-toggle"
+                  className="h-4 w-4 cursor-pointer accent-on-surface"
+                />
+                <span className="text-[14px] font-medium">
+                  Yes, set a monthly budget
+                </span>
+              </label>
+              {wantsBudget && (
+                <label className="mt-4 block">
+                  <span className="ui-label mb-1.5 block">Monthly budget ({currency})</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="100"
+                    value={monthlyBudget}
+                    onChange={(e) => setMonthlyBudget(e.target.value)}
+                    placeholder="e.g. 30000"
+                    data-testid="onboarding-budget-amount"
+                    className="ui-input ui-num"
+                    autoFocus
+                  />
+                </label>
+              )}
+            </div>
+          )}
 
-        <div className="flex justify-between items-center mt-8">
+          {error && (
+            <p data-testid="onboarding-error" className="mt-4 text-[13px] text-error">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-outline-variant px-4 py-3">
           <button
             type="button"
             onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2) : s))}
             disabled={step === 1}
             data-testid="onboarding-back"
-            className="text-xs uppercase font-bold tracking-widest text-on-surface-variant disabled:opacity-30 hover:text-on-surface transition"
+            className="ui-btn ui-btn-ghost"
           >
             ← Back
           </button>
@@ -207,7 +206,7 @@ export function OnboardingModal({ onComplete }: Props) {
               type="button"
               onClick={() => setStep((s) => ((s + 1) as 2 | 3))}
               data-testid="onboarding-next"
-              className="px-6 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:opacity-90 transition"
+              className="ui-btn ui-btn-primary"
             >
               Next →
             </button>
@@ -217,7 +216,7 @@ export function OnboardingModal({ onComplete }: Props) {
               onClick={() => void submit()}
               disabled={submitting}
               data-testid="onboarding-finish"
-              className="px-6 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:opacity-90 disabled:opacity-40 transition"
+              className="ui-btn ui-btn-primary"
             >
               {submitting ? "Saving…" : "Get started"}
             </button>

@@ -80,27 +80,27 @@ function CategoryBreakdownChart({ payload }: { payload: CategoryPayload }) {
       total={total}
       currency={currency}
     >
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2.5">
         {items.map((item) => {
           const pct = max > 0 ? (item.amount / max) * 100 : 0;
           return (
             <li key={item.category} className="flex items-center gap-3">
-              <div className="w-32 shrink-0 text-body-small text-on-surface truncate">
+              <div className="w-32 shrink-0 truncate text-[13px] text-on-surface">
                 {item.category}
               </div>
-              <div className="flex-1 h-3 bg-surface-container-high rounded-full overflow-hidden">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-container-high">
                 <div
-                  className="h-full bg-primary rounded-full transition-all"
+                  className="h-full rounded-full bg-primary transition-all"
                   style={{ width: `${pct}%` }}
                 />
               </div>
-              <div className="shrink-0 text-right tabular-nums">
-                <div className="text-body-small text-on-surface">
+              <div className="ui-num flex w-28 shrink-0 items-baseline justify-end gap-2">
+                <span className="text-[13px] text-on-surface">
                   {formatCurrency(item.amount, currency)}
-                </div>
-                <div className="text-label-small text-on-surface-variant">
+                </span>
+                <span className="ui-meta w-10 text-right text-[12px]">
                   {item.percentage.toFixed(1)}%
-                </div>
+                </span>
               </div>
             </li>
           );
@@ -139,25 +139,32 @@ function SpendingTrendChart({ payload }: { payload: TrendPayload }) {
       total={total}
       currency={currency}
       chips={
-        <>
-          {(["expense", "income", "net"] as TrendView[]).map((v) => (
+        <div className="flex">
+          {(["expense", "income", "net"] as TrendView[]).map((v, i) => (
             <button
               key={v}
               type="button"
               onClick={() => setView(v)}
-              className={`text-label-small px-2 py-0.5 rounded-full transition-colors ${
+              aria-pressed={v === view}
+              className={`ui-btn ui-btn-secondary ui-btn-sm ${
+                i === 0
+                  ? "rounded-r-none"
+                  : i === 2
+                    ? "-ml-px rounded-l-none"
+                    : "-ml-px rounded-none"
+              } ${
                 v === view
-                  ? "bg-primary text-on-primary"
-                  : "bg-surface-container-high text-on-surface-variant hover:text-on-surface"
+                  ? "bg-surface-container-high text-on-surface"
+                  : "text-on-surface-variant"
               }`}
             >
               {TREND_LABEL[v]}
             </button>
           ))}
-        </>
+        </div>
       }
     >
-      <div className="flex items-end gap-2 h-32">
+      <div className="flex h-32 items-end gap-2">
         {points.map((point) => {
           const value = point[view];
           const pct = max > 0 ? (Math.abs(value) / max) * 100 : 0;
@@ -169,14 +176,14 @@ function SpendingTrendChart({ payload }: { payload: TrendPayload }) {
             >
               <div className="flex-1 w-full flex items-end">
                 <div
-                  className={`w-full rounded-t-md transition-all ${
+                  className={`w-full rounded-t-sm transition-all ${
                     positive ? "bg-primary" : "bg-error"
                   }`}
                   style={{ height: `${pct}%` }}
                   aria-label={`${point.month}: ${value}`}
                 />
               </div>
-              <span className="text-label-small text-on-surface-variant truncate w-full text-center">
+              <span className="ui-meta ui-num w-full truncate text-center text-[12px]">
                 {point.month.slice(5)}
               </span>
             </div>
@@ -203,30 +210,24 @@ function ChartShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-outline-variant bg-surface-container overflow-hidden">
-      <header className="px-4 pt-3 pb-2 flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          insights
-        </span>
-        <div className="flex-1 min-w-0">
-          <h3 className="text-title-small font-medium truncate">{title}</h3>
-          <p className="text-label-small text-on-surface-variant tabular-nums">
+    <div className="ui-panel overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h3 className="ui-panel-title truncate">{title}</h3>
+          <span className="ui-meta ui-num shrink-0">
             Total: {formatCurrency(total, currency)}
-          </p>
+          </span>
         </div>
-        {chips ? <div className="flex gap-1 shrink-0">{chips}</div> : null}
-      </header>
-      <div className="px-4 pb-4">{children}</div>
+        {chips ? <div className="shrink-0">{chips}</div> : null}
+      </div>
+      <div className="px-4 py-4">{children}</div>
     </div>
   );
 }
 
 function EmptyChart({ label }: { label: string }) {
   return (
-    <div className="rounded-2xl border border-outline-variant bg-surface-container px-4 py-6 text-body-small text-on-surface-variant text-center">
+    <div className="ui-panel ui-meta px-4 py-6 text-center">
       {label}
     </div>
   );

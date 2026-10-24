@@ -21,6 +21,8 @@
 
 import Link from "next/link";
 
+import { BrandMark } from "@/components/brand-mark";
+
 export const metadata = {
   title: "Privacy Policy — Fivo",
   description:
@@ -32,13 +34,10 @@ const LAST_UPDATED = "May 31, 2026";
 export default function PrivacyPage() {
   return (
     <main className="min-h-screen bg-background text-on-surface">
-      <header className="border-b border-outline-variant/20">
+      <header className="border-b border-outline-variant">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
-          <Link
-            href="/"
-            className="text-xl font-headline font-extrabold text-primary tracking-tight"
-          >
-            Fivo
+          <Link href="/" aria-label="Fivo home">
+            <BrandMark size={26} />
           </Link>
           <Link
             href="/"
@@ -50,10 +49,10 @@ export default function PrivacyPage() {
       </header>
 
       <article className="mx-auto max-w-3xl px-6 py-12 md:py-20">
-        <p className="text-xs font-bold uppercase tracking-widest text-on-surface-variant">
+        <p className="text-[13px] uppercase tracking-[0.06em] text-on-surface-variant">
           Last updated: {LAST_UPDATED}
         </p>
-        <h1 className="mt-4 font-headline text-4xl font-extrabold tracking-tight md:text-5xl">
+        <h1 className="mt-4 font-headline text-4xl font-medium tracking-[-0.04em] md:text-5xl">
           Privacy Policy
         </h1>
         <p className="mt-6 text-lg leading-relaxed text-on-surface-variant">
@@ -256,9 +255,9 @@ export default function PrivacyPage() {
           <table className="mt-6 w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-outline-variant/40 text-left">
-                <th className="py-3 pr-4 font-headline font-bold">Provider</th>
-                <th className="py-3 pr-4 font-headline font-bold">Purpose</th>
-                <th className="py-3 font-headline font-bold">
+                <th className="py-3 pr-4 font-headline font-medium">Provider</th>
+                <th className="py-3 pr-4 font-headline font-medium">Purpose</th>
+                <th className="py-3 font-headline font-medium">
                   Data they receive
                 </th>
               </tr>
@@ -478,7 +477,7 @@ export default function PrivacyPage() {
         </Section>
       </article>
 
-      <footer className="border-t border-outline-variant/20">
+      <footer className="border-t border-outline-variant">
         <div className="mx-auto max-w-3xl px-6 py-10 text-sm text-on-surface-variant">
           <p>
             © {new Date().getFullYear()} Fivo.{" "}
@@ -501,7 +500,7 @@ function Section({
 }) {
   return (
     <section className="mt-12">
-      <h2 className="font-headline text-2xl font-bold tracking-tight md:text-3xl">
+      <h2 className="font-headline text-2xl font-medium tracking-[-0.03em] md:text-3xl">
         {title}
       </h2>
       <div className="mt-4 space-y-4 text-on-surface-variant leading-relaxed">
@@ -513,7 +512,7 @@ function Section({
 
 function H3({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="mt-6 font-headline text-lg font-bold text-on-surface">
+    <h3 className="mt-6 font-headline text-lg font-medium text-on-surface">
       {children}
     </h3>
   );

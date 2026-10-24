@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+// Languages the Bolna call agent is configured for (mirrors the backend's
+// CallLanguage).
+export const callLanguage = z.enum(["en", "hi"]);
+export type CallLanguage = z.infer<typeof callLanguage>;
+
 export const userResponse = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
@@ -13,6 +18,12 @@ export const userResponse = z.object({
   is_active: z.boolean(),
   // Onboarding stamp — null means the onboarding modal should still show
   onboarded_at: z.string().datetime().nullable().optional(),
+  // Daily check-in call. Optional so older API builds still parse.
+  phone_number: z.string().nullable().optional(),
+  call_language: callLanguage.optional(),
+  daily_call_enabled: z.boolean().optional(),
+  // "HH:MM:SS", in the user's timezone.
+  daily_call_time: z.string().nullable().optional(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
@@ -33,6 +44,14 @@ export const userUpdate = z.object({
   preferred_currency: z.string().max(3).optional(),
   timezone: z.string().max(50).optional(),
   avatar_url: z.string().nullable().optional(),
+  phone_number: z
+    .string()
+    .regex(/^\+[1-9]\d{6,14}$/, "Use international format, e.g. +919876543210")
+    .nullable()
+    .optional(),
+  call_language: callLanguage.optional(),
+  daily_call_enabled: z.boolean().optional(),
+  daily_call_time: z.string().nullable().optional(),
 });
 export type UserUpdate = z.infer<typeof userUpdate>;
 

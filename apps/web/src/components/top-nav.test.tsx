@@ -21,7 +21,7 @@ import { TopNav } from "./top-nav";
 
 describe("TopNav", () => {
   it("renders Profile and Settings as real navigable links", () => {
-    render(<TopNav />);
+    render(<TopNav onOpenNav={() => {}} />);
 
     const profile = screen.getByTestId("topnav-profile");
     expect(profile).toBeInTheDocument();
@@ -34,7 +34,7 @@ describe("TopNav", () => {
   });
 
   it("opens a notifications popover on click and shows a placeholder message", () => {
-    render(<TopNav />);
+    render(<TopNav onOpenNav={() => {}} />);
     expect(screen.queryByTestId("notifications-popover")).toBeNull();
     fireEvent.click(screen.getByTestId("topnav-notifications"));
     expect(screen.getByTestId("notifications-popover")).toBeInTheDocument();
@@ -43,8 +43,15 @@ describe("TopNav", () => {
     ).toHaveTextContent(/all caught up/i);
   });
 
+  it("opens the nav drawer from the menu button", () => {
+    const onOpenNav = vi.fn();
+    render(<TopNav onOpenNav={onOpenNav} />);
+    fireEvent.click(screen.getByTestId("topnav-menu"));
+    expect(onOpenNav).toHaveBeenCalledOnce();
+  });
+
   it("calls logout when the logout button is clicked", () => {
-    render(<TopNav />);
+    render(<TopNav onOpenNav={() => {}} />);
     fireEvent.click(screen.getByTestId("topnav-logout"));
     expect(logoutMock).toHaveBeenCalledOnce();
   });

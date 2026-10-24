@@ -56,11 +56,14 @@ export function AuditConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "committed") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-tertiary-container/40 text-on-tertiary-container">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           check_circle
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           {action === "pause" ? "Paused" : "Cancelled"}{" "}
           <strong>{selected.size}</strong> recurring rule
           {selected.size === 1 ? "" : "s"}.
@@ -71,11 +74,14 @@ export function AuditConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "cancelled") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           do_disturb
         </span>
-        <p className="text-body-small">Audit cancelled — no changes saved.</p>
+        <p className="text-[13.5px]">Audit cancelled — no changes saved.</p>
       </div>
     );
   }
@@ -90,31 +96,28 @@ export function AuditConfirm({ proposal }: { proposal: ProposalCard }) {
   const actionVerb = action === "pause" ? "Pause" : "Cancel";
 
   return (
-    <div className="rounded-2xl border border-outline-variant bg-surface-container overflow-hidden">
-      <header className="px-4 pt-3 pb-2 flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          fact_check
-        </span>
-        <h3 className="text-title-small font-medium flex-1 truncate">
-          {actionVerb} {items.length} recurring rule
-          {items.length === 1 ? "" : "s"}
-        </h3>
-        <span className="text-label-small text-on-surface-variant">
-          Review &amp; save
-        </span>
-      </header>
+    <div className="ui-panel overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            fact_check
+          </span>
+          <h3 className="ui-panel-title truncate">
+            {actionVerb} {items.length} recurring rule
+            {items.length === 1 ? "" : "s"}
+          </h3>
+        </div>
+        <span className="ui-chip shrink-0">Review &amp; save</span>
+      </div>
 
-      <ul className="px-4 pb-2 divide-y divide-outline-variant/40">
+      <ul className="ui-list">
         {items.map((item) => {
           const checked = selected.has(item.id);
           return (
-            <li
-              key={item.id}
-              className="py-2 flex items-center gap-3"
-            >
+            <li key={item.id} className="ui-row py-2.5">
               <input
                 type="checkbox"
                 checked={checked}
@@ -124,16 +127,16 @@ export function AuditConfirm({ proposal }: { proposal: ProposalCard }) {
                 className="size-4 accent-primary"
               />
               <div className="flex-1 min-w-0">
-                <p className="text-body-medium text-on-surface truncate">
+                <p className="truncate text-[14px] font-medium text-on-surface">
                   {item.merchant}
                 </p>
-                <p className="text-label-small text-on-surface-variant">
+                <p className="ui-meta ui-num mt-0.5 truncate">
                   {formatCurrency(Number(item.amount), currency)} ·{" "}
                   every {item.interval} {item.frequency}
                 </p>
               </div>
               {!item.is_active ? (
-                <span className="text-label-small px-1.5 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant">
+                <span className="ui-chip">
                   Paused
                 </span>
               ) : null}
@@ -142,16 +145,16 @@ export function AuditConfirm({ proposal }: { proposal: ProposalCard }) {
         })}
       </ul>
 
-      <footer className="px-4 py-3 flex items-center justify-between border-t border-outline-variant bg-surface-container-low">
-        <p className="text-label-small text-on-surface-variant">
+      <footer className="flex items-center justify-between gap-3 border-t border-outline-variant px-4 py-3">
+        <p className="ui-meta ui-num truncate">
           {selected.size} of {items.length} selected
         </p>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <button
             type="button"
             onClick={() => cancelProposal(proposal.proposalId)}
             disabled={disabled}
-            className="text-body-small px-3 py-1.5 rounded-full text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
+            className="ui-btn ui-btn-secondary ui-btn-sm"
           >
             Cancel
           </button>
@@ -159,7 +162,7 @@ export function AuditConfirm({ proposal }: { proposal: ProposalCard }) {
             type="button"
             onClick={onSave}
             disabled={disabled || selected.size === 0}
-            className="text-body-small px-4 py-1.5 rounded-full bg-primary text-on-primary disabled:opacity-40"
+            className="ui-btn ui-btn-primary ui-btn-sm"
           >
             {proposal.status === "committing"
               ? "Saving…"
@@ -169,7 +172,7 @@ export function AuditConfirm({ proposal }: { proposal: ProposalCard }) {
       </footer>
 
       {proposal.error ? (
-        <p className="px-4 py-2 text-body-small text-error border-t border-outline-variant">
+        <p className="border-t border-outline-variant px-4 py-2 text-[13px] text-error">
           {proposal.error}
         </p>
       ) : null}

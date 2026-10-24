@@ -7,8 +7,8 @@
  * proposal (in-flight or finalized). Confirm/Cancel buttons live in
  * the inline card only — single source of truth for affordances.
  *
- * Empty state: sparkle icon + "Workspace" + helper.
- * Active state: 3 metric tiles (Total / Per Month / Months) + month list.
+ * Empty state: "Workspace" panel header + helper line.
+ * Active state: 3-cell stats strip (Total / Per Month / Months) + month list.
  * Committed state: same layout with "Executed" badge.
  */
 import type { AgentMessage, ProposalCard } from "@fivo/store";
@@ -44,7 +44,9 @@ export function Workspace() {
   if (active.kind === "budget") {
     return <BudgetWorkspace proposal={active} />;
   }
-  return <EmptyState helper={`Workspace for ${active.kind} is not yet built.`} />;
+  // Kinds without a richer preview (transactions, audits) are fully
+  // described by their inline card.
+  return <EmptyState helper="Review this one on the card in the chat." />;
 }
 
 function findMostRecentProposal(messages: AgentMessage[]): ProposalCard | null {
@@ -60,17 +62,22 @@ function EmptyState({
   helper?: string;
 }) {
   return (
-    <aside className="rounded-3xl border border-outline-variant bg-surface-container-low p-6 flex flex-col items-center text-center gap-3 h-full">
-      <span
-        className="material-symbols-outlined text-3xl text-primary"
-        aria-hidden
-      >
-        auto_awesome
-      </span>
-      <h2 className="text-title-medium font-medium">Workspace</h2>
-      <p className="text-body-small text-on-surface-variant max-w-xs">
-        {helper}
-      </p>
+    <aside className="ui-panel flex min-h-0 flex-col">
+      <div className="ui-panel-header">
+        <h2 className="ui-panel-title">Workspace</h2>
+      </div>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 py-12 text-center">
+        <span className="material-symbols-outlined text-[28px] text-on-surface-variant" aria-hidden>
+          draft
+        </span>
+        <p className="text-[14px] font-medium text-on-surface">Nothing to review yet</p>
+        <p className="ui-meta max-w-[18rem]">{helper}</p>
+        <ul className="ui-meta mt-2 space-y-1 text-left text-[12.5px]">
+          <li>· New or edited transactions</li>
+          <li>· Budgets and recurring rules</li>
+          <li>· Expenses spread across months</li>
+        </ul>
+      </div>
     </aside>
   );
 }
@@ -92,54 +99,52 @@ function DistributeWorkspace({ proposal }: { proposal: ProposalCard }) {
   const perMonth = Number(p.per_month ?? 0);
   const schedule = p.schedule ?? [];
   return (
-    <aside className="rounded-3xl border border-outline-variant bg-surface-container-low p-5 flex flex-col gap-4 h-full overflow-y-auto">
-      <header className="flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          stacked_line_chart
-        </span>
-        <h2 className="text-title-medium font-medium flex-1 truncate">
-          {p.merchant_name}
-        </h2>
-        {proposal.status === "committed" ? (
-          <span className="text-label-small px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container">
-            Executed
+    <aside className="ui-panel flex min-h-0 flex-col overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            stacked_line_chart
           </span>
+          <h2 className="ui-panel-title truncate">{p.merchant_name}</h2>
+        </div>
+        {proposal.status === "committed" ? (
+          <span className="ui-chip">Executed</span>
         ) : null}
-      </header>
-      <div className="grid grid-cols-3 gap-3">
-        <Tile label="Total" value={formatCurrency(total, currency)} />
-        <Tile label="Per month" value={formatCurrency(perMonth, currency)} />
-        <Tile label="Months" value={String(months)} />
       </div>
-      <div className="flex flex-col gap-1 text-body-small">
-        <h3 className="text-label-small text-on-surface-variant uppercase tracking-wide">
-          Schedule
-        </h3>
-        <ul className="divide-y divide-outline-variant/40">
-          {schedule.map((row) => {
-            const d = new Date(`${row.period_start}T00:00:00Z`);
-            const label = Number.isNaN(d.getTime())
-              ? row.period_start
-              : d.toLocaleDateString(undefined, {
-                  year: "numeric",
-                  month: "short",
-                });
-            return (
-              <li
-                key={row.period_start}
-                className="py-1.5 flex items-center justify-between"
-              >
-                <span className="text-on-surface-variant">{label}</span>
-                <span className="tabular-nums">
-                  {formatCurrency(Number(row.amount), currency)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+      <div className="min-h-0 overflow-y-auto">
+        <Tiles>
+          <Tile label="Total" value={formatCurrency(total, currency)} />
+          <Tile label="Per month" value={formatCurrency(perMonth, currency)} />
+          <Tile label="Months" value={String(months)} />
+        </Tiles>
+        <div className="flex flex-col">
+          <h3 className="ui-label px-4 pb-1 pt-3">Schedule</h3>
+          <ul className="ui-list">
+            {schedule.map((row) => {
+              const d = new Date(`${row.period_start}T00:00:00Z`);
+              const label = Number.isNaN(d.getTime())
+                ? row.period_start
+                : d.toLocaleDateString(undefined, {
+                    year: "numeric",
+                    month: "short",
+                  });
+              return (
+                <li
+                  key={row.period_start}
+                  className="flex items-center justify-between px-4 py-2 text-[13.5px]"
+                >
+                  <span className="text-on-surface-variant">{label}</span>
+                  <span className="ui-num text-on-surface">
+                    {formatCurrency(Number(row.amount), currency)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
     </aside>
   );
@@ -160,32 +165,32 @@ function RecurringWorkspace({ proposal }: { proposal: ProposalCard }) {
     account_name?: string | null;
   };
   return (
-    <aside className="rounded-3xl border border-outline-variant bg-surface-container-low p-5 flex flex-col gap-4 h-full overflow-y-auto">
-      <header className="flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          event_repeat
-        </span>
-        <h2 className="text-title-medium font-medium flex-1 truncate">
-          {p.merchant_name}
-        </h2>
-        {proposal.status === "committed" ? (
-          <span className="text-label-small px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container">
-            Executed
+    <aside className="ui-panel flex min-h-0 flex-col overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            event_repeat
           </span>
+          <h2 className="ui-panel-title truncate">{p.merchant_name}</h2>
+        </div>
+        {proposal.status === "committed" ? (
+          <span className="ui-chip">Executed</span>
         ) : null}
-      </header>
-      <div className="grid grid-cols-3 gap-3">
-        <Tile label="Amount" value={formatCurrency(Number(p.amount ?? 0), currency)} />
-        <Tile label="Frequency" value={String(p.frequency ?? "")} />
-        <Tile label="Interval" value={String(p.interval ?? 1)} />
       </div>
-      <div className="text-body-small text-on-surface-variant flex flex-col gap-1">
-        <Row label="Start date" value={p.start_date ?? ""} />
-        <Row label="Category" value={p.category_name ?? "—"} />
-        <Row label="Account" value={p.account_name ?? "—"} />
+      <div className="min-h-0 overflow-y-auto">
+        <Tiles>
+          <Tile label="Amount" value={formatCurrency(Number(p.amount ?? 0), currency)} />
+          <Tile label="Frequency" value={String(p.frequency ?? "")} />
+          <Tile label="Interval" value={String(p.interval ?? 1)} />
+        </Tiles>
+        <dl className="ui-list">
+          <Row label="Start date" value={p.start_date ?? ""} />
+          <Row label="Category" value={p.category_name ?? "—"} />
+          <Row label="Account" value={p.account_name ?? "—"} />
+        </dl>
       </div>
     </aside>
   );
@@ -219,31 +224,31 @@ function BudgetWorkspace({ proposal }: { proposal: ProposalCard }) {
         ? amount * 4
         : amount;
   return (
-    <aside className="rounded-3xl border border-outline-variant bg-surface-container-low p-5 flex flex-col gap-4 h-full overflow-y-auto">
-      <header className="flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          savings
-        </span>
-        <h2 className="text-title-medium font-medium flex-1 truncate">
-          {p.category_name}
-        </h2>
-        {proposal.status === "committed" ? (
-          <span className="text-label-small px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container">
-            Executed
+    <aside className="ui-panel flex min-h-0 flex-col overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            savings
           </span>
+          <h2 className="ui-panel-title truncate">{p.category_name}</h2>
+        </div>
+        {proposal.status === "committed" ? (
+          <span className="ui-chip">Executed</span>
         ) : null}
-      </header>
-      <div className="grid grid-cols-3 gap-3">
-        <Tile label="Amount" value={formatCurrency(amount, currency)} />
-        <Tile label="Per" value={PERIOD_UNIT[period] ?? period} />
-        <Tile label="Per year" value={formatCurrency(perYear, currency)} />
       </div>
-      <div className="text-body-small text-on-surface-variant flex flex-col gap-1">
-        <Row label="Category" value={p.category_name ?? "—"} />
-        <Row label="Starts" value={p.start_date ?? "—"} />
+      <div className="min-h-0 overflow-y-auto">
+        <Tiles>
+          <Tile label="Amount" value={formatCurrency(amount, currency)} />
+          <Tile label="Per" value={PERIOD_UNIT[period] ?? period} />
+          <Tile label="Per year" value={formatCurrency(perYear, currency)} />
+        </Tiles>
+        <dl className="ui-list">
+          <Row label="Category" value={p.category_name ?? "—"} />
+          <Row label="Starts" value={p.start_date ?? "—"} />
+        </dl>
       </div>
     </aside>
   );
@@ -251,22 +256,31 @@ function BudgetWorkspace({ proposal }: { proposal: ProposalCard }) {
 
 // --- shared chrome ----------------------------------------------------------
 
+// Stats strip: one row of cells split by hairlines, like Home's.
+function Tiles({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-3 divide-x divide-outline-variant border-b border-outline-variant">
+      {children}
+    </div>
+  );
+}
+
 function Tile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-surface-container rounded-lg px-3 py-2 border border-outline-variant/40">
-      <p className="text-label-small text-on-surface-variant uppercase tracking-wide">
-        {label}
+    <div className="min-w-0 px-4 py-3">
+      <p className="ui-label">{label}</p>
+      <p className="ui-num mt-1 truncate text-[16px] font-semibold tracking-[-0.01em] text-on-surface">
+        {value}
       </p>
-      <p className="text-body-medium font-medium tabular-nums truncate">{value}</p>
     </div>
   );
 }
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between">
-      <span className="text-on-surface-variant">{label}</span>
-      <span className="text-on-surface tabular-nums">{value}</span>
+    <div className="flex items-center justify-between gap-3 px-4 py-2 text-[13.5px]">
+      <dt className="text-on-surface-variant">{label}</dt>
+      <dd className="ui-num truncate text-on-surface">{value}</dd>
     </div>
   );
 }

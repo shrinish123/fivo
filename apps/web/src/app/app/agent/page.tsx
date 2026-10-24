@@ -19,6 +19,7 @@ import { DistributeConfirm } from "@/components/agent/distribute-confirm";
 import { RecurringConfirm } from "@/components/agent/recurring-confirm";
 import { TransactionConfirm } from "@/components/agent/transaction-confirm";
 import { Workspace } from "@/components/agent/workspace";
+import { BrandMark } from "@/components/brand-mark";
 import { useUser } from "@/components/user-provider";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -73,31 +74,38 @@ export default function AgentPage() {
   const empty = messages.length === 0 && !currentTurn;
 
   return (
-    <div
-      className="mx-auto max-w-7xl grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6"
-      style={{ minHeight: "calc(100vh - 8rem)" }}
-    >
-      <div className="flex flex-col min-w-0">
-        <AgentHeader hasSession={!!sessionId} onNew={newSession} />
+    // Full-bleed two-pane layout: cancel the shell's main padding so the
+    // chat fills the viewport under the top bar, with the composer docked
+    // to the bottom edge and the workspace as a full-height right rail.
+    <div className="-mx-4 -my-5 flex h-[calc(100vh-3.5rem)] min-h-0 md:-mx-8 md:-my-6">
+      <section className="flex min-w-0 flex-1 flex-col">
+        <AgentHeader hasSession={!!sessionId} onNew={newSession} busy={sending} />
 
-        <div ref={scrollRef} className="flex-1 overflow-y-auto pr-2">
-          {empty ? (
-            <EmptyHub onSuggest={handleSubmit} />
-          ) : (
-            <ChatList messages={messages} currentTurn={currentTurn} />
-          )}
+        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6">
+            {empty ? (
+              <EmptyHub onSuggest={handleSubmit} />
+            ) : (
+              <ChatList messages={messages} currentTurn={currentTurn} />
+            )}
+          </div>
         </div>
 
-        <Composer
-          value={input}
-          onChange={setInput}
-          onSubmit={() => handleSubmit(input)}
-          disabled={sending}
-        />
-      </div>
-      <div className="hidden xl:block sticky top-24 self-start max-h-[calc(100vh-8rem)]">
+        <div className="shrink-0 bg-background">
+          <div className="mx-auto w-full max-w-3xl px-6 pb-4 pt-2">
+            <Composer
+              value={input}
+              onChange={setInput}
+              onSubmit={() => handleSubmit(input)}
+              disabled={sending}
+            />
+          </div>
+        </div>
+      </section>
+
+      <aside className="hidden w-[380px] shrink-0 flex-col overflow-y-auto border-l border-outline-variant bg-surface-container-low xl:flex [&>aside]:min-h-full [&>aside]:rounded-none [&>aside]:border-0 [&>aside]:bg-transparent">
         <Workspace />
-      </div>
+      </aside>
     </div>
   );
 }
@@ -107,28 +115,26 @@ export default function AgentPage() {
 function AgentHeader({
   hasSession,
   onNew,
+  busy,
 }: {
   hasSession: boolean;
   onNew: () => void;
+  busy: boolean;
 }) {
   const sessions = useAgentStore((s) => s.sessions);
   const loadSession = useAgentStore((s) => s.loadSession);
   const [historyOpen, setHistoryOpen] = useState(false);
   return (
-    <header className="flex items-center justify-between py-5 relative">
-      <div className="flex items-center gap-3">
-        <span
-          className="material-symbols-outlined text-3xl text-on-surface"
-          aria-hidden
-        >
-          auto_awesome
+    <header className="relative flex h-12 shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-6">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <h1 className="text-[14px] font-semibold text-on-surface">Agent</h1>
+        <span className="ui-meta flex items-center gap-1.5 truncate">
+          <span
+            className={`size-1.5 rounded-full ${busy ? "animate-pulse bg-tertiary" : "bg-primary"}`}
+            aria-hidden
+          />
+          {busy ? "Working…" : "Ready · acts with your approval"}
         </span>
-        <div>
-          <h1 className="text-headline-small font-medium">Fivo Agent</h1>
-          <p className="text-body-small text-on-surface-variant">
-            Ready · acts with your approval
-          </p>
-        </div>
       </div>
       <div className="flex items-center gap-1">
         <button
@@ -137,9 +143,9 @@ function AgentHeader({
           disabled={sessions.length === 0}
           aria-label="Past sessions"
           aria-expanded={historyOpen}
-          className="size-9 grid place-items-center rounded-full text-on-surface-variant hover:bg-surface-container disabled:opacity-40"
+          className="ui-btn ui-btn-ghost w-8 px-0"
         >
-          <span className="material-symbols-outlined text-xl" aria-hidden>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden>
             history
           </span>
         </button>
@@ -147,21 +153,22 @@ function AgentHeader({
           type="button"
           onClick={onNew}
           disabled={!hasSession}
-          className="text-label-small text-on-surface-variant hover:text-on-surface disabled:opacity-40 px-2"
+          className="ui-btn ui-btn-secondary ui-btn-sm"
         >
-          + New chat
+          <span className="material-symbols-outlined !text-[16px]" aria-hidden>
+            add
+          </span>
+          New chat
         </button>
         {historyOpen ? (
           <div
             role="menu"
-            className="absolute right-0 top-16 w-72 max-h-80 overflow-y-auto rounded-2xl border border-outline-variant bg-surface-container shadow-lg z-10"
+            className="ui-panel absolute right-0 top-full z-10 mt-1 max-h-80 w-72 overflow-y-auto"
           >
             {sessions.length === 0 ? (
-              <p className="text-body-small text-on-surface-variant px-4 py-3">
-                No past chats yet.
-              </p>
+              <p className="ui-meta px-4 py-3">No past chats yet.</p>
             ) : (
-              <ul className="divide-y divide-outline-variant/40">
+              <ul className="ui-list">
                 {sessions.map((s) => (
                   <li key={s.id}>
                     <button
@@ -171,12 +178,12 @@ function AgentHeader({
                         setHistoryOpen(false);
                         void loadSession(s.id);
                       }}
-                      className="w-full text-left px-4 py-2 hover:bg-surface-container-high"
+                      className="ui-row-hover block w-full px-4 py-2 text-left"
                     >
-                      <p className="text-body-small text-on-surface truncate">
+                      <p className="truncate text-[13.5px] text-on-surface">
                         {s.title || "Untitled chat"}
                       </p>
-                      <p className="text-label-small text-on-surface-variant">
+                      <p className="ui-meta ui-num text-[12px]">
                         {new Date(s.updated_at).toLocaleDateString(undefined, {
                           month: "short",
                           day: "numeric",
@@ -196,35 +203,55 @@ function AgentHeader({
 
 // -------------------------------------------------------------------- hub
 
-const HUB_CHIPS = [
-  "Show my last 5 transactions",
-  "What did I spend at Starbucks this month?",
-  "How much did I spend on food last month?",
-  "Summarise my income for May",
+const HUB_CHIPS: Array<{ icon: string; text: string }> = [
+  { icon: "receipt_long", text: "Show my last 5 transactions" },
+  { icon: "storefront", text: "What did I spend at Starbucks this month?" },
+  { icon: "restaurant", text: "How much did I spend on food last month?" },
+  { icon: "payments", text: "Summarise my income for May" },
 ];
 
 function EmptyHub({ onSuggest }: { onSuggest: (text: string) => void }) {
   const { user } = useUser();
-  const greeting = `Hi ${user?.first_name ?? "there"} — what should I take care of?`;
   return (
-    <div className="flex flex-col items-center text-center py-10 gap-6">
-      <h2 className="text-headline-medium font-medium max-w-md">{greeting}</h2>
-      <p className="text-body-medium text-on-surface-variant max-w-md">
-        Tell me in plain words. I&apos;ll do the work, show you the plan, and
-        ask before anything changes.
-      </p>
-      <div className="grid grid-cols-2 gap-3 w-full max-w-lg pt-2">
-        {HUB_CHIPS.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            onClick={() => onSuggest(chip)}
-            className="text-body-small text-left px-4 py-3 rounded-2xl bg-surface-container border border-outline-variant hover:bg-surface-container-high"
-          >
-            {chip}
-          </button>
-        ))}
+    <div className="my-auto flex w-full flex-col gap-8 py-12">
+      <div className="flex flex-col items-start gap-4">
+        <BrandMark size={36} wordmark={false} />
+        <div>
+          <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-on-surface">
+            Hi {user?.first_name ?? "there"}, what should I take care of?
+          </h2>
+          <p className="mt-1.5 text-[14px] text-on-surface-variant">
+            Ask in plain words. I&apos;ll look things up, draft changes, and ask
+            before anything is saved.
+          </p>
+        </div>
       </div>
+
+      <div>
+        <p className="ui-label mb-2">Try asking</p>
+        <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+          {HUB_CHIPS.map((chip) => (
+            <button
+              key={chip.text}
+              type="button"
+              onClick={() => onSuggest(chip.text)}
+              className="group flex items-center gap-3 rounded-lg border border-outline-variant bg-surface-container px-3.5 py-3 text-left transition-colors hover:border-outline hover:bg-surface-container-high"
+            >
+              <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden>
+                {chip.icon}
+              </span>
+              <span className="min-w-0 flex-1 text-[13.5px] text-on-surface">{chip.text}</span>
+              <span
+                className="material-symbols-outlined text-[16px] text-on-surface-variant opacity-0 transition-opacity group-hover:opacity-100"
+                aria-hidden
+              >
+                arrow_forward
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <RecentActionsList />
     </div>
   );
@@ -242,15 +269,17 @@ function RecentActionsList() {
   }, []);
   if (actions.length === 0) return null;
   return (
-    <section className="w-full max-w-lg text-left">
-      <SectionLabel label="Recent actions" />
-      <ul className="rounded-2xl border border-outline-variant bg-surface-container divide-y divide-outline-variant/40">
+    <section className="ui-panel w-full text-left">
+      <div className="ui-panel-header">
+        <h3 className="ui-panel-title">Recent actions</h3>
+      </div>
+      <ul className="ui-list">
         {actions.map((a) => (
-          <li key={a.id} className="px-4 py-2 flex items-center justify-between">
-            <span className="text-body-small text-on-surface truncate">
+          <li key={a.id} className="ui-row justify-between py-2.5">
+            <span className="min-w-0 truncate text-[13.5px] text-on-surface">
               {summarizeAction(a)}
             </span>
-            <span className="text-label-small text-on-surface-variant">
+            <span className="ui-meta ui-num shrink-0">
               {a.committed_at
                 ? new Date(a.committed_at).toLocaleDateString(undefined, {
                     month: "short",
@@ -295,14 +324,6 @@ function summarizeAction(a: AgentRecentAction): string {
   return `${a.kind} action`;
 }
 
-function SectionLabel({ label }: { label: string }) {
-  return (
-    <h3 className="text-label-small text-on-surface-variant uppercase tracking-wide mb-1.5 mt-1">
-      {label}
-    </h3>
-  );
-}
-
 // -------------------------------------------------------------- chat list
 
 function ChatList({
@@ -313,7 +334,7 @@ function ChatList({
   currentTurn: ReturnType<typeof useAgentStore.getState>["currentTurn"];
 }) {
   return (
-    <div className="flex flex-col gap-5 py-6">
+    <div className="flex flex-col gap-6 py-8">
       {messages.map((m) => (
         <MessageRow key={m.id} message={m} />
       ))}
@@ -325,15 +346,17 @@ function ChatList({
 function MessageRow({ message }: { message: AgentMessage }) {
   if (message.role === "user") {
     return (
-      <div className="self-end max-w-[80%] bg-primary text-on-primary px-4 py-2.5 rounded-2xl rounded-br-md">
-        <p className="text-body-medium whitespace-pre-wrap">{message.content}</p>
+      <div className="max-w-[75%] self-end rounded-2xl rounded-br-md border border-outline-variant bg-surface-container-high px-4 py-2.5 text-on-surface">
+        <p className="whitespace-pre-wrap text-[14.5px] leading-relaxed">
+          {message.content}
+        </p>
       </div>
     );
   }
   return (
-    <div className="self-start max-w-[90%] flex gap-3">
+    <div className="flex w-full gap-3 self-start">
       <AgentAvatar />
-      <div className="flex flex-col gap-2 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         {message.toolSteps.length > 0 ? (
           <ThinkingTrace steps={message.toolSteps} />
         ) : null}
@@ -341,9 +364,7 @@ function MessageRow({ message }: { message: AgentMessage }) {
         <ExportSteps steps={message.toolSteps} />
         {message.proposal ? <ProposalCardView proposal={message.proposal} /> : null}
         {message.content ? (
-          <p className="text-body-medium whitespace-pre-wrap text-on-surface">
-            {message.content}
-          </p>
+          <ReplyText text={message.content} />
         ) : null}
       </div>
     </div>
@@ -356,9 +377,9 @@ function InflightTurn({
   turn: NonNullable<ReturnType<typeof useAgentStore.getState>["currentTurn"]>;
 }) {
   return (
-    <div className="self-start max-w-[90%] flex gap-3">
+    <div className="flex w-full gap-3 self-start">
       <AgentAvatar />
-      <div className="flex flex-col gap-2 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         {turn.toolSteps.length > 0 ? (
           <ThinkingTrace steps={turn.toolSteps} active />
         ) : null}
@@ -366,17 +387,19 @@ function InflightTurn({
         <ExportSteps steps={turn.toolSteps} />
         {turn.proposal ? <ProposalCardView proposal={turn.proposal} /> : null}
         {turn.text ? (
-          <p className="text-body-medium whitespace-pre-wrap text-on-surface">
-            {turn.text}
-            <span className="inline-block w-2 h-4 bg-on-surface ml-1 animate-pulse align-text-bottom" />
-          </p>
-        ) : turn.toolSteps.length === 0 ? (
-          <p className="text-body-small text-on-surface-variant italic">
-            Thinking…
+          <ReplyText text={turn.text} streaming />
+        ) : turn.toolSteps.length === 0 && !turn.error ? (
+          <p className="ui-meta flex h-7 items-center gap-1" aria-label="Thinking">
+            <span className="size-1.5 animate-bounce rounded-full bg-on-surface-variant [animation-delay:-0.3s]" />
+            <span className="size-1.5 animate-bounce rounded-full bg-on-surface-variant [animation-delay:-0.15s]" />
+            <span className="size-1.5 animate-bounce rounded-full bg-on-surface-variant" />
           </p>
         ) : null}
         {turn.error ? (
-          <p className="text-body-small text-error">
+          <p className="flex items-center gap-2 rounded-lg border border-error/30 bg-error-container px-3 py-2 text-[13px] text-on-error-container">
+            <span className="material-symbols-outlined text-[16px]" aria-hidden>
+              error
+            </span>
             {friendlyErrorMessage(turn.error.code)}
           </p>
         ) : null}
@@ -428,7 +451,7 @@ function ProposalCardView({ proposal }: { proposal: ProposalCard }) {
     return <BudgetConfirm proposal={proposal} />;
   }
   return (
-    <div className="px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant text-body-small">
+    <div className="ui-panel ui-meta px-4 py-3">
       Card for <code>{proposal.kind}</code> is not yet implemented.
     </div>
   );
@@ -495,17 +518,20 @@ function ExportChip({
         type="button"
         onClick={() => void onDownload()}
         disabled={busy}
-        className="self-start flex items-center gap-2 px-4 py-2 rounded-full border border-outline-variant bg-surface-container hover:bg-surface-container-high disabled:opacity-40"
+        className="ui-btn ui-btn-secondary ui-btn-sm self-start"
       >
-        <span className="material-symbols-outlined text-base text-primary" aria-hidden>
+        <span
+          className={`material-symbols-outlined text-[16px] text-on-surface-variant ${busy ? "animate-spin" : ""}`}
+          aria-hidden
+        >
           {busy ? "progress_activity" : "download"}
         </span>
-        <span className="text-body-small text-on-surface">
+        <span>
           {descriptor.label ?? `Download ${descriptor.format.toUpperCase()}`}
         </span>
       </button>
       {failed ? (
-        <p className="text-label-small text-error">
+        <p className="text-[12.5px] text-error">
           Download failed. Please try again.
         </p>
       ) : null}
@@ -533,16 +559,56 @@ function friendlyErrorMessage(code: string): string {
   }
 }
 
+// Agent replies are plain text, but the reply prompt asks for "- item"
+// lines when listing several things: render those as a real list so a
+// five-transaction answer doesn't read as a wall of dashes.
+function ReplyText({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const blocks: Array<{ kind: "p"; text: string } | { kind: "ul"; items: string[] }> = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    const bullet = /^\s*[-•*]\s+(.*)$/.exec(line);
+    const last = blocks[blocks.length - 1];
+    if (bullet) {
+      if (last?.kind === "ul") last.items.push(bullet[1]);
+      else blocks.push({ kind: "ul", items: [bullet[1]] });
+    } else if (line.trim() === "") {
+      continue;
+    } else if (last?.kind === "p") {
+      last.text += `\n${line}`;
+    } else {
+      blocks.push({ kind: "p", text: line });
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 text-[14.5px] leading-7 text-on-surface">
+      {blocks.map((b, i) =>
+        b.kind === "p" ? (
+          <p key={i} className="whitespace-pre-wrap">
+            {b.text}
+          </p>
+        ) : (
+          <ul key={i} className="ml-1 flex flex-col">
+            {b.items.map((item, j) => (
+              <li key={j} className="flex gap-2.5">
+                <span className="mt-[11px] size-1 shrink-0 rounded-full bg-on-surface-variant" aria-hidden />
+                <span className="ui-num">{item}</span>
+              </li>
+            ))}
+          </ul>
+        ),
+      )}
+      {streaming ? (
+        <span className="inline-block h-4 w-1.5 animate-pulse bg-on-surface-variant" aria-hidden />
+      ) : null}
+    </div>
+  );
+}
+
 function AgentAvatar() {
   return (
-    <div className="w-8 h-8 shrink-0 rounded-full bg-primary-container flex items-center justify-center">
-      <span
-        className="material-symbols-outlined text-base text-on-primary-container"
-        aria-hidden
-      >
-        auto_awesome
-      </span>
-    </div>
+    <span className="mt-0.5 shrink-0" aria-hidden>
+      <BrandMark size={26} wordmark={false} />
+    </span>
   );
 }
 
@@ -561,19 +627,19 @@ function ThinkingTrace({
     ? `Working · ${steps.length} step${steps.length === 1 ? "" : "s"}`
     : `Worked through ${okCount}/${steps.length} step${steps.length === 1 ? "" : "s"}`;
   return (
-    <div className="rounded-xl bg-surface-container-low/60 overflow-hidden">
+    <div className="ui-panel overflow-hidden">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="w-full flex items-center justify-between px-3 py-1.5 text-label-small text-on-surface-variant hover:bg-surface-container"
+        className="ui-meta flex h-8 w-full items-center justify-between px-3 transition-colors hover:bg-surface-container-high"
       >
         <span>{label}</span>
-        <span className="material-symbols-outlined text-base opacity-60">
+        <span className="material-symbols-outlined text-[16px]" aria-hidden>
           {expanded ? "expand_less" : "expand_more"}
         </span>
       </button>
       {expanded ? (
-        <ul className="divide-y divide-outline-variant/30">
+        <ul className="ui-list border-t border-outline-variant">
           {steps.map((step) => (
             <li key={step.toolId}>
               <ToolCard step={step} />
@@ -589,14 +655,14 @@ function ThinkingTrace({
 // <ChartCard> (P4) and <Workspace> mirror (P5).
 function ToolCard({ step }: { step: ToolStep }) {
   return (
-    <div className="flex items-center gap-2.5 px-3 py-1.5">
+    <div className="flex items-center gap-2.5 px-3 py-2">
       <StepIcon status={step.status} />
-      <div className="flex-1 min-w-0">
-        <p className="text-body-small text-on-surface truncate">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] text-on-surface">
           {step.stepSummary || step.name}
         </p>
         {step.resultSummary ? (
-          <p className="text-label-small text-on-surface-variant truncate">
+          <p className="ui-meta truncate text-[12.5px]">
             {step.resultSummary}
           </p>
         ) : null}
@@ -609,7 +675,7 @@ function StepIcon({ status }: { status: ToolStep["status"] }) {
   if (status === "running") {
     return (
       <span
-        className="material-symbols-outlined text-base text-primary animate-spin"
+        className="material-symbols-outlined animate-spin text-[16px] text-on-surface-variant"
         aria-hidden
       >
         progress_activity
@@ -619,7 +685,7 @@ function StepIcon({ status }: { status: ToolStep["status"] }) {
   if (status === "ok") {
     return (
       <span
-        className="material-symbols-outlined text-base text-tertiary"
+        className="material-symbols-outlined text-[16px] text-on-surface-variant"
         aria-hidden
       >
         check_circle
@@ -628,7 +694,7 @@ function StepIcon({ status }: { status: ToolStep["status"] }) {
   }
   return (
     <span
-      className="material-symbols-outlined text-base text-error"
+      className="material-symbols-outlined text-[16px] text-error"
       aria-hidden
     >
       error
@@ -656,15 +722,8 @@ function Composer({
         e.preventDefault();
         onSubmit();
       }}
-      className="sticky bottom-0 bg-surface-container-lowest pt-6 pb-4"
     >
-      <div
-        className={
-          "flex gap-3 items-end rounded-3xl border bg-surface-container px-5 py-3 " +
-          "transition-colors focus-within:border-primary/60 " +
-          "border-outline-variant/60"
-        }
-      >
+      <div className="rounded-xl border border-outline-variant bg-surface-container transition-colors focus-within:border-outline" style={{ boxShadow: "var(--shadow-1)" }}>
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -674,35 +733,32 @@ function Composer({
               onSubmit();
             }
           }}
-          placeholder="Ask me anything about your money…"
-          rows={1}
+          placeholder="Ask about your money, or tell me what to change…"
+          rows={2}
           disabled={disabled}
-          className={
-            "flex-1 bg-transparent resize-none outline-none " +
-            "text-body-large placeholder:text-on-surface-variant/70 " +
-            "py-1.5 leading-relaxed max-h-48 min-h-[1.75rem]"
-          }
+          // Grows with the text up to max-h, then scrolls.
+          style={{ fieldSizing: "content" } as React.CSSProperties}
+          className="block max-h-48 min-h-[3.25rem] w-full resize-none bg-transparent px-4 pt-3 text-[14.5px] leading-6 text-on-surface outline-none placeholder:text-on-surface-variant"
         />
-        <button
-          type="submit"
-          disabled={!canSend}
-          className={
-            "shrink-0 size-10 rounded-full flex items-center justify-center " +
-            "transition-all " +
-            (canSend
-              ? "bg-primary text-on-primary hover:opacity-90"
-              : "bg-surface-container-high text-on-surface-variant/60")
-          }
-          aria-label="Send"
-        >
-          <span className="material-symbols-outlined text-xl" aria-hidden>
-            arrow_upward
-          </span>
-        </button>
+        <div className="flex items-center justify-between gap-3 px-3 pb-2.5 pt-1">
+          <p className="ui-meta truncate pl-1 text-[12px]">
+            <kbd className="font-sans">Enter</kbd> to send ·{" "}
+            <kbd className="font-sans">Shift + Enter</kbd> for a new line
+          </p>
+          <button
+            type="submit"
+            disabled={!canSend}
+            className="ui-btn ui-btn-primary w-8 shrink-0 px-0"
+            aria-label="Send"
+          >
+            <span className="material-symbols-outlined !text-[18px]" aria-hidden>
+              arrow_upward
+            </span>
+          </button>
+        </div>
       </div>
-      <p className="mt-2 text-label-small text-on-surface-variant/60 text-center">
-        Press <kbd className="font-mono">Enter</kbd> to send ·{" "}
-        <kbd className="font-mono">Shift+Enter</kbd> for a new line
+      <p className="ui-meta mt-2 text-center text-[12px]">
+        Fivo drafts changes for you. Nothing is saved until you confirm.
       </p>
     </form>
   );

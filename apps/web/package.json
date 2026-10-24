@@ -12,6 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@bolna/web-call": "3.0.1",
     "@fivo/api": "workspace:*",
     "@fivo/store": "workspace:*",
     "@fivo/ui": "workspace:*",

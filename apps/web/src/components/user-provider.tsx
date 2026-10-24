@@ -1,6 +1,6 @@
 "use client";
 
-import { getMe, logout as apiLogout, type UserResponse } from "@fivo/api";
+import { ApiError, getMe, logout as apiLogout, type UserResponse } from "@fivo/api";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -30,6 +30,10 @@ export function useUser() {
   return useContext(UserContext);
 }
 
+function isAuthFailure(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
+
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<UserResponse | null>(null);
@@ -39,9 +43,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     try {
       const u = await getMe();
       setUser(u);
-    } catch {
-      apiLogout();
-      router.replace("/login");
+    } catch (err) {
+      if (isAuthFailure(err)) {
+        apiLogout();
+        router.replace("/login");
+      }
     }
   }, [router]);
 
@@ -54,9 +60,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           setLoading(false);
         }
       })
-      .catch(() => {
-        if (alive) {
-          setLoading(false);
+      .catch((err) => {
+        if (!alive) return;
+        setLoading(false);
+        // Only a rejected token ends the session. A network blip, a 5xx or
+        // a backend restart used to log people out mid-task.
+        if (isAuthFailure(err)) {
           apiLogout();
           router.replace("/login");
         }

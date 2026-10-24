@@ -17,10 +17,7 @@ import { useAgentStore } from "@fivo/store";
  *            details the user needs to recognise the row, so it renders
  *            read-only with a destructive confirm.
  */
-const INPUT_CLASS =
-  "bg-surface-container-high border border-outline-variant/50 rounded-lg " +
-  "px-3 py-2 text-on-surface tabular-nums focus:ring-2 focus:ring-primary/40 " +
-  "outline-none text-body-medium";
+const INPUT_CLASS = "ui-input ui-num disabled:cursor-not-allowed disabled:opacity-60";
 
 export function TransactionConfirm({ proposal }: { proposal: ProposalCard }) {
   const payload = proposal.payload as { op?: string };
@@ -79,11 +76,14 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "committed") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-tertiary-container/40 text-on-tertiary-container">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           check_circle
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           {isEdit ? "Updated" : "Saved"}: <strong>{merchant}</strong> ·{" "}
           {Number(amount).toLocaleString()} ({txType})
         </p>
@@ -93,11 +93,14 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "cancelled") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           do_disturb
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           {isEdit ? "Edit discarded." : "Transaction cancelled."}
         </p>
       </div>
@@ -125,27 +128,27 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
   };
 
   return (
-    <div className="rounded-2xl border border-outline-variant bg-surface-container overflow-hidden">
-      <header className="px-4 pt-3 pb-2 flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          receipt_long
-        </span>
-        <h3 className="text-title-small font-medium">
-          {isEdit
-            ? "Edit transaction"
-            : txType === "income"
-              ? "Income"
-              : "Transaction"}
-        </h3>
-        <span className="ml-auto text-label-small text-on-surface-variant">
-          Review &amp; save
-        </span>
-      </header>
+    <div className="ui-panel overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            receipt_long
+          </span>
+          <h3 className="ui-panel-title truncate">
+            {isEdit
+              ? "Edit transaction"
+              : txType === "income"
+                ? "Income"
+                : "Transaction"}
+          </h3>
+        </div>
+        <span className="ui-chip shrink-0">Review &amp; save</span>
+      </div>
 
-      <div className="px-4 pb-3 grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 px-4 py-4">
         <Field
           label="Merchant"
           className="col-span-2"
@@ -224,17 +227,17 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
         </Field>
       </div>
 
-      <footer className="px-4 py-3 flex items-center justify-between border-t border-outline-variant bg-surface-container-low">
-        <p className="text-label-small text-on-surface-variant">
+      <footer className="flex items-center justify-between gap-3 border-t border-outline-variant px-4 py-3">
+        <p className="ui-meta ui-num truncate">
           {payload.category_name ? `${payload.category_name} · ` : ""}
           {payload.account_name ?? "Account"}
         </p>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <button
             type="button"
             onClick={() => cancelProposal(proposal.proposalId)}
             disabled={disabled}
-            className="text-body-small px-3 py-1.5 rounded-full text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
+            className="ui-btn ui-btn-secondary ui-btn-sm"
           >
             Cancel
           </button>
@@ -242,7 +245,7 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
             type="button"
             onClick={onSave}
             disabled={disabled}
-            className="text-body-small px-4 py-1.5 rounded-full bg-primary text-on-primary disabled:opacity-40"
+            className="ui-btn ui-btn-primary ui-btn-sm"
           >
             {proposal.status === "committing"
               ? "Saving…"
@@ -254,7 +257,7 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
       </footer>
 
       {proposal.error ? (
-        <p className="px-4 py-2 text-body-small text-error border-t border-outline-variant">
+        <p className="border-t border-outline-variant px-4 py-2 text-[13px] text-error">
           {proposal.error}
         </p>
       ) : null}
@@ -286,11 +289,14 @@ function TransactionDeleteConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "committed") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           delete
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           Deleted: <strong>{payload.merchant_name}</strong> ·{" "}
           {Number(payload.amount ?? 0).toLocaleString()}
         </p>
@@ -300,31 +306,36 @@ function TransactionDeleteConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "cancelled") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           do_disturb
         </span>
-        <p className="text-body-small">Kept — nothing was deleted.</p>
+        <p className="text-[13.5px]">Kept — nothing was deleted.</p>
       </div>
     );
   }
 
   return (
-    <div className="rounded-2xl border border-error/40 bg-error-container/20 overflow-hidden">
-      <header className="px-4 pt-3 pb-2 flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-error"
-          aria-hidden
-        >
-          delete
-        </span>
-        <h3 className="text-title-small font-medium">Delete transaction</h3>
-        <span className="ml-auto text-label-small text-on-surface-variant">
+    <div className="ui-panel overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-error"
+            aria-hidden
+          >
+            delete
+          </span>
+          <h3 className="ui-panel-title truncate">Delete transaction</h3>
+        </div>
+        <span className="ui-chip shrink-0 !border-error/40 !text-error">
           Can&apos;t be undone
         </span>
-      </header>
+      </div>
 
-      <dl className="px-4 pb-3 grid grid-cols-2 gap-y-2">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-3 px-4 py-4">
         <Detail label="Merchant" value={payload.merchant_name ?? "—"} />
         <Detail
           label="Amount"
@@ -341,12 +352,12 @@ function TransactionDeleteConfirm({ proposal }: { proposal: ProposalCard }) {
         />
       </dl>
 
-      <footer className="px-4 py-3 flex items-center justify-end gap-2 border-t border-outline-variant bg-surface-container-low">
+      <footer className="flex items-center justify-end gap-2 border-t border-outline-variant px-4 py-3">
         <button
           type="button"
           onClick={() => cancelProposal(proposal.proposalId)}
           disabled={disabled}
-          className="text-body-small px-3 py-1.5 rounded-full text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
+          className="ui-btn ui-btn-secondary ui-btn-sm"
         >
           Keep
         </button>
@@ -354,14 +365,14 @@ function TransactionDeleteConfirm({ proposal }: { proposal: ProposalCard }) {
           type="button"
           onClick={() => void confirmProposal(proposal.proposalId)}
           disabled={disabled}
-          className="text-body-small px-4 py-1.5 rounded-full bg-error text-on-error disabled:opacity-40"
+          className="ui-btn ui-btn-danger ui-btn-sm"
         >
           {proposal.status === "committing" ? "Deleting…" : "Delete"}
         </button>
       </footer>
 
       {proposal.error ? (
-        <p className="px-4 py-2 text-body-small text-error border-t border-outline-variant">
+        <p className="border-t border-outline-variant px-4 py-2 text-[13px] text-error">
           {proposal.error}
         </p>
       ) : null}
@@ -371,11 +382,9 @@ function TransactionDeleteConfirm({ proposal }: { proposal: ProposalCard }) {
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col">
-      <dt className="text-label-small text-on-surface-variant uppercase tracking-wide">
-        {label}
-      </dt>
-      <dd className="text-body-medium text-on-surface tabular-nums">{value}</dd>
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="ui-label">{label}</dt>
+      <dd className="ui-num truncate text-[14px] text-on-surface">{value}</dd>
     </div>
   );
 }
@@ -392,11 +401,11 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className={`flex flex-col gap-1 ${className ?? ""}`}>
-      <span className="text-label-small text-on-surface-variant uppercase tracking-wide">
+    <label className={`flex flex-col gap-1.5 ${className ?? ""}`}>
+      <span className="ui-label">
         {label}
         {hint ? (
-          <span className="ml-1.5 normal-case tracking-normal text-on-surface-variant/70">
+          <span className="ml-1.5 font-normal">
             ({hint})
           </span>
         ) : null}

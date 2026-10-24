@@ -3,6 +3,7 @@
 import { ApiError, updateMe } from "@fivo/api";
 import { useEffect, useState } from "react";
 
+import { PageHeader } from "@/components/page-header";
 import { useUser } from "@/components/user-provider";
 
 export default function ProfilePage() {
@@ -41,49 +42,47 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <div className="max-w-3xl mx-auto">
-        <p className="text-on-surface-variant">Loading…</p>
+      <div className="mx-auto max-w-3xl">
+        <p className="ui-meta">Loading…</p>
       </div>
     );
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-10">
-      <section>
-        <h2 className="text-[3rem] font-extrabold tracking-tight font-headline leading-none mb-2">
-          Profile
-        </h2>
-        <p className="text-on-surface-variant text-lg">
-          Your account details.
-        </p>
-      </section>
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title="Profile" description="Your account details." />
 
-      <div className="bg-surface-container rounded-[1.5rem] p-8">
-        <div className="flex items-center gap-6 mb-10">
+      <section className="ui-panel">
+        <div className="flex items-center gap-3 border-b border-outline-variant px-4 py-4">
           <div
-            className="w-20 h-20 rounded-full bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-lg"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container"
             data-testid="profile-avatar"
           >
-            <span className="text-on-primary-container text-3xl font-headline font-bold">
+            <span className="text-[14px] font-semibold">
               {user?.first_name?.[0]?.toUpperCase() ?? "?"}
               {user?.last_name?.[0]?.toUpperCase() ?? ""}
             </span>
           </div>
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-on-surface-variant mb-1">
-              {user?.tier ?? ""} tier
-            </p>
-            <h3 className="text-2xl font-headline font-bold" data-testid="profile-email">
-              {user?.email}
-            </h3>
-            <p className="text-xs text-on-surface-variant mt-1">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                className="truncate text-[14px] font-medium text-on-surface"
+                data-testid="profile-email"
+              >
+                {user?.email}
+              </h2>
+              {user?.tier && (
+                <span className="ui-chip capitalize">{user.tier} tier</span>
+              )}
+            </div>
+            <p className="ui-meta mt-0.5">
               Joined {user?.created_at ? new Date(user.created_at).toLocaleDateString() : ""}
             </p>
           </div>
         </div>
 
-        <form onSubmit={onSave} className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={onSave}>
+          <div className="grid grid-cols-1 gap-4 px-4 py-4 sm:grid-cols-2">
             <Field label="First name">
               <input
                 type="text"
@@ -92,7 +91,7 @@ export default function ProfilePage() {
                 disabled={saving}
                 required
                 data-testid="profile-first-name"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-4 py-2.5 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none"
+                className="ui-input"
               />
             </Field>
             <Field label="Last name">
@@ -103,65 +102,60 @@ export default function ProfilePage() {
                 disabled={saving}
                 required
                 data-testid="profile-last-name"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-4 py-2.5 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none"
+                className="ui-input"
               />
             </Field>
+            <Field label="Preferred currency">
+              <div
+                data-testid="profile-currency-locked"
+                className="ui-input flex cursor-not-allowed items-center justify-between bg-surface-container-low text-on-surface-variant"
+              >
+                <span className="ui-num">{user?.preferred_currency}</span>
+                <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                  lock
+                </span>
+              </div>
+              <p className="ui-meta mt-1.5 text-[12px]">
+                Currency is locked until multi-currency support ships. Changing
+                it now would leave existing balances + transactions in the wrong
+                denomination.
+              </p>
+            </Field>
+            <Field label="Email">
+              <input
+                type="email"
+                value={user?.email ?? ""}
+                disabled
+                className="ui-input cursor-not-allowed bg-surface-container-low text-on-surface-variant"
+              />
+              <p className="ui-meta mt-1.5 text-[12px]">
+                Email changes require support — contact us if you need this.
+              </p>
+            </Field>
           </div>
-          <Field label="Preferred currency">
-            <div
-              data-testid="profile-currency-locked"
-              className="w-full bg-surface-container border border-outline-variant/40 rounded-lg px-4 py-2.5 text-on-surface-variant flex items-center justify-between cursor-not-allowed"
-            >
-              <span className="tabular-nums">{user?.preferred_currency}</span>
-              <span className="material-symbols-outlined text-base text-on-surface-variant/60">
-                lock
-              </span>
-            </div>
-            <p className="text-[10px] text-on-surface-variant/60 mt-1">
-              Currency is locked until multi-currency support ships. Changing
-              it now would leave existing balances + transactions in the wrong
-              denomination.
-            </p>
-          </Field>
-          <Field label="Email">
-            <input
-              type="email"
-              value={user?.email ?? ""}
-              disabled
-              className="w-full bg-surface-container border border-outline-variant/40 rounded-lg px-4 py-2.5 text-on-surface-variant cursor-not-allowed"
-            />
-            <p className="text-[10px] text-on-surface-variant/60 mt-1">
-              Email changes require support — contact us if you need this.
-            </p>
-          </Field>
 
-          <div className="flex items-center justify-between pt-4">
-            <div className="text-xs">
-              {status && (
-                <span
-                  data-testid="profile-status"
-                  className="text-primary font-semibold"
-                >
-                  {status}
-                </span>
-              )}
-              {error && (
-                <span data-testid="profile-error" className="text-error">
-                  {error}
-                </span>
-              )}
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant px-4 py-3">
+            {status && (
+              <span data-testid="profile-status" className="text-[13px] text-primary">
+                {status}
+              </span>
+            )}
+            {error && (
+              <span data-testid="profile-error" className="text-[13px] text-error">
+                {error}
+              </span>
+            )}
             <button
               type="submit"
               disabled={saving}
               data-testid="profile-save"
-              className="px-6 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:opacity-90 disabled:opacity-40 transition"
+              className="ui-btn ui-btn-primary"
             >
               {saving ? "Saving…" : "Save changes"}
             </button>
           </div>
         </form>
-      </div>
+      </section>
     </div>
   );
 }
@@ -174,10 +168,8 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="block">
-      <span className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant mb-1.5 block">
-        {label}
-      </span>
+    <label className="block min-w-0">
+      <span className="ui-label mb-1.5 block">{label}</span>
       {children}
     </label>
   );

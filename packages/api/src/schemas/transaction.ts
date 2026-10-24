@@ -63,6 +63,9 @@ export const transactionResponse = z.object({
   // Set when this transaction was materialized from a recurring rule.
   // The UI shows a "Recurring" badge when present.
   recurring_transaction_id: z.string().uuid().nullable().optional(),
+  // Set when this transaction was saved during a Fivo phone call. The
+  // UI shows a "Call" badge linking to that call's transcript.
+  voice_call_id: z.string().uuid().nullable().optional(),
   // Null = single-month budget impact. Non-null = spread across the
   // listed periods. The UI shows a "Distributed" badge when present and
   // gates analytics views through the per-month allocations.

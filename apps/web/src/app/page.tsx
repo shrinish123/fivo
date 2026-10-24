@@ -1,722 +1,742 @@
 import Link from "next/link";
 
 import { LandingFx } from "./_landing-fx";
+import { Icon, type IconName } from "./_landing-icons";
+import { BrandMark, LandingNav } from "./_landing-nav";
+import "./landing.css";
 
 /**
- * Marketing landing page. Lives at /, the dashboard moved to /app.
+ * Marketing landing page. Lives at /, the dashboard lives at /app.
  *
- * Layout follows the design in `landing.html` (downloaded to ~/Downloads),
- * but uses our existing font stack (Plus Jakarta Sans for headlines via
- * `font-headline`) instead of the design's Fraunces serif. Theme tokens
- * (bg-background, text-primary, etc.) flow through so the page also
- * renders correctly under the light theme.
- *
- * Animations + a few mockup-specific styles (phone bezel glow, sound
- * wave keyframes, floating saved card) are scoped to this page in the
- * <style> block below — they aren't used anywhere else in the app.
+ * Clean SaaS layout: Manrope throughout, an off-white page framed by
+ * hairline rules, two-tone headings, split feature rows (copy left,
+ * product mock on a soft gradient right) and a comparison table.
+ * Styles live in landing.css, scoped under `.fl`.
  */
 export const metadata = {
-  title: "Fivo — Track expenses without typing",
+  title: "Fivo — the finance app that calls you",
   description:
-    "Voice-first personal finance for India. Speak your expenses, set budgets, see insights — without ever opening a spreadsheet.",
+    "Every evening Fivo rings for a minute. Say what you spent — in English or Hinglish — and it's logged, read back, and saved. Budgets, insights and an AI assistant included.",
 };
 
 export default function LandingPage() {
   return (
-    <main className="relative min-h-screen overflow-x-hidden bg-background text-on-surface">
-      <LandingStyles />
-      <Header />
-      <Hero />
-      <Features />
-      <HowItWorks />
-      <Privacy />
-      <FinalCta />
+    <main className="fl min-h-[100dvh] overflow-x-clip">
+      <AnnouncementBar />
+      <LandingNav />
+      {/* Hairline frame down the content column, like a ruled sheet. */}
+      <div className="mx-auto max-w-[77rem] border-x border-[var(--fl-line)]">
+        <Hero />
+        <Stats />
+        <CallSection />
+        <MoreFeatures />
+        <Founder />
+        <Compare />
+        <Privacy />
+        <FinalCta />
+      </div>
       <Footer />
-      {/* Drives the scroll-reveal + sticky-nav-border behaviour. Mounted
-          once at the bottom so the SSR shell paints instantly; the FX
-          attach when the client takes over. */}
       <LandingFx />
     </main>
   );
 }
 
-/* ──────────────────────────────────────────────────────────────────────
- * Header — sticky, blurred backdrop, faint border on scroll
- * ────────────────────────────────────────────────────────────────────── */
-function Header() {
+function AnnouncementBar() {
   return (
-    <header
-      data-landing-nav
-      className="sticky top-0 z-50 bg-background/70 backdrop-blur-lg"
-    >
-      <div className="mx-auto flex h-[72px] max-w-[1140px] items-center justify-between px-7">
-        <BrandMark />
-        <div className="flex items-center gap-2">
-          <a
-            href="#features"
-            className="hidden px-3 py-2 text-[15px] font-medium text-on-surface-variant transition-colors hover:text-on-surface sm:inline-block"
-          >
-            Features
-          </a>
-          <a
-            href="#privacy"
-            className="hidden px-3 py-2 text-[15px] font-medium text-on-surface-variant transition-colors hover:text-on-surface sm:inline-block"
-          >
-            Privacy
-          </a>
-          <Link
-            href="/login"
-            className="px-3 py-2 text-[15px] font-medium text-on-surface-variant transition-colors hover:text-on-surface"
-          >
-            Sign in
-          </Link>
-          <Link
-            href="/signup"
-            className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary transition-all hover:-translate-y-[1px] hover:opacity-90"
-          >
-            Get started
-          </Link>
-        </div>
-      </div>
-    </header>
-  );
-}
-
-function BrandMark({ size = 28 }: { size?: number }) {
-  return (
-    <Link href="/" className="inline-flex items-center gap-2.5" aria-label="Fivo home">
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-        <defs>
-          <linearGradient id="bm-bg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#1E3A33" />
-            <stop offset="1" stopColor="#0C1311" />
-          </linearGradient>
-        </defs>
-        <rect width="32" height="32" rx="7" fill="url(#bm-bg)" />
-        <rect x="5.75"  y="11.3" width="3" height="9.4"   rx="1.5" fill="#86D5C1" />
-        <rect x="10.13" y="8.8"  width="3" height="14.4"  rx="1.5" fill="#86D5C1" />
-        <rect x="14.5"  y="6"    width="3" height="20"    rx="1.5" fill="#F2EFE4" />
-        <rect x="18.88" y="8.2"  width="3" height="15.6"  rx="1.5" fill="#86D5C1" />
-        <rect x="23.25" y="10.4" width="3" height="11.25" rx="1.5" fill="#86D5C1" />
-      </svg>
-      <span className="font-headline text-[21px] font-semibold tracking-tight lowercase">
-        fivo
-      </span>
-    </Link>
+    <div className="bg-[var(--fl-announce)] px-4 py-2.5 text-center text-[13.5px] text-white">
+      <Link href="/signup" className="inline-flex items-center gap-2 hover:opacity-80">
+        <span className="border-b border-white/60">
+          New: Fivo now calls you every evening to log the day&rsquo;s spends
+        </span>
+        <Icon name="arrowRight" size={14} />
+      </Link>
+    </div>
   );
 }
 
 /* ──────────────────────────────────────────────────────────────────────
- * Hero — copy on left, phone mockup on right
+ * Hero
  * ────────────────────────────────────────────────────────────────────── */
 function Hero() {
   return (
-    <section id="top" className="relative pt-20 pb-24 md:pt-24 md:pb-28">
-      {/* Two soft radial glows behind the hero — purely decorative */}
-      <div className="pointer-events-none absolute -top-32 right-[-10%] size-[720px] rounded-full bg-[radial-gradient(circle,rgba(107,216,203,0.16)_0%,transparent_60%)]" />
-      <div className="pointer-events-none absolute top-32 left-[-15%] size-[520px] rounded-full bg-[radial-gradient(circle,rgba(200,181,232,0.10)_0%,transparent_65%)]" />
+    <section id="top">
+      <div className="grid gap-8 px-4 pb-14 pt-16 md:grid-cols-[1.25fr_1fr] md:gap-16 md:px-10 md:pb-16 md:pt-24">
+        <div>
+          <h1 className="fl-h1">The finance app that calls you</h1>
+          <div className="mt-9 flex flex-wrap gap-3">
+            <Link href="/signup" className="fl-btn fl-btn-primary">
+              Get started free
+              <span className="fl-chip">
+                <Icon name="arrowRight" size={13} />
+              </span>
+            </Link>
+            <a href="#call" className="fl-btn fl-btn-outline">
+              How a call works
+            </a>
+          </div>
+        </div>
+        <p className="fl-lead md:pt-3">
+          Expense trackers fail for one reason: you forget to open them. Fivo
+          rings you for a minute at the time you pick. Say &ldquo;auto 220,
+          chai 30&rdquo;, hear it read back, say yes &mdash; and your day is
+          logged.
+        </p>
+      </div>
 
-      <div className="relative mx-auto max-w-[1140px] px-7">
-        <div className="grid items-center gap-14 md:grid-cols-[1.05fr_0.95fr]">
+      <div className="fl-air-sage relative overflow-hidden border-y border-[var(--fl-line)] px-4 pt-12 md:px-10 md:pt-16">
+        <HeroCall />
+      </div>
+    </section>
+  );
+}
+
+const HERO_TURNS: Array<{ who: "fivo" | "you"; text: string }> = [
+  { who: "fivo", text: "Hi Aarav, Fivo here! What did you spend on today?" },
+  { who: "you", text: "Auto 220, chai 30… aur Swiggy 410." },
+  { who: "fivo", text: "Auto two twenty, chai thirty, Swiggy four ten. Save these?" },
+  { who: "you", text: "Haan, save karo." },
+  { who: "fivo", text: "Saved! ₹660 today. Heads-up: food budget is at 82%." },
+];
+
+function HeroCall() {
+  return (
+    <div className="mx-auto grid max-w-[58rem] gap-5 md:grid-cols-[1.35fr_1fr]">
+      <div className="fl-mock rounded-b-none">
+        <div className="flex items-center gap-3 border-b border-[var(--fl-line)] px-5 py-4">
+          <span className="flex size-9 items-center justify-center rounded-full bg-[var(--fl-ink)] text-[var(--fl-on-ink)]">
+            <Icon name="phone" size={16} />
+          </span>
           <div>
-            <Eyebrow>
-              <span className="block size-1.5 animate-[fivo-pulse_2s_infinite] rounded-full bg-primary" />
-              Voice-first personal finance
-            </Eyebrow>
-
-            <h1 className="mt-7 font-headline text-[clamp(46px,6.5vw,78px)] font-medium leading-[1.02] tracking-[-2px]">
-              Track expenses
-              <br />
-              without <em className="italic text-primary">typing.</em>
-            </h1>
-
-            <p className="mt-7 max-w-[480px] text-[18px] leading-[1.6] text-on-surface-variant">
-              Hold the mic, say{" "}
-              <strong className="font-semibold text-on-surface">
-                &ldquo;200 on coffee&rdquo;
-              </strong>
-              , and Fivo logs it. Budgets, analytics, and an AI assistant —
-              built in. No spreadsheets. No tapping fifteen times to add one
-              transaction.
-            </p>
-
-            <div className="mt-9 flex flex-wrap items-center gap-3">
-              <Link
-                href="/signup"
-                className="inline-flex items-center gap-2 rounded-full bg-primary px-[22px] py-[13px] text-[15px] font-semibold text-on-primary transition-all hover:-translate-y-[1px] hover:opacity-90"
-              >
-                Get on the closed beta
-              </Link>
-              <a
-                href="#features"
-                className="inline-flex items-center gap-2 rounded-full border border-outline-variant/40 bg-transparent px-[22px] py-[13px] text-[15px] font-semibold text-on-surface transition-colors hover:border-primary hover:bg-surface-container"
-              >
-                How it works ↓
-              </a>
-            </div>
-
-            <p className="mt-6 flex items-center gap-2 text-[13px] text-on-surface-variant/70">
-              <CheckIcon className="text-primary" />
-              Closed beta live on Android · iOS coming soon
-            </p>
+            <p className="text-[14px] font-medium">Fivo · daily check-in</p>
+            <p className="text-[12px] text-[var(--fl-ink-3)]">On call · 0:41</p>
           </div>
-
-          <PhoneMockup />
+          <Waveform />
         </div>
-      </div>
-    </section>
-  );
-}
-
-function Eyebrow({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3.5 py-1.5 text-[13px] font-semibold uppercase tracking-wider text-primary">
-      {children}
-    </span>
-  );
-}
-
-function CheckIcon({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden
-    >
-      <path d="M5 12l5 5L20 7" />
-    </svg>
-  );
-}
-
-/* ──────────────────────────────────────────────────────────────────────
- * Phone mockup — pure CSS phone with voice-listening UI inside
- * Plus a floating "saved" card that breaks the bezel on the right side
- * ────────────────────────────────────────────────────────────────────── */
-function PhoneMockup() {
-  return (
-    <div className="relative flex justify-center order-2 md:order-none">
-      {/* Phone shell */}
-      <div className="fivo-phone relative z-[2] h-[644px] w-[312px] overflow-hidden rounded-[46px] bg-background">
-        {/* Dynamic Island */}
-        <div className="absolute left-1/2 top-3 z-20 h-[30px] w-[104px] -translate-x-1/2 rounded-[18px] bg-black" />
-        {/* Screen */}
-        <div className="relative flex h-full flex-col px-[22px] pt-[54px] pb-6">
-          <div className="mb-7 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
-            <span className="block size-[7px] animate-[fivo-pulse_1.6s_infinite] rounded-full bg-primary" />
-            Listening
-          </div>
-
-          <p className="font-headline text-[26px] font-semibold leading-snug tracking-[-0.6px]">
-            &ldquo;Two hundred on coffee at{" "}
-            <span className="text-primary">Blue Tokai</span>&rdquo;
-          </p>
-
-          <div className="mt-auto flex flex-col items-center gap-4">
-            {/* Sound wave */}
-            <div className="flex h-14 items-center justify-center gap-1">
-              {[0, 0.12, 0.24, 0.36, 0.18, 0.3, 0.06].map((delay, i) => (
-                <span
-                  key={i}
-                  className="w-1 rounded-full bg-primary/85"
-                  style={{
-                    animation: `fivo-wave 1.1s ease-in-out infinite`,
-                    animationDelay: `${delay}s`,
-                  }}
-                />
-              ))}
-            </div>
-
-            {/* Mic button + animated ring */}
-            <div className="relative flex size-[72px] items-center justify-center rounded-full bg-primary shadow-[0_8px_28px_rgba(107,216,203,0.35)]">
-              <span className="pointer-events-none absolute -inset-2.5 animate-[fivo-ring_2s_ease-out_infinite] rounded-full border-[1.5px] border-primary/35" />
-              <MicGlyph />
-            </div>
-
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant/70">
-              Release to save
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Floating "saved" card — sits outside the phone bezel */}
-      <div className="fivo-saved-card absolute right-[-34px] top-32 z-[5] w-[248px] rounded-[18px] border border-outline-variant/20 bg-surface-container-high p-4 shadow-[0_24px_60px_rgba(0,0,0,0.5)] max-[560px]:right-[-8px] max-[560px]:w-[210px]">
-        <div className="mb-3.5 flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B8DBA5]/15 px-2.5 py-1 text-[11px] font-semibold text-[#B8DBA5]">
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
+        <ol className="space-y-2.5 px-5 pb-8 pt-5">
+          {HERO_TURNS.map((t, i) => (
+            <li
+              key={i}
+              className={`fl-turn flex ${t.who === "you" ? "justify-end" : "justify-start"}`}
+              style={{ animationDelay: `${400 + i * 700}ms` }}
             >
-              <path d="M20 6L9 17l-5-5" />
-            </svg>
-            Saved
-          </span>
-          <span className="ml-auto text-[11px] text-on-surface-variant/70">
-            just now
-          </span>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#F3C970]/15 text-[#F3C970]">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
-            >
-              <path d="M3 11h18l-1 9a2 2 0 01-2 2H6a2 2 0 01-2-2l-1-9zM5 11V6a7 7 0 0114 0v5" />
-            </svg>
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">Blue Tokai</p>
-            <p className="mt-0.5 text-[11px] text-on-surface-variant">
-              Food &amp; Drinks · Card
-            </p>
-          </div>
-          <p className="ml-auto font-headline text-[20px] font-extrabold tabular-nums">
-            −₹200
-          </p>
-        </div>
+              <p
+                className={`max-w-[85%] rounded-xl px-3.5 py-2 text-[14px] leading-snug ${
+                  t.who === "you"
+                    ? "bg-[var(--fl-ink)] text-[var(--fl-on-ink)]"
+                    : "bg-[var(--fl-bg)] text-[var(--fl-ink)]"
+                }`}
+              >
+                {t.text}
+              </p>
+            </li>
+          ))}
+        </ol>
       </div>
-    </div>
-  );
-}
 
-function MicGlyph() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden>
-      <path
-        d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3z"
-        className="fill-on-primary"
-      />
-      <path
-        d="M19 11a7 7 0 01-14 0M12 18v3M8 21h8"
-        fill="none"
-        strokeWidth="2"
-        strokeLinecap="round"
-        className="stroke-on-primary"
-      />
-    </svg>
-  );
-}
-
-/* ──────────────────────────────────────────────────────────────────────
- * Features — 3 cards, each with a colored corner blob
- * ────────────────────────────────────────────────────────────────────── */
-function Features() {
-  return (
-    <section id="features" className="py-24">
-      <div className="mx-auto max-w-[1140px] px-7">
-        <div data-reveal>
-          <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
-            Less friction, more clarity
-          </p>
-          <h2 className="font-headline text-[clamp(32px,4.5vw,50px)] font-medium leading-[1.1] tracking-[-1.5px]">
-            Designed for the moment
-            <br />
-            <em className="italic text-primary">after</em> you spend.
-          </h2>
-          <p className="mt-5 max-w-[540px] text-[17px] leading-relaxed text-on-surface-variant">
-            Not three days later when you&rsquo;re squinting at a receipt
-            trying to remember what it was for.
-          </p>
-        </div>
-
-        <div className="mt-14 grid gap-5 md:grid-cols-3">
-          <FeatureCard
-            blob="rgba(107,216,203,0.18)"
-            iconBg="bg-primary/15"
-            iconColor="text-primary"
-            title="Voice, text, or photo"
-            body="Speak the transaction, type it, or snap a receipt. Fivo parses all three and pre-fills merchant, amount, and date — review and save in two taps."
-            icon={
-              <path d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3zM19 11a7 7 0 01-14 0M12 18v3M8 21h8" />
-            }
-          />
-          <FeatureCard
-            blob="rgba(243,201,112,0.16)"
-            iconBg="bg-[#F3C970]/15"
-            iconColor="text-[#F3C970]"
-            title="Budgets that warn you"
-            body="Set a monthly cap per category and watch real-time progress on every screen. Get pinged before you overshoot — not after."
-            icon={<path d="M3 17l6-6 4 4 8-8M14 7h7v7" />}
-          />
-          <FeatureCard
-            blob="rgba(200,181,232,0.16)"
-            iconBg="bg-[#C8B5E8]/15"
-            iconColor="text-[#C8B5E8]"
-            title="Assistant on tap"
-            body={`Ask "How much on coffee this month?" or "Show last week’s transport." The AI hits your data and answers inline — no menu diving.`}
-            icon={
-              <path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z" />
-            }
-          />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function FeatureCard({
-  blob,
-  iconBg,
-  iconColor,
-  title,
-  body,
-  icon,
-}: {
-  blob: string;
-  iconBg: string;
-  iconColor: string;
-  title: string;
-  body: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div
-      data-reveal
-      className="relative overflow-hidden rounded-3xl border border-outline-variant/20 bg-surface-container p-7 transition-all hover:-translate-y-1 hover:border-outline-variant/40"
-    >
       <div
-        className="pointer-events-none absolute -right-8 -top-8 size-28 rounded-full opacity-50"
-        style={{ background: blob }}
-      />
-      <div
-        className={`relative mb-5 flex size-[52px] items-center justify-center rounded-2xl ${iconBg} ${iconColor}`}
+        className="fl-turn fl-mock self-end rounded-b-none md:self-start"
+        style={{ animationDelay: `${400 + 3 * 700 + 200}ms` }}
       >
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
-        >
-          {icon}
-        </svg>
+        <div className="flex items-center justify-between border-b border-[var(--fl-line)] px-5 py-4">
+          <p className="text-[14px] font-medium">Saved on this call</p>
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fl-accent-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--fl-accent)]">
+            <Icon name="check" size={12} />3 saved
+          </span>
+        </div>
+        <ul className="divide-y divide-[var(--fl-line)] px-5">
+          {[
+            ["Auto", "Transport", 220],
+            ["Chai", "Food & Dining", 30],
+            ["Swiggy", "Food & Dining", 410],
+          ].map(([m, c, a]) => (
+            <li key={m} className="flex items-center gap-3 py-3">
+              <div>
+                <p className="text-[14px] font-medium">{m}</p>
+                <p className="text-[12px] text-[var(--fl-ink-3)]">{c}</p>
+              </div>
+              <span className="ml-auto inline-flex items-center gap-1 rounded border border-[var(--fl-line)] px-1.5 py-0.5 text-[11px] text-[var(--fl-ink-2)]">
+                <Icon name="phone" size={11} />
+                Call
+              </span>
+              <span className="w-14 text-right text-[14px] font-medium tabular-nums">₹{a}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center justify-between border-t border-[var(--fl-line)] px-5 py-4 text-[13px]">
+          <span className="text-[var(--fl-ink-2)]">Today</span>
+          <span className="font-semibold tabular-nums">₹660</span>
+        </div>
       </div>
-      <h3 className="relative font-headline text-[23px] font-bold leading-snug tracking-tight">
-        {title}
-      </h3>
-      <p className="relative mt-3 text-[15px] leading-relaxed text-on-surface-variant">
-        {body}
+    </div>
+  );
+}
+
+function Waveform() {
+  return (
+    <div className="ml-auto flex h-5 items-center gap-[3px]" aria-hidden>
+      {[0, 0.15, 0.3, 0.1, 0.25].map((d, i) => (
+        <span
+          key={i}
+          className="fl-bar block h-full w-[2.5px] rounded-full bg-[var(--fl-accent)]"
+          style={{ animationDelay: `${d}s` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Stats() {
+  const items = [
+    ["~60s", "per call"],
+    ["EN · हिंदी", "English, Hindi or Hinglish"],
+    ["0", "expenses saved without your yes"],
+    ["1", "call a day, at your time"],
+  ];
+  return (
+    <section className="grid grid-cols-2 md:grid-cols-4">
+      {items.map(([v, l], i) => (
+        <div
+          key={l}
+          className={`border-b border-[var(--fl-line)] px-4 py-8 md:px-10 ${i % 2 === 0 ? "border-r" : ""} ${i === 1 ? "md:border-r" : ""} ${i === 3 ? "md:border-r-0" : ""}`}
+        >
+          <p className="text-[clamp(1.6rem,2.6vw,2.2rem)] font-medium tracking-[-0.04em]">{v}</p>
+          <p className="mt-1 text-[14px] text-[var(--fl-ink-2)]">{l}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+ * Section header: two-tone heading left, lead copy right
+ * ────────────────────────────────────────────────────────────────────── */
+function SectionHeader({
+  muted,
+  strong,
+  body,
+  cta,
+}: {
+  muted: string;
+  strong: string;
+  body: string;
+  cta?: React.ReactNode;
+}) {
+  return (
+    <div className="fl-reveal grid gap-6 px-4 pb-12 pt-20 md:grid-cols-[1.25fr_1fr] md:gap-16 md:px-10 md:pt-28">
+      <div>
+        <h2 className="fl-h2">
+          <span className="fl-mute">{muted} </span>
+          {strong}
+        </h2>
+        {cta && <div className="mt-8">{cta}</div>}
+      </div>
+      <p className="fl-lead md:pt-12">{body}</p>
+    </div>
+  );
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+ * The call — tabs + split feature rows
+ * ────────────────────────────────────────────────────────────────────── */
+interface CallRow {
+  id: string;
+  icon: IconName;
+  label: string;
+  title: string;
+  body: string;
+  link: { label: string; href: string };
+  points: string[];
+  air: string;
+  mock: React.ReactNode;
+}
+
+const CALL_ROWS: CallRow[] = [
+  {
+    id: "checkin",
+    icon: "phone",
+    label: "Daily check-in",
+    title: "A one-minute call at the time you pick",
+    body: "Add your number, choose a language and a time. Fivo rings once a day and opens with the only question that matters.",
+    link: { label: "Set up your call", href: "/signup" },
+    points: [
+      "English, Hindi or Hinglish — switch mid-call",
+      "One scheduled call a day, plus “Call me now”",
+      "Say “that’s all” and it wraps up",
+    ],
+    air: "fl-air-sky",
+    mock: <SettingsMock />,
+  },
+  {
+    id: "readback",
+    icon: "check",
+    label: "Read-back",
+    title: "Nothing saves until you say yes",
+    body: "Every expense is drafted first and read back to you. Correct anything out loud before it touches your ledger.",
+    link: { label: "See a call", href: "#top" },
+    points: [
+      "Fix one out loud: “chai was 50”",
+      "“Log it” or “haan” counts as a yes",
+      "Never guesses an amount — it asks",
+    ],
+    air: "fl-air-sage",
+    mock: <ReadbackMock />,
+  },
+  {
+    id: "history",
+    icon: "history",
+    label: "Call history",
+    title: "Every call, on the record",
+    body: "Each call gets its own page in the app: the recording, the transcript, and exactly what it saved.",
+    link: { label: "Open the dashboard", href: "/login" },
+    points: [
+      "Replay the recording",
+      "Read the transcript line by line",
+      "A Call badge on every expense it saved",
+    ],
+    air: "fl-air-sand",
+    mock: <HistoryMock />,
+  },
+  {
+    id: "budgets",
+    icon: "bell",
+    label: "Budgets",
+    title: "A heads-up before you overshoot",
+    body: "Set a cap per category. When one gets close, the evening call tells you — while there’s still month left to fix it.",
+    link: { label: "Start budgeting", href: "/signup" },
+    points: [
+      "Category caps with live progress",
+      "Budget alerts spoken on the call",
+      "Ask “how much this month?” anytime",
+    ],
+    air: "fl-air-dusk",
+    mock: <BudgetMock />,
+  },
+];
+
+function CallSection() {
+  return (
+    <section id="call" className="scroll-mt-16">
+      <SectionHeader
+        muted="Logging fails when you have to remember."
+        strong="So Fivo remembers for you."
+        body="No app to open and no streak to keep. Once a day, Fivo calls, you talk for a minute, and your spending is up to date."
+        cta={
+          <Link href="/signup" className="fl-btn fl-btn-primary">
+            Get your first call
+            <span className="fl-chip">
+              <Icon name="arrowRight" size={13} />
+            </span>
+          </Link>
+        }
+      />
+
+      <div
+        id="features"
+        className="grid scroll-mt-16 grid-cols-2 border-y border-[var(--fl-line)] bg-[var(--fl-panel)] md:grid-cols-4"
+      >
+        {CALL_ROWS.map((r, i) => (
+          <a
+            key={r.id}
+            href={`#${r.id}`}
+            className={`border-[var(--fl-line)] px-3 py-3.5 text-center text-[15px] transition-colors duration-300 hover:bg-[var(--fl-bg)] ${i % 2 === 0 ? "border-r" : ""} ${i === 1 ? "md:border-r" : ""} ${i < 2 ? "border-b md:border-b-0" : ""}`}
+          >
+            {r.label}
+          </a>
+        ))}
+      </div>
+
+      {CALL_ROWS.map((r) => (
+        <FeatureRow key={r.id} row={r} />
+      ))}
+    </section>
+  );
+}
+
+function FeatureRow({ row }: { row: CallRow }) {
+  return (
+    <article id={row.id} className="grid scroll-mt-16 border-b border-[var(--fl-line)] md:grid-cols-2">
+      <div className="fl-reveal flex flex-col bg-[var(--fl-panel)] px-4 py-12 md:border-r md:border-[var(--fl-line)] md:px-12 md:py-14">
+        <p className="fl-eyebrow">
+          <Icon name={row.icon} size={16} />
+          {row.label}
+        </p>
+        <h3 className="fl-h3 mt-7">{row.title}</h3>
+        <p className="mt-3 text-[16.5px] leading-relaxed text-[var(--fl-ink-2)]">{row.body}</p>
+        <a href={row.link.href} className="fl-link mt-5 self-start">
+          <span>{row.link.label}</span>
+          <Icon name="arrowRight" size={15} />
+        </a>
+        <ul className="mt-12 space-y-3 md:mt-auto md:pt-16">
+          {row.points.map((p) => (
+            <li key={p} className="flex items-start gap-3 text-[16px] text-[var(--fl-ink-2)]">
+              <Icon name="check" size={17} className="mt-0.5 shrink-0 text-[var(--fl-ink)]" />
+              {p}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className={`${row.air} flex items-center justify-center px-4 py-12 md:px-12`}>
+        <div className="fl-reveal w-full max-w-[26rem]">{row.mock}</div>
+      </div>
+    </article>
+  );
+}
+
+/* Product mocks — simplified renders of the real screens. */
+
+function MockField({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-[10.5px] uppercase tracking-[0.08em] text-[var(--fl-ink-3)]">{label}</p>
+      <p className="mt-1 rounded-md border border-[var(--fl-line)] px-3 py-2 text-[13px] tabular-nums">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function SettingsMock() {
+  return (
+    <div className="fl-mock p-5">
+      <p className="text-[15px] font-medium">Daily check-in call</p>
+      <p className="mt-1 text-[12.5px] text-[var(--fl-ink-2)]">Nothing is saved until you say yes.</p>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <MockField label="Phone" value="+91 98765 43210" />
+        <MockField label="Language" value="Hindi / Hinglish" />
+        <MockField label="Call time" value="21:00" />
+        <div>
+          <p className="text-[10.5px] uppercase tracking-[0.08em] text-[var(--fl-ink-3)]">Every day</p>
+          <span className="mt-2 inline-flex h-6 w-10 items-center rounded-full bg-[var(--fl-accent)] p-0.5">
+            <span className="ml-auto size-5 rounded-full bg-white" />
+          </span>
+        </div>
+      </div>
+      <div className="mt-5 flex gap-2">
+        <span className="rounded-md border border-[var(--fl-line)] px-3 py-1.5 text-[12.5px]">
+          Call me now
+        </span>
+        <span className="rounded-md bg-[var(--fl-ink)] px-3 py-1.5 text-[12.5px] text-[var(--fl-on-ink)]">Save</span>
+      </div>
+    </div>
+  );
+}
+
+function ReadbackMock() {
+  return (
+    <div className="fl-mock p-5">
+      <div className="space-y-2.5">
+        <p className="w-fit max-w-[85%] rounded-xl bg-[var(--fl-bg)] px-3.5 py-2 text-[13.5px]">
+          Chai 30 and Swiggy 410. Save these?
+        </p>
+        <p className="ml-auto w-fit max-w-[85%] rounded-xl bg-[var(--fl-ink)] px-3.5 py-2 text-[13.5px] text-[var(--fl-on-ink)]">
+          Chai was 50 actually.
+        </p>
+        <p className="w-fit max-w-[85%] rounded-xl bg-[var(--fl-bg)] px-3.5 py-2 text-[13.5px]">
+          Got it — chai 50, Swiggy 410. Save?
+        </p>
+        <p className="ml-auto w-fit rounded-xl bg-[var(--fl-ink)] px-3.5 py-2 text-[13.5px] text-[var(--fl-on-ink)]">
+          Log it.
+        </p>
+      </div>
+      <div className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--fl-accent-soft)] px-3 py-2 text-[12.5px] text-[var(--fl-accent)]">
+        <Icon name="check" size={14} />
+        Saved 2 · ₹460
+      </div>
+    </div>
+  );
+}
+
+function HistoryMock() {
+  return (
+    <div className="fl-mock overflow-hidden">
+      <div className="flex items-center justify-between border-b border-[var(--fl-line)] px-5 py-3.5">
+        <p className="text-[14px] font-medium">Tue, 21 Oct · 9:01 pm</p>
+        <span className="text-[11.5px] text-[var(--fl-ink-3)]">Completed · 43s</span>
+      </div>
+      <div className="px-5 py-4">
+        <div className="flex items-center gap-3 rounded-lg border border-[var(--fl-line)] px-3 py-2">
+          <span className="flex size-7 items-center justify-center rounded-full bg-[var(--fl-ink)] text-[var(--fl-on-ink)]">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+              <path d="M2 1l7 4-7 4z" fill="currentColor" />
+            </svg>
+          </span>
+          <span className="h-1 flex-1 rounded-full bg-[var(--fl-line)]">
+            <span className="block h-1 w-2/5 rounded-full bg-[var(--fl-ink)]" />
+          </span>
+          <span className="text-[11.5px] tabular-nums text-[var(--fl-ink-3)]">0:17</span>
+        </div>
+        <p className="mt-4 text-[10.5px] uppercase tracking-[0.08em] text-[var(--fl-ink-3)]">Transcript</p>
+        <div className="mt-2 space-y-1.5 text-[13px]">
+          <p>
+            <span className="text-[var(--fl-ink-3)]">Fivo · </span>What did you spend on today?
+          </p>
+          <p>
+            <span className="text-[var(--fl-ink-3)]">You · </span>Metro 64 and ice cream 100.
+          </p>
+        </div>
+      </div>
+      <div className="flex items-center justify-between border-t border-[var(--fl-line)] px-5 py-3 text-[13px]">
+        <span className="text-[var(--fl-ink-2)]">Saved on this call</span>
+        <span className="font-medium tabular-nums">2 · ₹164</span>
+      </div>
+    </div>
+  );
+}
+
+function BudgetMock() {
+  const rows: Array<[string, number, string]> = [
+    ["Food & Dining", 82, "₹4,100 of ₹5,000"],
+    ["Transport", 54, "₹1,620 of ₹3,000"],
+    ["Shopping", 23, "₹690 of ₹3,000"],
+  ];
+  return (
+    <div className="fl-mock p-5">
+      <p className="text-[15px] font-medium">October budgets</p>
+      <ul className="mt-4 space-y-4">
+        {rows.map(([name, pct, detail]) => (
+          <li key={name}>
+            <div className="flex items-baseline justify-between text-[13px]">
+              <span className="font-medium">{name}</span>
+              <span className="text-[var(--fl-ink-3)]">{detail}</span>
+            </div>
+            <span className="mt-2 block h-1.5 rounded-full bg-[var(--fl-bg)]">
+              <span
+                className={`block h-1.5 rounded-full ${pct >= 80 ? "bg-[var(--fl-warn)]" : "bg-[var(--fl-ink)]"}`}
+                style={{ width: `${pct}%` }}
+              />
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-5 flex items-center gap-2 rounded-lg bg-[var(--fl-warn-soft)] px-3 py-2 text-[12.5px] text-[var(--fl-warn-ink)]">
+        <Icon name="bell" size={14} />
+        On tonight&rsquo;s call: food is at 82%.
       </p>
     </div>
   );
 }
 
 /* ──────────────────────────────────────────────────────────────────────
- * How it works — 3-step band with subtle gradient
+ * Bordered three-cell grid (rest of the app, privacy)
  * ────────────────────────────────────────────────────────────────────── */
-function HowItWorks() {
+function CellGrid({ items }: { items: Array<{ icon: IconName; title: string; body: string }> }) {
   return (
-    <section className="border-y border-outline-variant/20 bg-gradient-to-b from-background to-surface-container-lowest py-24">
-      <div className="mx-auto max-w-[1140px] px-7">
-        <div data-reveal>
-          <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
-            Three taps, not thirty
-          </p>
-          <h2 className="font-headline text-[clamp(32px,4.5vw,50px)] font-medium leading-[1.1] tracking-[-1.5px]">
-            From spoken to <em className="italic text-primary">sorted.</em>
-          </h2>
+    <div className="grid border-t border-[var(--fl-line)] bg-[var(--fl-panel)] md:grid-cols-3">
+      {items.map((it, i) => (
+        <div
+          key={it.title}
+          className={`fl-reveal border-[var(--fl-line)] px-4 py-10 md:px-10 md:py-12 ${i < items.length - 1 ? "border-b md:border-b-0 md:border-r" : ""}`}
+        >
+          <Icon name={it.icon} size={22} />
+          <h3 className="mt-6 text-[19px] font-medium tracking-[-0.02em]">{it.title}</h3>
+          <p className="mt-2.5 text-[15.5px] leading-relaxed text-[var(--fl-ink-2)]">{it.body}</p>
         </div>
+      ))}
+    </div>
+  );
+}
 
-        <div className="mt-14 grid gap-7 md:grid-cols-3">
-          <Step
-            num="01"
-            title="Hold & speak"
-            body="Tap the mic on any screen and say the spend naturally — amount, merchant, even the category."
-          />
-          <Step
-            num="02"
-            title="Fivo parses it"
-            body="On-device transcription extracts the details and matches the merchant. You just glance and confirm."
-          />
-          <Step
-            num="03"
-            title="See it land"
-            body="The transaction flows into budgets and analytics instantly — safe-to-spend updates the moment you save."
-          />
-        </div>
+function MoreFeatures() {
+  return (
+    <section>
+      <SectionHeader
+        muted="And when you do open the app,"
+        strong="it's all there."
+        body="The call keeps your ledger honest. The app turns it into something you can act on."
+      />
+      <CellGrid
+        items={[
+          {
+            icon: "mic",
+            title: "Voice, text or photo",
+            body: "Hold the mic and say it, type it, or snap a receipt. Fivo pre-fills merchant, amount and date.",
+          },
+          {
+            icon: "sparkle",
+            title: "Ask about your money",
+            body: "“How much on food this month?” The assistant answers from your own data, in the app or on the call.",
+          },
+          {
+            icon: "chart",
+            title: "Analytics that add up",
+            body: "Monthly trends, category breakdowns and recurring bills — all fed by the calls you already take.",
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+function Founder() {
+  return (
+    <section className="border-t border-[var(--fl-line)] px-4 py-20 md:px-10 md:py-28">
+      <figure className="fl-reveal mx-auto max-w-[52rem]">
+        <blockquote className="text-[clamp(1.5rem,2.8vw,2.25rem)] font-medium leading-[1.3] tracking-[-0.03em]">
+          <span className="fl-mute">
+            &ldquo;I built an expense tracker, then stopped using it. Not because it was bad &mdash;
+          </span>{" "}
+          because nothing ever reminded me. So now it calls.&rdquo;
+        </blockquote>
+        <figcaption className="mt-6 text-[14px] text-[var(--fl-ink-2)]">Fivo&rsquo;s founder</figcaption>
+      </figure>
+    </section>
+  );
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+ * Comparison table
+ * ────────────────────────────────────────────────────────────────────── */
+const COMPARE: Array<[string, string, string, string]> = [
+  ["Who remembers to log", "You", "You", "Fivo calls you"],
+  ["Effort per day", "Tapping through forms", "Typing into cells", "About a minute of talking"],
+  ["Hands-free", "No", "No", "Yes"],
+  ["Hinglish", "Rarely", "No", "Yes"],
+  ["Checks before saving", "No", "No", "Reads every item back"],
+  ["Record of what you said", "No", "No", "Recording + transcript"],
+];
+
+function Compare() {
+  return (
+    <section id="compare" className="scroll-mt-16 border-t border-[var(--fl-line)] pb-20 md:pb-28">
+      <SectionHeader
+        muted="Why a phone call works"
+        strong="when apps don't."
+        body="Most expense apps and spreadsheets assume you'll show up every day. Fivo assumes you won't — and shows up for you."
+      />
+      <div className="fl-reveal mx-4 overflow-x-auto md:mx-10">
+        <table className="w-full min-w-[40rem] border-collapse bg-[var(--fl-panel)] text-center text-[15px]">
+          <thead>
+            <tr>
+              <th className="border border-[var(--fl-line)] px-4 py-4">
+                <span className="sr-only">Feature</span>
+              </th>
+              {["Typical expense app", "Spreadsheet", "Fivo"].map((h) => (
+                <th
+                  key={h}
+                  className={`border border-[var(--fl-line)] px-4 py-4 text-[16px] font-medium ${h === "Fivo" ? "bg-[var(--fl-accent-soft)]" : ""}`}
+                >
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {COMPARE.map(([label, app, sheet, fivo]) => (
+              <tr key={label}>
+                <th className="border border-[var(--fl-line)] px-4 py-4 font-medium">{label}</th>
+                <td className="border border-[var(--fl-line)] px-4 py-4 text-[var(--fl-ink-2)]">{app}</td>
+                <td className="border border-[var(--fl-line)] px-4 py-4 text-[var(--fl-ink-2)]">{sheet}</td>
+                <td className="border border-[var(--fl-line)] bg-[var(--fl-accent-soft)]/50 px-4 py-4 font-medium">
+                  {fivo}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
   );
 }
 
-function Step({
-  num,
-  title,
-  body,
-}: {
-  num: string;
-  title: string;
-  body: string;
-}) {
-  return (
-    <div
-      data-reveal
-      className="border-t-2 border-outline-variant/30 pt-6"
-    >
-      <p className="mb-3.5 font-headline text-[15px] font-semibold tracking-wider text-primary">
-        {num}
-      </p>
-      <h4 className="mb-2 text-[19px] font-semibold tracking-tight">{title}</h4>
-      <p className="text-[15px] leading-relaxed text-on-surface-variant">
-        {body}
-      </p>
-    </div>
-  );
-}
-
 /* ──────────────────────────────────────────────────────────────────────
- * Privacy — two-column: pitch left, 3 stat cards right
+ * Privacy
  * ────────────────────────────────────────────────────────────────────── */
 function Privacy() {
   return (
-    <section id="privacy" className="py-24">
-      <div className="mx-auto max-w-[1140px] px-7">
-        <div className="grid items-start gap-16 md:grid-cols-[0.9fr_1.1fr]">
-          <div data-reveal>
-            <p className="mb-4 text-[13px] font-semibold uppercase tracking-wider text-primary">
-              Your money, your data
-            </p>
-            <h2 className="font-headline text-[clamp(32px,4.5vw,50px)] font-medium leading-[1.1] tracking-[-1.5px]">
-              Built to respect the{" "}
-              <em className="italic text-primary">DPDPA.</em>
-            </h2>
-            <p className="mt-5 max-w-[540px] text-[17px] leading-relaxed text-on-surface-variant">
-              Financial data is sensitive. Fivo is engineered around
-              India&rsquo;s Digital Personal Data Protection Act from day one.
-            </p>
-            <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3.5 py-2 text-[13px] font-semibold text-primary">
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden
-              >
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-              DPDPA-aligned by design
-            </div>
-            <p className="mt-6 text-sm text-on-surface-variant">
-              Read the full{" "}
-              <Link href="/privacy" className="text-primary hover:underline">
-                privacy policy
-              </Link>
-              .
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-3.5">
-            <PrivacyCard
-              title="Encrypted, end to end"
-              body="Voice clips, receipt photos, and transactions are encrypted in transit (TLS) and at rest. Voice audio auto-expires from storage after 30 days."
-              icon={<path d="M5 11h14v10H5V11zM8 11V7a4 4 0 118 0v4" />}
-            />
-            <PrivacyCard
-              title="No third-party sharing"
-              body="We never sell, share, or syndicate your financial data. Aggregated, anonymous analytics only — and only to improve the product."
-              icon={<path d="M18 6L6 18M6 6l12 12" />}
-            />
-            <PrivacyCard
-              title="Delete on request"
-              body="One-click data deletion from Settings. Honored within 7 days — including derived analytics and embedded vectors."
-              icon={
-                <path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" />
-              }
-            />
-          </div>
-        </div>
-      </div>
+    <section id="privacy" className="scroll-mt-16 border-t border-[var(--fl-line)]">
+      <SectionHeader
+        muted="Your money, your data."
+        strong="Built to respect the DPDPA."
+        body="Financial data is sensitive. Fivo is engineered around India's Digital Personal Data Protection Act from day one."
+        cta={
+          <Link href="/privacy" className="fl-link">
+            <span>Read the privacy policy</span>
+            <Icon name="arrowRight" size={15} />
+          </Link>
+        }
+      />
+      <CellGrid
+        items={[
+          {
+            icon: "lock",
+            title: "Encrypted, end to end",
+            body: "Voice clips, receipt photos, and transactions are encrypted in transit (TLS) and at rest. Voice audio auto-expires from storage after 30 days.",
+          },
+          {
+            icon: "shield",
+            title: "No third-party sharing",
+            body: "We never sell, share, or syndicate your financial data. Aggregated, anonymous analytics only — and only to improve the product.",
+          },
+          {
+            icon: "erase",
+            title: "Delete on request",
+            body: "One-click data deletion from Settings. Honored within 7 days — including derived analytics and embedded vectors.",
+          },
+        ]}
+      />
     </section>
   );
 }
 
-function PrivacyCard({
-  title,
-  body,
-  icon,
-}: {
-  title: string;
-  body: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div
-      data-reveal
-      className="flex gap-4 rounded-[20px] border border-outline-variant/20 bg-surface-container p-5"
-    >
-      <div className="flex size-11 shrink-0 items-center justify-center rounded-[13px] bg-primary/15 text-primary">
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
-        >
-          {icon}
-        </svg>
-      </div>
-      <div>
-        <h4 className="mb-1.5 text-[17px] font-semibold tracking-tight">
-          {title}
-        </h4>
-        <p className="text-sm leading-relaxed text-on-surface-variant">
-          {body}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 /* ──────────────────────────────────────────────────────────────────────
- * Final CTA — big glowing box
+ * Final CTA + footer
  * ────────────────────────────────────────────────────────────────────── */
 function FinalCta() {
   return (
-    <section id="signup" className="py-24">
-      <div className="mx-auto max-w-[1140px] px-7">
-        <div
-          data-reveal
-          className="relative overflow-hidden rounded-[36px] border border-outline-variant/40 bg-gradient-to-br from-surface-container-high to-surface-container p-10 text-center md:p-20"
-        >
-          <div className="pointer-events-none absolute -bottom-44 left-1/2 size-[600px] h-[360px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(107,216,203,0.20),transparent_65%)]" />
-          <h2 className="relative font-headline text-[clamp(34px,5vw,56px)] font-medium leading-[1.05] tracking-[-1.8px]">
-            Stop typing
-            <br />
-            your finances.
-          </h2>
-          <p className="relative mt-4 text-[17px] text-on-surface-variant">
-            Closed beta is live on Android. iOS coming soon.
-          </p>
-          <div className="relative mt-8 flex flex-wrap justify-center gap-3">
-            <Link
-              href="/signup"
-              className="inline-flex items-center gap-2 rounded-full bg-primary px-[22px] py-[13px] text-[15px] font-semibold text-on-primary transition-all hover:-translate-y-[1px] hover:opacity-90"
-            >
-              Join the beta
-            </Link>
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 rounded-full border border-outline-variant/40 bg-transparent px-[22px] py-[13px] text-[15px] font-semibold text-on-surface transition-colors hover:border-primary hover:bg-surface-container"
-            >
-              Sign in
-            </Link>
-          </div>
+    <section className="fl-air-sage border-t border-[var(--fl-line)] px-4 py-24 text-center md:py-32">
+      <div className="fl-reveal mx-auto max-w-[44rem]">
+        <h2 className="fl-h2">
+          <span className="fl-mute">Add your number, pick a time.</span> Pick up tonight.
+        </h2>
+        <p className="fl-lead mx-auto mt-5 max-w-[32rem]">
+          Closed beta is live on Android, iOS coming soon. The call works on any phone.
+        </p>
+        <div className="mt-9 flex flex-wrap justify-center gap-3">
+          <Link href="/signup" className="fl-btn fl-btn-primary">
+            Get started free
+            <span className="fl-chip">
+              <Icon name="arrowRight" size={13} />
+            </span>
+          </Link>
+          <Link href="/login" className="fl-btn fl-btn-outline">
+            Sign in
+          </Link>
         </div>
       </div>
     </section>
   );
 }
 
-/* ──────────────────────────────────────────────────────────────────────
- * Footer
- * ────────────────────────────────────────────────────────────────────── */
 function Footer() {
   return (
-    <footer className="border-t border-outline-variant/20 pt-14 pb-10">
-      <div className="mx-auto max-w-[1140px] px-7">
-        <div className="mb-10 flex flex-wrap items-start justify-between gap-8">
+    <footer className="border-t border-[var(--fl-line)]">
+      <div className="mx-auto max-w-[77rem] px-4 pb-10 pt-14 md:px-10">
+        <div className="mb-12 flex flex-wrap items-start justify-between gap-10">
           <div>
-            <BrandMark size={26} />
-            <p className="mt-3.5 max-w-[280px] text-sm leading-relaxed text-on-surface-variant">
-              Voice-first personal finance for India. Speak it, save it,
-              understand it.
+            <BrandMark />
+            <p className="mt-4 max-w-[18rem] text-[14px] leading-relaxed text-[var(--fl-ink-2)]">
+              Voice-first personal finance for India. It calls, you talk, your money makes sense.
             </p>
           </div>
-          <div className="flex flex-wrap gap-7 text-sm text-on-surface-variant">
-            <a href="#features" className="transition-colors hover:text-on-surface">
-              Features
-            </a>
-            <a href="#privacy" className="transition-colors hover:text-on-surface">
-              Privacy
-            </a>
-            <Link href="/privacy" className="transition-colors hover:text-on-surface">
-              Policy
-            </Link>
-            <Link href="/login" className="transition-colors hover:text-on-surface">
-              Sign in
-            </Link>
-            <Link href="/signup" className="transition-colors hover:text-on-surface">
-              Get started
-            </Link>
+          <div className="flex flex-wrap gap-x-8 gap-y-3 text-[14px] text-[var(--fl-ink-2)]">
+            {[
+              ["#call", "The call"],
+              ["#compare", "Compare"],
+              ["/privacy", "Privacy policy"],
+              ["/login", "Sign in"],
+              ["/signup", "Get started"],
+            ].map(([href, label]) => (
+              <Link key={href} href={href} className="transition-colors duration-300 hover:text-[var(--fl-ink)]">
+                {label}
+              </Link>
+            ))}
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-4 text-[13px] text-on-surface-variant/70">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--fl-line)] pt-6 text-[13px] text-[var(--fl-ink-3)]">
           <span>© {new Date().getFullYear()} Fivo. All rights reserved.</span>
           <span>Made for the moment after you spend.</span>
         </div>
       </div>
     </footer>
-  );
-}
-
-/* ──────────────────────────────────────────────────────────────────────
- * Scoped keyframes for the landing-only animations. Inlining them here
- * keeps the rest of the app's globals.css clean — these are not reused
- * anywhere else.
- * ────────────────────────────────────────────────────────────────────── */
-function LandingStyles() {
-  return (
-    <style
-      dangerouslySetInnerHTML={{
-        __html: `
-        @keyframes fivo-pulse {
-          0%, 100% { opacity: 1; transform: scale(1); }
-          50%      { opacity: 0.4; transform: scale(1.5); }
-        }
-        @keyframes fivo-wave {
-          0%, 100% { height: 10px; }
-          50%      { height: 42px; }
-        }
-        @keyframes fivo-ring {
-          0%   { transform: scale(0.85); opacity: 0.8; }
-          100% { transform: scale(1.35); opacity: 0; }
-        }
-        @keyframes fivo-float {
-          0%, 100% { transform: translateY(0); }
-          50%      { transform: translateY(-10px); }
-        }
-        .fivo-saved-card { animation: fivo-float 5s ease-in-out infinite; }
-        .fivo-phone {
-          box-shadow:
-            0 40px 90px rgba(0, 0, 0, 0.55),
-            0 0 0 9px #0a0a0a,
-            0 0 0 10px rgba(255, 255, 255, 0.07);
-        }
-      `,
-      }}
-    />
   );
 }

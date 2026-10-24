@@ -71,73 +71,60 @@ export function InsightsPanel({ currency }: { currency: string }) {
   }, [items]);
 
   return (
-    <section
-      data-testid="insights-panel"
-      className="bg-surface-container rounded-[1.5rem] p-8"
-    >
-      <header className="flex items-center justify-between mb-6">
-        <div>
-          <h3 className="text-xl font-bold font-headline">AI Insights</h3>
-          <p className="text-xs text-on-surface-variant mt-1">
-            Targeted observations based on this month&apos;s activity.
-          </p>
-        </div>
+    <section data-testid="insights-panel" className="ui-panel">
+      <header className="ui-panel-header">
+        <h2 className="ui-panel-title">Insights</h2>
         <button
           onClick={() => void onGenerate()}
           disabled={busy}
           data-testid="insights-generate"
-          className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:opacity-90 disabled:opacity-40 transition"
+          className="ui-btn ui-btn-secondary ui-btn-sm"
         >
           {busy ? "Generating…" : "Generate"}
         </button>
       </header>
 
       {error && (
-        <p data-testid="insights-error" className="text-xs text-error mb-4">
+        <p
+          data-testid="insights-error"
+          className="border-b border-outline-variant px-4 py-2 text-[13px] text-error"
+        >
           {error}
         </p>
       )}
 
       {loading ? (
-        <p className="text-sm text-on-surface-variant">Loading…</p>
+        <p className="ui-meta px-4 py-4">Loading…</p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-on-surface-variant" data-testid="insights-empty">
-          No insights yet. Click &ldquo;Generate&rdquo; to analyze your recent
-          activity.
-        </p>
+        <div className="px-4 py-10 text-center" data-testid="insights-empty">
+          <p className="text-[14px] font-medium">No insights yet</p>
+          <p className="ui-meta mt-1">
+            Click &ldquo;Generate&rdquo; to analyze your recent activity.
+          </p>
+        </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="ui-list">
           {items.map((i) => (
-            <li
-              key={i.id}
-              data-testid="insight-card"
-              className="flex gap-4 p-4 rounded-xl bg-surface-container-low border border-outline-variant/40"
-            >
-              <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                <span className="material-symbols-outlined text-xl">
-                  {ICON_FOR_TYPE[i.insight_type] ?? "lightbulb"}
+            <li key={i.id} data-testid="insight-card" className="ui-row items-start">
+              <span className="material-symbols-outlined mt-px text-[18px] text-on-surface-variant">
+                {ICON_FOR_TYPE[i.insight_type] ?? "lightbulb"}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-medium text-on-surface">{i.title}</p>
+                <p className="ui-meta mt-0.5 leading-relaxed">{i.description}</p>
+              </div>
+              {typeof i.impact_value === "number" && i.impact_value > 0 && (
+                <span className="ui-num shrink-0 whitespace-nowrap text-[14px] font-medium text-on-surface">
+                  {formatCurrency(i.impact_value, currency)}
                 </span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h4 className="text-sm font-bold truncate">{i.title}</h4>
-                  {typeof i.impact_value === "number" && i.impact_value > 0 && (
-                    <span className="text-xs font-semibold text-primary whitespace-nowrap">
-                      {formatCurrency(i.impact_value, currency)}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
-                  {i.description}
-                </p>
-              </div>
+              )}
               <button
                 onClick={() => void onDismiss(i.id)}
                 aria-label="Dismiss insight"
                 data-testid="insight-dismiss"
-                className="text-on-surface-variant/70 hover:text-on-surface transition"
+                className="ui-btn ui-btn-ghost ui-btn-sm -my-1 w-7 shrink-0 px-0"
               >
-                <span className="material-symbols-outlined text-base">close</span>
+                <span className="material-symbols-outlined">close</span>
               </button>
             </li>
           ))}

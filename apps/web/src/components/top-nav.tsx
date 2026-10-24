@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { BrandMark } from "./brand-mark";
 import { useUser } from "./user-provider";
+import { useVoice } from "./voice-provider";
 
-export function TopNav() {
+export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
   const { user, logout } = useUser();
+  const { openVoice } = useVoice();
   const fullName = user?.full_name ?? "—";
   const tierLabel = user ? `${user.tier} tier` : "loading…";
   const [notifOpen, setNotifOpen] = useState(false);
@@ -24,23 +27,48 @@ export function TopNav() {
   }, [notifOpen]);
 
   return (
-    <header className="fixed top-0 right-0 w-[calc(100%-16rem)] h-20 bg-background/80 backdrop-blur-xl flex items-center justify-between px-10 z-40 border-b border-outline-variant/30">
+    <header className="fixed top-0 right-0 left-0 md:left-56 h-14 bg-background/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 md:px-8 z-30 border-b border-outline-variant">
+      {/* Phone: menu + logo stand in for the side nav */}
+      <div className="flex items-center gap-3 md:hidden">
+        <button
+          type="button"
+          onClick={onOpenNav}
+          aria-label="Open menu"
+          data-testid="topnav-menu"
+          className="text-on-surface-variant hover:text-on-surface"
+        >
+          <span className="material-symbols-outlined">menu</span>
+        </button>
+        <Link href="/app" aria-label="Fivo home">
+          <BrandMark size={22} />
+        </Link>
+      </div>
+
       {/* Search */}
-      <div className="flex-1 max-w-xl">
+      <div className="hidden md:block flex-1 max-w-md">
         <div className="relative group">
-          <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-outline group-focus-within:text-primary transition-colors">
+          <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] text-outline group-focus-within:text-on-surface transition-colors">
             search
           </span>
           <input
             type="text"
             placeholder="Search transactions, categories, or voice notes..."
-            className="w-full bg-surface-container-high border-none rounded-xl py-2.5 pl-12 pr-4 text-sm font-body text-on-surface focus:ring-1 focus:ring-primary/50 placeholder:text-outline transition-all outline-none"
+            className="ui-input !pl-9 text-[13.5px] placeholder:text-outline"
           />
         </div>
       </div>
 
       {/* Right actions */}
-      <div className="flex items-center gap-6">
+      <div className="flex items-center gap-3 md:gap-4">
+        <button
+          type="button"
+          onClick={() => openVoice()}
+          aria-label="Ask Fivo"
+          className="flex size-8 items-center justify-center rounded-md bg-primary text-on-primary md:hidden"
+        >
+          <span className="material-symbols-outlined !text-[18px]">mic</span>
+        </button>
+
         {/* Notifications */}
         <div className="relative" ref={notifRef}>
           <button
@@ -54,11 +82,12 @@ export function TopNav() {
           {notifOpen && (
             <div
               data-testid="notifications-popover"
-              className="absolute right-0 top-12 w-80 bg-surface-container border border-outline-variant/50 rounded-2xl shadow-2xl p-5 z-50"
+              className="absolute right-0 top-10 w-80 bg-surface-container border border-outline-variant rounded-lg p-5 z-50"
+              style={{ boxShadow: "var(--shadow-3)" }}
             >
               <div className="flex items-center justify-between mb-3">
-                <p className="text-sm font-bold">Notifications</p>
-                <span className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant">
+                <p className="text-sm font-medium">Notifications</p>
+                <span className="text-[11px] uppercase tracking-[0.08em] text-on-surface-variant">
                   Inbox
                 </span>
               </div>
@@ -80,25 +109,25 @@ export function TopNav() {
           <span className="material-symbols-outlined">settings</span>
         </Link>
 
-        <div className="h-8 w-[1px] bg-outline-variant/30" />
+        <div className="hidden md:block h-6 w-px bg-outline-variant" />
 
         {/* Profile */}
         <Link
           href="/app/profile"
           aria-label="Open profile"
           data-testid="topnav-profile"
-          className="flex items-center gap-3 pl-2 group cursor-pointer"
+          className="flex items-center gap-3 md:pl-2 group cursor-pointer"
         >
-          <div className="text-right">
-            <p className="text-sm font-semibold text-on-surface group-hover:text-primary transition-colors">
+          <div className="hidden md:block text-right">
+            <p className="text-sm font-medium text-on-surface group-hover:opacity-70 transition-opacity">
               {fullName}
             </p>
-            <p className="text-[10px] text-outline uppercase tracking-wider">
+            <p className="text-[11px] text-outline capitalize">
               {tierLabel}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary-container border-2 border-outline-variant/30 flex items-center justify-center group-hover:scale-105 transition-transform">
-            <span className="text-on-primary-container font-headline font-bold text-sm">
+          <div className="w-8 h-8 rounded-full bg-primary-container border border-outline-variant flex items-center justify-center">
+            <span className="text-on-primary-container font-headline font-semibold text-xs">
               {user?.first_name?.[0]?.toUpperCase() ?? ""}
               {user?.last_name?.[0]?.toUpperCase() ?? ""}
             </span>
@@ -110,7 +139,7 @@ export function TopNav() {
           title="Sign out"
           aria-label="Sign out"
           data-testid="topnav-logout"
-          className="text-outline hover:text-error transition-colors cursor-pointer"
+          className="hidden md:block text-outline hover:text-error transition-colors cursor-pointer"
         >
           <span className="material-symbols-outlined">logout</span>
         </button>

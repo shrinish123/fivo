@@ -410,107 +410,179 @@ export function VoiceModal({
           ? "Close"
           : "Starting...";
 
+  // Status area: waveform, transcript, outcome messages and the mic button.
+  // In chat review it would be empty (the editor owns the transcript).
+  const showTranscript =
+    !!state.transcript &&
+    phase !== "recording" &&
+    !(mode === "chat" && phase === "reviewing");
+  const showStatus = phase !== "reviewing" || showTranscript;
+
   return (
     <div
       data-testid="voice-modal"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-10 bg-surface-container-lowest/90 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-surface-container-lowest/80 p-4 backdrop-blur-sm"
     >
-      <div className="max-w-2xl w-full flex flex-col items-center">
-        <button
-          onClick={onClose}
-          aria-label="Close voice modal"
-          data-testid="voice-modal-close"
-          className="absolute top-8 right-8 text-on-surface-variant/70 hover:text-on-surface transition-colors cursor-pointer z-10"
-        >
-          <span className="material-symbols-outlined text-2xl">close</span>
-        </button>
-
-        <div className="w-full flex flex-col items-center justify-center mb-8">
-          <p
-            data-testid="voice-headline"
-            className="text-on-surface font-headline text-3xl font-extrabold tracking-tight mb-4"
+      <div className="ui-panel my-auto flex w-full max-w-lg flex-col text-[14px] text-on-surface">
+        <div className="ui-panel-header">
+          <div className="min-w-0">
+            <h2 data-testid="voice-headline" className="ui-panel-title">
+              {headline}
+            </h2>
+            <p className="ui-meta mt-0.5">Fivo active</p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close voice modal"
+            data-testid="voice-modal-close"
+            className="ui-btn ui-btn-ghost ui-btn-sm w-7 px-0"
           >
-            {headline}
-          </p>
-          <p className="text-primary font-medium tracking-wide text-xs uppercase mb-8">
-            Fivo Active
-          </p>
-
-          {(phase === "recording" || phase === "transcribing") && (
-            <div className="flex items-center justify-center gap-2 h-20 mb-2">
-              {[8, 12, 20, 14, 24, 16, 28, 12, 20, 10, 6].map((h, i) => (
-                <div
-                  key={i}
-                  className="w-1 rounded-full bg-primary"
-                  style={{
-                    height: `${h * 4}px`,
-                    animation:
-                      phase === "recording"
-                        ? `waveform ${0.8 + i * 0.1}s ease-in-out infinite alternate`
-                        : undefined,
-                    opacity: phase === "recording" ? 0.8 : 0.3,
-                  }}
-                />
-              ))}
-            </div>
-          )}
+            <span className="material-symbols-outlined">close</span>
+          </button>
         </div>
 
-        {/* Transcript line — shown for command-mode results and outside the
-            chat-mode editor (which has its own textarea). */}
-        {state.transcript &&
-          phase !== "recording" &&
-          !(mode === "chat" && phase === "reviewing") && (
-            <p
-              data-testid="voice-transcript"
-              className="font-body text-base text-on-surface/80 italic mb-6 text-center"
-            >
-              “{state.transcript}”
-            </p>
-          )}
+        {showStatus && (
+          <div
+            className={`flex flex-col items-center gap-4 px-4 text-center ${
+              phase === "reviewing" ? "pt-4" : "py-6"
+            }`}
+          >
+            {(phase === "recording" || phase === "transcribing") && (
+              <div className="flex h-12 items-center justify-center gap-1.5">
+                {[8, 12, 20, 14, 24, 16, 28, 12, 20, 10, 6].map((h, i) => (
+                  <div
+                    key={i}
+                    className="w-1 rounded-full bg-on-surface-variant"
+                    style={{
+                      height: `${h * 1.5}px`,
+                      animation:
+                        phase === "recording"
+                          ? `waveform ${0.8 + i * 0.1}s ease-in-out infinite alternate`
+                          : undefined,
+                      opacity: phase === "recording" ? 0.7 : 0.3,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* Transcript line — shown for command-mode results and outside the
+                chat-mode editor (which has its own textarea). */}
+            {showTranscript && (
+              <p
+                data-testid="voice-transcript"
+                className={`w-full text-[14px] text-on-surface ${
+                  phase === "reviewing"
+                    ? "rounded-md bg-surface-container-high px-3 py-2 text-left"
+                    : ""
+                }`}
+              >
+                “{state.transcript}”
+              </p>
+            )}
+
+            {/* "Done" state */}
+            {phase === "done" && !recurring && (
+              <p className="ui-meta">
+                {parsed?.draft
+                  ? "All set. Your dashboard is updated."
+                  : parsed?.intent === "add_transaction"
+                    ? "Transaction discarded. You can start fresh whenever."
+                    : "Nothing to record — try saying 'spent 432 at Dominos'."}
+              </p>
+            )}
+
+            {phase === "done" && recurring && (
+              <p className="ui-meta">
+                Recurring rule saved. Manage it any time from the Recurring page.
+              </p>
+            )}
+
+            {/* When parse returned no draft (unknown intent, validation error) */}
+            {phase === "done" && !parsed?.draft && parsed?.error && (
+              <p data-testid="voice-error" className="text-[13px] text-error">
+                {parsed.error}
+              </p>
+            )}
+
+            {phase === "error" && (
+              <p data-testid="voice-error" className="text-[13px] text-error">
+                {errorMsg}
+              </p>
+            )}
+
+            {/* Primary action button (mic / close) */}
+            {phase !== "reviewing" && (
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  onClick={handlePrimaryAction}
+                  disabled={
+                    phase === "transcribing" ||
+                    phase === "idle" ||
+                    phase === "saving" ||
+                    phase === "discarding"
+                  }
+                  data-testid="voice-primary"
+                  className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-on-surface text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span
+                    className="material-symbols-outlined text-[24px] text-surface"
+                    style={{ fontVariationSettings: "'FILL' 1" }}
+                  >
+                    {phase === "recording"
+                      ? "stop"
+                      : phase === "done"
+                        ? "check"
+                        : "settings_voice"}
+                  </span>
+                </button>
+                <span className="ui-meta">{buttonLabel}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Chat-mode review: editable transcript + Send / Re-record */}
         {mode === "chat" && phase === "reviewing" && (
-          <div
-            data-testid="voice-chat-review"
-            className="w-full bg-surface-container rounded-2xl p-6 border border-outline-variant/40 mb-6"
-          >
-            <p className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant mb-3">
-              Message to send
-            </p>
-            <textarea
-              value={editingTranscript}
-              onChange={(e) => setEditingTranscript(e.target.value)}
-              onKeyDown={(e) => {
-                // Standard chat affordance: Enter sends, Shift+Enter newlines.
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  if (editingTranscript.trim()) sendChatTranscript();
-                }
-              }}
-              rows={3}
-              autoFocus
-              data-testid="voice-chat-transcript"
-              className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-4 py-3 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none resize-none"
-            />
-            <p className="text-[10px] text-on-surface-variant/70 mt-1">
-              Enter to send · Shift + Enter for a new line
-            </p>
-            <div className="flex gap-2 mt-4">
+          <div data-testid="voice-chat-review">
+            <div className="px-4 py-4">
+              <label className="block">
+                <span className="ui-label mb-1.5 block">Message to send</span>
+                <textarea
+                  value={editingTranscript}
+                  onChange={(e) => setEditingTranscript(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Standard chat affordance: Enter sends, Shift+Enter newlines.
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      if (editingTranscript.trim()) sendChatTranscript();
+                    }
+                  }}
+                  rows={3}
+                  autoFocus
+                  data-testid="voice-chat-transcript"
+                  className="ui-input h-auto resize-none py-2"
+                />
+              </label>
+              <p className="ui-meta mt-1.5">
+                Enter to send · Shift + Enter for a new line
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-outline-variant px-4 py-3">
+              <button
+                onClick={reRecord}
+                data-testid="voice-chat-rerecord"
+                className="ui-btn ui-btn-secondary"
+              >
+                Re-record
+              </button>
               <button
                 onClick={sendChatTranscript}
                 disabled={!editingTranscript.trim()}
                 data-testid="voice-chat-send"
-                className="flex-1 px-4 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:opacity-90 disabled:opacity-40 transition"
+                className="ui-btn ui-btn-primary"
               >
                 Send
-              </button>
-              <button
-                onClick={reRecord}
-                data-testid="voice-chat-rerecord"
-                className="flex-1 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs font-bold uppercase tracking-widest border border-outline-variant/50 hover:bg-surface-container-highest transition"
-              >
-                Re-record
               </button>
             </div>
           </div>
@@ -524,171 +596,181 @@ export function VoiceModal({
               e.preventDefault();
               void saveEdits();
             }}
-            className="w-full bg-surface-container rounded-2xl p-6 border border-outline-variant/40 mb-6"
           >
-            <p className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant mb-4">
-              {draft.transaction_type === "income" ? "Income" : "Expense"} ·{" "}
-              {parsed?.currency || "USD"}
-            </p>
-
-            <div className="grid grid-cols-2 gap-4 mb-5">
-              <Field label="Merchant">
-                <input
-                  type="text"
-                  value={draft.merchant_name}
-                  onChange={(e) =>
-                    setDraft({ ...draft, merchant_name: e.target.value })
-                  }
-                  data-testid="voice-edit-merchant"
-                  className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none"
-                />
-              </Field>
-              <Field label="Amount">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={draft.amount}
-                  onChange={(e) =>
-                    setDraft({ ...draft, amount: e.target.value })
-                  }
-                  data-testid="voice-edit-amount"
-                  className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface tabular-nums focus:ring-2 focus:ring-primary/40 outline-none"
-                />
-              </Field>
-            </div>
-            <Field label="Type">
-              <div className="flex gap-2">
-                {(["expense", "income"] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setDraft({ ...draft, transaction_type: t })}
-                    data-testid={`voice-edit-type-${t}`}
-                    className={`flex-1 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-widest border transition ${
-                      draft.transaction_type === t
-                        ? "bg-primary text-on-primary border-primary"
-                        : "bg-surface-container-high text-on-surface-variant border-outline-variant/50 hover:border-outline-variant/40"
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
+            <div className="flex flex-col gap-4 px-4 py-4">
+              <div className="flex items-center gap-2">
+                <span className="ui-chip">
+                  {draft.transaction_type === "income" ? "Income" : "Expense"}
+                </span>
+                <span className="ui-chip">{parsed?.currency || "USD"}</span>
               </div>
-            </Field>
 
-            {/* Recurring controls — toggle is always shown so the user can
-                promote a one-off into a rule. When the parser already caught
-                a cadence ("every month") the toggle starts ON; otherwise
-                it's OFF with monthly defaults the user can adjust. */}
-            {recurringDraft && (
-              <div className="mt-5 pt-5 border-t border-outline-variant/30 space-y-4">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-widest text-on-surface">
-                      Recurring
-                    </p>
-                    <p className="text-[11px] text-on-surface-variant">
-                      Auto-create this transaction on a schedule.
-                    </p>
-                  </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Merchant">
                   <input
-                    type="checkbox"
-                    checked={recurringDraft.enabled}
+                    type="text"
+                    value={draft.merchant_name}
                     onChange={(e) =>
-                      setRecurringDraft({
-                        ...recurringDraft,
-                        enabled: e.target.checked,
-                      })
+                      setDraft({ ...draft, merchant_name: e.target.value })
                     }
-                    data-testid="voice-edit-recurring-toggle"
-                    className="w-5 h-5 accent-primary cursor-pointer"
+                    data-testid="voice-edit-merchant"
+                    className="ui-input"
                   />
-                </label>
+                </Field>
+                <Field label="Amount">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={draft.amount}
+                    onChange={(e) =>
+                      setDraft({ ...draft, amount: e.target.value })
+                    }
+                    data-testid="voice-edit-amount"
+                    className="ui-input ui-num"
+                  />
+                </Field>
+              </div>
+              <Field label="Type">
+                <div className="flex gap-2">
+                  {(["expense", "income"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setDraft({ ...draft, transaction_type: t })}
+                      data-testid={`voice-edit-type-${t}`}
+                      aria-pressed={draft.transaction_type === t}
+                      className={`ui-btn flex-1 capitalize ${
+                        draft.transaction_type === t
+                          ? "ui-btn-primary"
+                          : "ui-btn-secondary text-on-surface-variant"
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </Field>
 
-                {recurringDraft.enabled && (
-                  <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Field label="Frequency">
-                      <select
-                        value={recurringDraft.frequency}
-                        onChange={(e) =>
-                          setRecurringDraft({
-                            ...recurringDraft,
-                            frequency: e.target.value as RecurrenceFrequency,
-                          })
-                        }
-                        data-testid="voice-edit-frequency"
-                        className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none"
-                      >
-                        <option value="daily">Daily</option>
-                        <option value="weekly">Weekly</option>
-                        <option value="monthly">Monthly</option>
-                        <option value="yearly">Yearly</option>
-                      </select>
-                    </Field>
-                    <Field label="Every (interval)">
-                      <input
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={recurringDraft.interval}
-                        onChange={(e) =>
-                          setRecurringDraft({
-                            ...recurringDraft,
-                            interval: e.target.value,
-                          })
-                        }
-                        data-testid="voice-edit-interval"
-                        className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface tabular-nums focus:ring-2 focus:ring-primary/40 outline-none"
-                      />
-                    </Field>
-                  </div>
-
-                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+              {/* Recurring controls — toggle is always shown so the user can
+                  promote a one-off into a rule. When the parser already caught
+                  a cadence ("every month") the toggle starts ON; otherwise
+                  it's OFF with monthly defaults the user can adjust. */}
+              {recurringDraft && (
+                <div className="flex flex-col gap-4 border-t border-outline-variant pt-4">
+                  <label className="flex cursor-pointer items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-widest text-on-surface">
-                        Log today&apos;s first occurrence
+                      <p className="text-[14px] font-medium text-on-surface">
+                        Recurring
                       </p>
-                      <p className="text-[11px] text-on-surface-variant">
-                        Off = skip the charge today; the rule still kicks in
-                        next cycle.
+                      <p className="ui-meta">
+                        Auto-create this transaction on a schedule.
                       </p>
                     </div>
                     <input
                       type="checkbox"
-                      checked={recurringDraft.logFirst}
+                      checked={recurringDraft.enabled}
                       onChange={(e) =>
                         setRecurringDraft({
                           ...recurringDraft,
-                          logFirst: e.target.checked,
+                          enabled: e.target.checked,
                         })
                       }
-                      data-testid="voice-edit-log-first"
-                      className="w-5 h-5 accent-primary cursor-pointer"
+                      data-testid="voice-edit-recurring-toggle"
+                      className="h-4 w-4 cursor-pointer accent-on-surface"
                     />
                   </label>
-                  </>
-                )}
-              </div>
-            )}
 
-            {errorMsg && (
-              <p
-                data-testid="voice-error"
-                className="text-xs text-error mt-3"
-              >
-                {errorMsg}
-              </p>
-            )}
+                  {recurringDraft.enabled && (
+                    <>
+                      <div className="grid grid-cols-2 gap-3">
+                        <Field label="Frequency">
+                          <select
+                            value={recurringDraft.frequency}
+                            onChange={(e) =>
+                              setRecurringDraft({
+                                ...recurringDraft,
+                                frequency: e.target.value as RecurrenceFrequency,
+                              })
+                            }
+                            data-testid="voice-edit-frequency"
+                            className="ui-input"
+                          >
+                            <option value="daily">Daily</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="monthly">Monthly</option>
+                            <option value="yearly">Yearly</option>
+                          </select>
+                        </Field>
+                        <Field label="Every (interval)">
+                          <input
+                            type="number"
+                            min={1}
+                            max={365}
+                            value={recurringDraft.interval}
+                            onChange={(e) =>
+                              setRecurringDraft({
+                                ...recurringDraft,
+                                interval: e.target.value,
+                              })
+                            }
+                            data-testid="voice-edit-interval"
+                            className="ui-input ui-num"
+                          />
+                        </Field>
+                      </div>
 
-            <div className="flex flex-wrap gap-2 mt-6">
+                      <label className="flex cursor-pointer items-center justify-between gap-3">
+                        <div>
+                          <p className="text-[14px] font-medium text-on-surface">
+                            Log today&apos;s first occurrence
+                          </p>
+                          <p className="ui-meta">
+                            Off = skip the charge today; the rule still kicks in
+                            next cycle.
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={recurringDraft.logFirst}
+                          onChange={(e) =>
+                            setRecurringDraft({
+                              ...recurringDraft,
+                              logFirst: e.target.checked,
+                            })
+                          }
+                          data-testid="voice-edit-log-first"
+                          className="h-4 w-4 cursor-pointer accent-on-surface"
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {errorMsg && (
+                <p data-testid="voice-error" className="text-[13px] text-error">
+                  {errorMsg}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant px-4 py-3">
               <button
-                type="submit"
-                data-testid="voice-save"
-                className="flex-1 min-w-[140px] px-4 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:opacity-90 transition"
+                type="button"
+                onClick={() => void discard()}
+                data-testid="voice-discard"
+                className="ui-btn ui-btn-danger mr-auto"
               >
-                Save changes
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={reRecord}
+                data-testid="voice-rerecord"
+                className="ui-btn ui-btn-ghost"
+              >
+                Re-record
               </button>
               <button
                 type="button"
@@ -697,98 +779,19 @@ export function VoiceModal({
                   setPhase("done");
                 }}
                 data-testid="voice-confirm"
-                className="flex-1 min-w-[140px] px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs font-bold uppercase tracking-widest border border-outline-variant/50 hover:bg-surface-container-highest transition"
+                className="ui-btn ui-btn-secondary"
               >
                 Looks good
               </button>
               <button
-                type="button"
-                onClick={reRecord}
-                data-testid="voice-rerecord"
-                className="flex-1 min-w-[140px] px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs font-bold uppercase tracking-widest border border-outline-variant/50 hover:bg-surface-container-highest transition"
+                type="submit"
+                data-testid="voice-save"
+                className="ui-btn ui-btn-primary"
               >
-                Re-record
-              </button>
-              <button
-                type="button"
-                onClick={() => void discard()}
-                data-testid="voice-discard"
-                className="flex-1 min-w-[140px] px-4 py-2.5 rounded-lg bg-error/10 text-error text-xs font-bold uppercase tracking-widest border border-error/30 hover:bg-error/20 transition"
-              >
-                Discard
+                Save changes
               </button>
             </div>
           </form>
-        )}
-
-        {/* "Done" state */}
-        {phase === "done" && !recurring && (
-          <p className="text-on-surface-variant text-sm mb-6">
-            {parsed?.draft
-              ? "All set. Your dashboard is updated."
-              : parsed?.intent === "add_transaction"
-                ? "Transaction discarded. You can start fresh whenever."
-                : "Nothing to record — try saying 'spent 432 at Dominos'."}
-          </p>
-        )}
-
-        {phase === "done" && recurring && (
-          <p className="text-on-surface-variant text-sm mb-6 text-center">
-            Recurring rule saved. Manage it any time from the Recurring page.
-          </p>
-        )}
-
-        {/* When parse returned no draft (unknown intent, validation error) */}
-        {phase === "done" && !parsed?.draft && parsed?.error && (
-          <p
-            data-testid="voice-error"
-            className="text-sm text-error font-medium mb-6"
-          >
-            {parsed.error}
-          </p>
-        )}
-
-        {phase === "error" && (
-          <p
-            data-testid="voice-error"
-            className="text-sm text-error font-medium mb-6"
-          >
-            {errorMsg}
-          </p>
-        )}
-
-        {/* Primary action button (mic / close) */}
-        {phase !== "reviewing" && (
-          <div className="relative group mt-4">
-            <div className="absolute inset-0 rounded-full bg-primary/20 blur-2xl group-hover:bg-primary/30 transition-all duration-700" />
-            <button
-              onClick={handlePrimaryAction}
-              disabled={
-                phase === "transcribing" ||
-                phase === "idle" ||
-                phase === "saving" ||
-                phase === "discarding"
-              }
-              data-testid="voice-primary"
-              className="relative w-20 h-20 rounded-full bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-[0_24px_48px_rgba(107,216,203,0.3)] active:scale-[0.96] transition-transform duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <span
-                className="material-symbols-outlined text-on-primary-container text-3xl"
-                style={{ fontVariationSettings: "'FILL' 1" }}
-              >
-                {phase === "recording"
-                  ? "stop"
-                  : phase === "done"
-                    ? "check"
-                    : "settings_voice"}
-              </span>
-            </button>
-            <div className="absolute top-full mt-4 left-1/2 -translate-x-1/2 w-max">
-              <span className="font-label text-[10px] font-bold tracking-[0.2em] text-primary uppercase">
-                {buttonLabel}
-              </span>
-            </div>
-          </div>
         )}
       </div>
 
@@ -811,9 +814,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="text-[9px] uppercase font-bold tracking-widest text-on-surface-variant mb-1.5 block">
-        {label}
-      </span>
+      <span className="ui-label mb-1.5 block">{label}</span>
       {children}
     </label>
   );

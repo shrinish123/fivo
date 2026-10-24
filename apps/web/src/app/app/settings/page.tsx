@@ -3,6 +3,8 @@
 import { ApiError, listAccounts, updateMe, type AccountResponse } from "@fivo/api";
 import { useEffect, useState } from "react";
 
+import { DailyCallSection } from "@/components/daily-call-section";
+import { PageHeader } from "@/components/page-header";
 import { useTheme, type Theme } from "@/components/theme-provider";
 import { useUser } from "@/components/user-provider";
 
@@ -68,164 +70,167 @@ export default function SettingsPage() {
     }
   }
 
+
   if (loading) {
     return (
-      <div className="max-w-3xl mx-auto">
-        <p className="text-on-surface-variant">Loading…</p>
+      <div className="mx-auto max-w-3xl">
+        <p className="ui-meta">Loading…</p>
       </div>
     );
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-10">
-      <section>
-        <h2 className="text-[3rem] font-extrabold tracking-tight font-headline leading-none mb-2">
-          Settings
-        </h2>
-        <p className="text-on-surface-variant text-lg">
-          Preferences and account controls.
-        </p>
-      </section>
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title="Settings" description="Preferences, daily call and accounts." />
 
-      <section
-        data-testid="settings-preferences"
-        className="bg-surface-container rounded-[1.5rem] p-8"
-      >
-        <h3 className="text-xl font-bold font-headline mb-6">Preferences</h3>
-        <form onSubmit={onSavePreferences} className="space-y-5">
-          <Field label="Preferred currency">
-            <div
-              data-testid="settings-currency-locked"
-              className="w-full bg-surface-container border border-outline-variant/40 rounded-lg px-4 py-2.5 text-on-surface-variant flex items-center justify-between cursor-not-allowed"
-            >
-              <span className="tabular-nums">{user?.preferred_currency}</span>
-              <span className="material-symbols-outlined text-base text-on-surface-variant/60">
-                lock
-              </span>
-            </div>
-            <p className="text-[10px] text-on-surface-variant/60 mt-1">
-              Locked until multi-currency support ships. Changing it now would
-              leave existing transactions and account balances in the wrong
-              denomination.
-            </p>
-          </Field>
-
-          <Field label="Timezone">
-            <select
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              disabled={saving}
-              data-testid="settings-timezone"
-              className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-4 py-2.5 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none"
-            >
-              {(TIMEZONES.includes(timezone)
-                ? TIMEZONES
-                : [...TIMEZONES, timezone]
-              ).map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <div className="flex items-center justify-between pt-2">
-            <div className="text-xs">
-              {status && (
-                <span
-                  data-testid="settings-status"
-                  className="text-primary font-semibold"
+      <div className="flex flex-col gap-6">
+        <section data-testid="settings-preferences" className="ui-panel">
+          <PanelHeader
+            title="Preferences"
+            description="Currency and timezone used across Fivo."
+          />
+          <form onSubmit={onSavePreferences}>
+            <div className="grid grid-cols-1 gap-4 px-4 py-4 sm:grid-cols-2">
+              <Field label="Preferred currency">
+                <div
+                  data-testid="settings-currency-locked"
+                  className="ui-input flex cursor-not-allowed items-center justify-between bg-surface-container-low text-on-surface-variant"
                 >
+                  <span className="ui-num">{user?.preferred_currency}</span>
+                  <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                    lock
+                  </span>
+                </div>
+                <p className="ui-meta mt-1.5 text-[12px]">
+                  Locked until multi-currency support ships. Changing it now would
+                  leave existing transactions and account balances in the wrong
+                  denomination.
+                </p>
+              </Field>
+
+              <Field label="Timezone">
+                <select
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  disabled={saving}
+                  data-testid="settings-timezone"
+                  className="ui-input"
+                >
+                  {(TIMEZONES.includes(timezone)
+                    ? TIMEZONES
+                    : [...TIMEZONES, timezone]
+                  ).map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant px-4 py-3">
+              {status && (
+                <span data-testid="settings-status" className="text-[13px] text-primary">
                   {status}
                 </span>
               )}
               {error && (
-                <span data-testid="settings-error" className="text-error">
+                <span data-testid="settings-error" className="text-[13px] text-error">
                   {error}
                 </span>
               )}
+              <button
+                type="submit"
+                disabled={saving}
+                data-testid="settings-save"
+                className="ui-btn ui-btn-primary"
+              >
+                {saving ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <DailyCallSection />
+
+        <AppearanceSection />
+
+        <section data-testid="settings-accounts" className="ui-panel">
+          <PanelHeader title="Accounts" description="Money sources Fivo tracks for you." />
+          {acctError ? (
+            <p className="px-4 py-4 text-[13px] text-error">{acctError}</p>
+          ) : accounts == null ? (
+            <p className="ui-meta px-4 py-4">Loading…</p>
+          ) : accounts.length === 0 ? (
+            <div className="px-4 py-10 text-center">
+              <p className="text-[14px] font-medium">No accounts yet.</p>
+              <p className="ui-meta mt-1">Accounts you add will show up here.</p>
+            </div>
+          ) : (
+            <ul className="ui-list">
+              {accounts.map((a) => (
+                <li key={a.id} data-testid="account-row" className="ui-row">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[14px] font-medium text-on-surface">
+                        {a.name}
+                      </span>
+                      {a.is_primary && <span className="ui-chip">Primary</span>}
+                    </div>
+                    <p className="ui-meta mt-0.5 capitalize">
+                      {a.account_type.replace("_", " ")} · {a.currency}
+                    </p>
+                  </div>
+                  <span className="ui-num text-[14px] font-medium text-on-surface">
+                    {Number(a.balance).toLocaleString(undefined, {
+                      style: "currency",
+                      currency: a.currency,
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section data-testid="settings-danger" className="ui-panel">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+            <div className="min-w-0">
+              <h2 className="ui-panel-title">Sign out</h2>
+              <p className="ui-meta mt-0.5">
+                You&apos;ll need your email and password to sign back in.
+              </p>
             </div>
             <button
-              type="submit"
-              disabled={saving}
-              data-testid="settings-save"
-              className="px-6 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:opacity-90 disabled:opacity-40 transition"
+              onClick={logout}
+              data-testid="settings-logout"
+              className="ui-btn ui-btn-danger"
             >
-              {saving ? "Saving…" : "Save changes"}
+              Sign out of Fivo
             </button>
           </div>
-        </form>
-      </section>
+        </section>
+      </div>
+    </div>
+  );
+}
 
-      <AppearanceSection />
-
-      <section
-        data-testid="settings-accounts"
-        className="bg-surface-container rounded-[1.5rem] p-8"
-      >
-        <h3 className="text-xl font-bold font-headline mb-2">Accounts</h3>
-        <p className="text-xs text-on-surface-variant mb-6">
-          Money sources Fivo tracks for you.
-        </p>
-        {acctError ? (
-          <p className="text-sm text-error">{acctError}</p>
-        ) : accounts == null ? (
-          <p className="text-sm text-on-surface-variant">Loading…</p>
-        ) : accounts.length === 0 ? (
-          <p className="text-sm text-on-surface-variant">
-            No accounts yet.
-          </p>
-        ) : (
-          <ul className="space-y-3">
-            {accounts.map((a) => (
-              <li
-                key={a.id}
-                data-testid="account-row"
-                className="flex items-center justify-between p-4 rounded-xl bg-surface-container-low border border-outline-variant/40"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold">{a.name}</span>
-                    {a.is_primary && (
-                      <span className="text-[9px] uppercase tracking-widest font-bold text-primary border border-primary/40 rounded px-1.5 py-0.5">
-                        Primary
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-on-surface-variant mt-0.5">
-                    {a.account_type.replace("_", " ")} · {a.currency}
-                  </p>
-                </div>
-                <span className="text-sm font-headline font-bold tabular-nums">
-                  {Number(a.balance).toLocaleString(undefined, {
-                    style: "currency",
-                    currency: a.currency,
-                  })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section
-        data-testid="settings-danger"
-        className="bg-surface-container rounded-[1.5rem] p-8 border border-error/20"
-      >
-        <h3 className="text-xl font-bold font-headline mb-2 text-error">
-          Sign out
-        </h3>
-        <p className="text-xs text-on-surface-variant mb-5">
-          You&apos;ll need your email and password to sign back in.
-        </p>
-        <button
-          onClick={logout}
-          data-testid="settings-logout"
-          className="px-6 py-2.5 rounded-lg bg-error/10 text-error border border-error/30 text-xs font-bold uppercase tracking-widest hover:bg-error/20 transition"
-        >
-          Sign out of Fivo
-        </button>
-      </section>
+function PanelHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div className="ui-panel-header">
+      <div className="min-w-0">
+        <h2 className="ui-panel-title">{title}</h2>
+        {description && <p className="ui-meta mt-0.5">{description}</p>}
+      </div>
+      {actions}
     </div>
   );
 }
@@ -238,10 +243,8 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="block">
-      <span className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant mb-1.5 block">
-        {label}
-      </span>
+    <label className="block min-w-0">
+      <span className="ui-label mb-1.5 block">{label}</span>
       {children}
     </label>
   );
@@ -276,15 +279,9 @@ const THEME_OPTIONS: Array<{
 function AppearanceSection() {
   const { theme, setTheme } = useTheme();
   return (
-    <section
-      data-testid="settings-appearance"
-      className="bg-surface-container rounded-[1.5rem] p-8"
-    >
-      <h3 className="text-xl font-bold font-headline mb-2">Appearance</h3>
-      <p className="text-xs text-on-surface-variant mb-6">
-        Saved to this browser only.
-      </p>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+    <section data-testid="settings-appearance" className="ui-panel">
+      <PanelHeader title="Appearance" description="Saved to this browser only." />
+      <div className="grid grid-cols-1 gap-3 px-4 py-4 sm:grid-cols-3">
         {THEME_OPTIONS.map((opt) => {
           const selected = theme === opt.value;
           return (
@@ -292,24 +289,25 @@ function AppearanceSection() {
               key={opt.value}
               type="button"
               onClick={() => setTheme(opt.value)}
+              aria-pressed={selected}
               data-testid={`settings-theme-${opt.value}`}
-              className={`flex flex-col items-start gap-2 p-4 rounded-xl border transition text-left ${
+              className={`flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors ${
                 selected
-                  ? "bg-primary/10 border-primary/50 text-on-surface"
-                  : "bg-surface-container-low border-outline-variant/50 hover:border-outline-variant/40"
+                  ? "border-on-surface bg-surface-container-high"
+                  : "border-outline-variant hover:bg-surface-container-high"
               }`}
             >
               <span
-                className={`material-symbols-outlined text-2xl ${selected ? "text-primary" : "text-on-surface-variant"}`}
+                className={`material-symbols-outlined mt-px text-[18px] ${selected ? "text-on-surface" : "text-on-surface-variant"}`}
               >
                 {opt.icon}
               </span>
-              <div>
-                <p className="text-sm font-bold">{opt.label}</p>
-                <p className="text-[11px] text-on-surface-variant">
-                  {opt.description}
-                </p>
-              </div>
+              <span className="min-w-0">
+                <span className="block text-[14px] font-medium text-on-surface">
+                  {opt.label}
+                </span>
+                <span className="ui-meta block text-[12px]">{opt.description}</span>
+              </span>
             </button>
           );
         })}

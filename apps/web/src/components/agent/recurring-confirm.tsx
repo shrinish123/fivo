@@ -14,10 +14,7 @@ import { useAgentStore } from "@fivo/store";
  *
  * After commit, the card collapses into a one-line success crumb.
  */
-const INPUT_CLASS =
-  "bg-surface-container-high border border-outline-variant/50 rounded-lg " +
-  "px-3 py-2 text-on-surface tabular-nums focus:ring-2 focus:ring-primary/40 " +
-  "outline-none text-body-medium";
+const INPUT_CLASS = "ui-input ui-num disabled:cursor-not-allowed disabled:opacity-60";
 
 export function RecurringConfirm({ proposal }: { proposal: ProposalCard }) {
   const confirmProposal = useAgentStore((s) => s.confirmProposal);
@@ -63,11 +60,14 @@ export function RecurringConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "committed") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-tertiary-container/40 text-on-tertiary-container">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           check_circle
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           Recurring rule {isEdit ? "updated" : "saved"}:{" "}
           <strong>{merchant}</strong> · {Number(amount).toLocaleString()} ·{" "}
           {frequency} every {interval}
@@ -78,11 +78,14 @@ export function RecurringConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "cancelled") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           do_disturb
         </span>
-        <p className="text-body-small">Proposal cancelled.</p>
+        <p className="text-[13.5px]">Proposal cancelled.</p>
       </div>
     );
   }
@@ -103,23 +106,23 @@ export function RecurringConfirm({ proposal }: { proposal: ProposalCard }) {
   };
 
   return (
-    <div className="rounded-2xl border border-outline-variant bg-surface-container overflow-hidden">
-      <header className="px-4 pt-3 pb-2 flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          event_repeat
-        </span>
-        <h3 className="text-title-small font-medium">
-          {isEdit ? "Update recurring rule" : "Recurring rule"}
-        </h3>
-        <span className="ml-auto text-label-small text-on-surface-variant">
-          Review &amp; save
-        </span>
-      </header>
+    <div className="ui-panel overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            event_repeat
+          </span>
+          <h3 className="ui-panel-title truncate">
+            {isEdit ? "Update recurring rule" : "Recurring rule"}
+          </h3>
+        </div>
+        <span className="ui-chip shrink-0">Review &amp; save</span>
+      </div>
 
-      <div className="px-4 pb-3 grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 px-4 py-4">
         <Field label="Merchant" className="col-span-2">
           <input
             type="text"
@@ -185,17 +188,17 @@ export function RecurringConfirm({ proposal }: { proposal: ProposalCard }) {
         )}
       </div>
 
-      <footer className="px-4 py-3 flex items-center justify-between border-t border-outline-variant bg-surface-container-low">
-        <p className="text-label-small text-on-surface-variant">
+      <footer className="flex items-center justify-between gap-3 border-t border-outline-variant px-4 py-3">
+        <p className="ui-meta ui-num truncate">
           {payload.category_name ? `${payload.category_name} · ` : ""}
           {payload.account_name ?? "Account"}
         </p>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <button
             type="button"
             onClick={() => cancelProposal(proposal.proposalId)}
             disabled={disabled}
-            className="text-body-small px-3 py-1.5 rounded-full text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
+            className="ui-btn ui-btn-secondary ui-btn-sm"
           >
             Cancel
           </button>
@@ -203,7 +206,7 @@ export function RecurringConfirm({ proposal }: { proposal: ProposalCard }) {
             type="button"
             onClick={onSave}
             disabled={disabled}
-            className="text-body-small px-4 py-1.5 rounded-full bg-primary text-on-primary disabled:opacity-40"
+            className="ui-btn ui-btn-primary ui-btn-sm"
           >
             {proposal.status === "committing"
               ? "Saving…"
@@ -215,7 +218,7 @@ export function RecurringConfirm({ proposal }: { proposal: ProposalCard }) {
       </footer>
 
       {proposal.error ? (
-        <p className="px-4 py-2 text-body-small text-error border-t border-outline-variant">
+        <p className="border-t border-outline-variant px-4 py-2 text-[13px] text-error">
           {proposal.error}
         </p>
       ) : null}
@@ -235,11 +238,11 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className={`flex flex-col gap-1 ${className ?? ""}`}>
-      <span className="text-label-small text-on-surface-variant uppercase tracking-wide">
+    <label className={`flex flex-col gap-1.5 ${className ?? ""}`}>
+      <span className="ui-label">
         {label}
         {hint ? (
-          <span className="ml-1.5 normal-case tracking-normal text-on-surface-variant/70">
+          <span className="ml-1.5 font-normal">
             ({hint})
           </span>
         ) : null}

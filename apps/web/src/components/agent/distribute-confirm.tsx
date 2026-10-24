@@ -15,10 +15,7 @@ import { useUser } from "@/components/user-provider";
  * the per-month breakdown live; the actual allocations get computed
  * server-side by distribution_service.set_distribution on commit.
  */
-const INPUT_CLASS =
-  "bg-surface-container-high border border-outline-variant/50 rounded-lg " +
-  "px-3 py-2 text-on-surface tabular-nums focus:ring-2 focus:ring-primary/40 " +
-  "outline-none text-body-medium";
+const INPUT_CLASS = "ui-input ui-num disabled:cursor-not-allowed disabled:opacity-60";
 
 export function DistributeConfirm({ proposal }: { proposal: ProposalCard }) {
   const payload = proposal.payload as { op?: string };
@@ -62,11 +59,14 @@ function SetDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "committed") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-tertiary-container/40 text-on-tertiary-container">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           check_circle
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           Distributed: <strong>{payload.merchant_name}</strong> ·{" "}
           {formatCurrency(total, currency)} across {months} months
         </p>
@@ -76,11 +76,14 @@ function SetDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "cancelled") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           do_disturb
         </span>
-        <p className="text-body-small">Distribution cancelled.</p>
+        <p className="text-[13.5px]">Distribution cancelled.</p>
       </div>
     );
   }
@@ -93,29 +96,29 @@ function SetDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
   };
 
   return (
-    <div className="rounded-2xl border border-outline-variant bg-surface-container overflow-hidden">
-      <header className="px-4 pt-3 pb-2 flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          stacked_line_chart
-        </span>
-        <h3 className="text-title-small font-medium flex-1 truncate">
-          Distribute {payload.merchant_name}
-        </h3>
-        <span className="text-label-small text-on-surface-variant">
-          Review &amp; save
-        </span>
-      </header>
+    <div className="ui-panel overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            stacked_line_chart
+          </span>
+          <h3 className="ui-panel-title truncate">
+            Distribute {payload.merchant_name}
+          </h3>
+        </div>
+        <span className="ui-chip shrink-0">Review &amp; save</span>
+      </div>
 
-      <div className="px-4 pb-3 grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 divide-x divide-outline-variant border-b border-outline-variant">
         <Tile label="Total" value={formatCurrency(total, currency)} />
         <Tile label="Per month" value={formatCurrency(perMonth, currency)} />
         <Tile label="Months" value={String(months)} />
       </div>
 
-      <div className="px-4 pb-3 grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 px-4 py-4">
         <Field label="Months">
           <input
             type="range"
@@ -128,7 +131,7 @@ function SetDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
             aria-label="Months to spread over"
             className="w-full"
           />
-          <div className="text-label-small text-on-surface-variant text-center mt-1">
+          <div className="ui-meta ui-num text-center">
             {months} month{months === 1 ? "" : "s"}
           </div>
         </Field>
@@ -145,29 +148,29 @@ function SetDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
         </Field>
       </div>
 
-      <details className="border-t border-outline-variant px-4 py-2">
-        <summary className="cursor-pointer text-body-small text-on-surface-variant">
+      <details className="border-t border-outline-variant">
+        <summary className="ui-meta cursor-pointer px-4 py-2.5 hover:text-on-surface">
           Preview schedule
         </summary>
-        <ul className="mt-2 max-h-40 overflow-y-auto divide-y divide-outline-variant/40">
+        <ul className="ui-list max-h-40 overflow-y-auto border-t border-outline-variant">
           {buildPreview(startMonth, months, total, currency).map((row) => (
             <li
               key={row.month}
-              className="py-1 flex items-center justify-between text-body-small"
+              className="flex items-center justify-between px-4 py-2 text-[13.5px]"
             >
               <span className="text-on-surface-variant">{row.label}</span>
-              <span className="tabular-nums">{row.amount}</span>
+              <span className="ui-num text-on-surface">{row.amount}</span>
             </li>
           ))}
         </ul>
       </details>
 
-      <footer className="px-4 py-3 flex items-center justify-end gap-2 border-t border-outline-variant bg-surface-container-low">
+      <footer className="flex items-center justify-end gap-2 border-t border-outline-variant px-4 py-3">
         <button
           type="button"
           onClick={() => cancelProposal(proposal.proposalId)}
           disabled={disabled}
-          className="text-body-small px-3 py-1.5 rounded-full text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
+          className="ui-btn ui-btn-secondary ui-btn-sm"
         >
           Cancel
         </button>
@@ -175,14 +178,14 @@ function SetDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
           type="button"
           onClick={onSave}
           disabled={disabled}
-          className="text-body-small px-4 py-1.5 rounded-full bg-primary text-on-primary disabled:opacity-40"
+          className="ui-btn ui-btn-primary ui-btn-sm"
         >
           {proposal.status === "committing" ? "Saving…" : "Save"}
         </button>
       </footer>
 
       {proposal.error ? (
-        <p className="px-4 py-2 text-body-small text-error border-t border-outline-variant">
+        <p className="border-t border-outline-variant px-4 py-2 text-[13px] text-error">
           {proposal.error}
         </p>
       ) : null}
@@ -192,19 +195,19 @@ function SetDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-surface-container-low rounded-lg px-3 py-2 border border-outline-variant/40">
-      <p className="text-label-small text-on-surface-variant uppercase tracking-wide">
-        {label}
+    <div className="min-w-0 px-4 py-3">
+      <p className="ui-label">{label}</p>
+      <p className="ui-num mt-1 truncate text-[16px] font-semibold tracking-[-0.01em] text-on-surface">
+        {value}
       </p>
-      <p className="text-body-medium font-medium tabular-nums">{value}</p>
     </div>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-label-small text-on-surface-variant uppercase tracking-wide">
+    <label className="flex flex-col gap-1.5">
+      <span className="ui-label">
         {label}
       </span>
       {children}
@@ -268,11 +271,14 @@ function ClearDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "committed") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-tertiary-container/40 text-on-tertiary-container">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           check_circle
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           Undone: <strong>{payload.merchant_name}</strong> is back in{" "}
           {restoreLabel}
         </p>
@@ -282,11 +288,14 @@ function ClearDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
 
   if (proposal.status === "cancelled") {
     return (
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant">
-        <span className="material-symbols-outlined text-base" aria-hidden>
+      <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+          aria-hidden
+        >
           do_disturb
         </span>
-        <p className="text-body-small">
+        <p className="text-[13.5px]">
           Kept — the distribution is unchanged.
         </p>
       </div>
@@ -294,32 +303,34 @@ function ClearDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
   }
 
   return (
-    <div className="rounded-2xl border border-outline-variant bg-surface-container overflow-hidden">
-      <header className="px-4 pt-3 pb-2 flex items-center gap-2">
-        <span
-          className="material-symbols-outlined text-base text-primary"
-          aria-hidden
-        >
-          undo
-        </span>
-        <h3 className="text-title-small font-medium flex-1 truncate">
-          Undo distribution · {payload.merchant_name}
-        </h3>
-      </header>
+    <div className="ui-panel overflow-hidden">
+      <div className="ui-panel-header">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="material-symbols-outlined text-[18px] text-on-surface-variant"
+            aria-hidden
+          >
+            undo
+          </span>
+          <h3 className="ui-panel-title truncate">
+            Undo distribution · {payload.merchant_name}
+          </h3>
+        </div>
+      </div>
 
-      <p className="px-4 pb-3 text-body-medium text-on-surface-variant">
+      <p className="px-4 py-4 text-[14px] leading-relaxed text-on-surface-variant">
         The full {formatCurrency(total, currency)} moves back into{" "}
         <strong className="text-on-surface">{restoreLabel}</strong>, and the{" "}
         {payload.months ?? 0} monthly slices are removed. Budgets for those
         months will drop accordingly.
       </p>
 
-      <footer className="px-4 py-3 flex items-center justify-end gap-2 border-t border-outline-variant bg-surface-container-low">
+      <footer className="flex items-center justify-end gap-2 border-t border-outline-variant px-4 py-3">
         <button
           type="button"
           onClick={() => cancelProposal(proposal.proposalId)}
           disabled={disabled}
-          className="text-body-small px-3 py-1.5 rounded-full text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
+          className="ui-btn ui-btn-secondary ui-btn-sm"
         >
           Keep spread
         </button>
@@ -327,14 +338,14 @@ function ClearDistributionConfirm({ proposal }: { proposal: ProposalCard }) {
           type="button"
           onClick={() => void confirmProposal(proposal.proposalId)}
           disabled={disabled}
-          className="text-body-small px-4 py-1.5 rounded-full bg-primary text-on-primary disabled:opacity-40"
+          className="ui-btn ui-btn-primary ui-btn-sm"
         >
           {proposal.status === "committing" ? "Undoing…" : "Undo"}
         </button>
       </footer>
 
       {proposal.error ? (
-        <p className="px-4 py-2 text-body-small text-error border-t border-outline-variant">
+        <p className="border-t border-outline-variant px-4 py-2 text-[13px] text-error">
           {proposal.error}
         </p>
       ) : null}

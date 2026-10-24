@@ -128,14 +128,33 @@ http.interceptors.response.use(async (response) => {
     return http.request(cfg);
   }
   if (response.status >= 400) {
-    throw apiErrorFromAxiosResponse(response);
+    throw apiErrorFromAxiosResponse({ ...response, data: await blobErrorBody(response.data) });
   }
   return response;
 });
 
+// Downloads ask for a Blob, so their error JSON arrives as one too.
+async function blobErrorBody(data: unknown): Promise<unknown> {
+  if (typeof Blob === "undefined" || !(data instanceof Blob)) return data;
+  try {
+    return JSON.parse(await data.text());
+  } catch {
+    return undefined;
+  }
+}
+
 function apiErrorFromAxiosResponse(res: { status: number; data: unknown; statusText?: string }): ApiError {
   const data = res.data as { detail?: unknown } | string | undefined;
   const detail = typeof data === "object" && data ? data.detail : data;
+  // FastAPI request validation: [{loc, msg, type}, …]. Show the first.
+  if (Array.isArray(detail)) {
+    const msg = (detail[0] as { msg?: string } | undefined)?.msg;
+    return new ApiError(
+      res.status,
+      "VALIDATION_ERROR",
+      msg ? msg.replace(/^Value error, /, "") : (res.statusText ?? "Request failed"),
+    );
+  }
   if (detail && typeof detail === "object") {
     const d = detail as { code?: string; message?: string };
     return new ApiError(

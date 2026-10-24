@@ -113,10 +113,11 @@ describe("AnalyticsPage", () => {
       expect(mocks.budgets).toHaveBeenCalled();
     });
 
-    expect(await screen.findByText(/Groceries \(75%\)/)).toBeInTheDocument();
-    expect(await screen.findByText(/Coffee \(10%\)/)).toBeInTheDocument();
+    const legendRows = await screen.findAllByTestId("category-legend-item");
+    expect(legendRows[0]).toHaveTextContent(/Groceries\s*75%/);
+    expect(legendRows[1]).toHaveTextContent(/Coffee\s*10%/);
     expect(await screen.findAllByTestId("budget-row")).toHaveLength(1);
-    expect(screen.getByText(/3 Months/)).toBeInTheDocument();
+    expect(screen.getByText(/Last 3 months/)).toBeInTheDocument();
   });
 
   it("shows the 'no budgets' empty state when items is empty", async () => {

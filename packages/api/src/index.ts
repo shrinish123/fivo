@@ -8,12 +8,23 @@ export {
 } from "./schemas/common";
 
 export {
+  voiceCallDetailResponse,
+  voiceCallResponse,
+  webCallResponse,
+  type VoiceCallDetailResponse,
+  type VoiceCallResponse,
+  type WebCallResponse,
+} from "./schemas/voice-call";
+
+export {
+  callLanguage,
   loginRequest,
   refreshRequest,
   tokenResponse,
   userCreate,
   userResponse,
   userUpdate,
+  type CallLanguage,
   type LoginRequest,
   type RefreshRequest,
   type TokenResponse,
@@ -143,6 +154,11 @@ export {
   transcribeAudio,
   updateInsightStatus,
   updateMe,
+  startVoiceCall,
+  startWebCall,
+  cancelWebCall,
+  listVoiceCalls,
+  getVoiceCall,
   updateRecurring,
   updateTransaction,
   type ChatStreamHandlers,

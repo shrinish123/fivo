@@ -99,6 +99,14 @@ import {
   type UserResponse,
   type UserUpdate,
 } from "./schemas/user";
+import {
+  voiceCallDetailResponse,
+  voiceCallResponse,
+  webCallResponse,
+  type VoiceCallDetailResponse,
+  type VoiceCallResponse,
+  type WebCallResponse,
+} from "./schemas/voice-call";
 import { clearTokens, getAccessToken, setTokens } from "./tokens";
 
 // All auth + refresh-on-expiry lives in http.ts — one axios instance with
@@ -197,6 +205,35 @@ export function getMe(): Promise<UserResponse> {
 
 export function updateMe(input: UserUpdate): Promise<UserResponse> {
   return request("/users/me", { method: "PATCH", body: input, schema: userResponse });
+}
+
+// === Voice calls (Bolna daily check-in) ===
+
+/** Ring the signed-in user now. 422 if they have no phone number. */
+export function startVoiceCall(): Promise<VoiceCallResponse> {
+  return request("/voice-agent/calls", { method: "POST", schema: voiceCallResponse });
+}
+
+export function listVoiceCalls(): Promise<VoiceCallResponse[]> {
+  return request("/voice-agent/calls", { schema: z.array(voiceCallResponse) });
+}
+
+/** Start an in-browser call: creates the call and mints its SDK session. */
+export function startWebCall(): Promise<WebCallResponse> {
+  return request("/voice-agent/web-call", { method: "POST", schema: webCallResponse });
+}
+
+/** Close a web call that ended before the agent answered. */
+export function cancelWebCall(id: string): Promise<VoiceCallResponse> {
+  return request(`/voice-agent/web-call/${id}/cancel`, {
+    method: "POST",
+    schema: voiceCallResponse,
+  });
+}
+
+/** One call with its transcript and the expenses it saved. */
+export function getVoiceCall(id: string): Promise<VoiceCallDetailResponse> {
+  return request(`/voice-agent/calls/${id}`, { schema: voiceCallDetailResponse });
 }
 
 // === Accounts ===

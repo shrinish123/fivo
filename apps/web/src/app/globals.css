@@ -1,79 +1,120 @@
 @import "tailwindcss";
 
+/* Material Symbols, declared here instead of via Google's stylesheet:
+   that sheet loads unlayered, so its `font-size: 24px` beat every
+   Tailwind size utility on an icon. In the base layer, sizes like
+   `text-[18px]` win and 24px stays the default. */
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v380/kJEPBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oDMzBwG-RpA6RzaxHMPdY40KH8nGzv3fzfVJO1USv9ls.woff2)
+    format("woff2");
+}
+@layer base {
+  .material-symbols-outlined {
+    font-family: "Material Symbols Outlined";
+    font-weight: normal;
+    font-style: normal;
+    font-size: 24px;
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    display: inline-block;
+    white-space: nowrap;
+    word-wrap: normal;
+    direction: ltr;
+    font-feature-settings: "liga";
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
 /* NOTE: do NOT use `@theme inline`. The `inline` keyword bakes the literal
  * color values into the generated utility classes, so a later
  * `.light { --color-*: ... }` override silently has no effect.
  * Without `inline`, Tailwind utilities compile to `var(--color-*)`
  * references and the .light override actually flips the theme at runtime. */
 @theme {
+  /* Dark (default) — warm near-black neutrals, emerald accent. Mirrors
+     the landing page's dark palette so the product reads as one thing. */
+
   /* Primary */
-  --color-primary: #6BD8CB;
-  --color-primary-container: #29A195;
-  --color-primary-fixed: #89F5E7;
-  --color-primary-fixed-dim: #6BD8CB;
-  --color-on-primary: #003732;
-  --color-on-primary-container: #00302B;
-  --color-on-primary-fixed: #00201D;
-  --color-on-primary-fixed-variant: #005049;
-  --color-inverse-primary: #006A61;
+  --color-primary: #34D399;
+  --color-primary-container: #064E3B;
+  --color-primary-fixed: #A7F3D0;
+  --color-primary-fixed-dim: #34D399;
+  --color-on-primary: #052E1F;
+  --color-on-primary-container: #A7F3D0;
+  --color-on-primary-fixed: #022C1E;
+  --color-on-primary-fixed-variant: #065F46;
+  --color-inverse-primary: #047857;
 
-  /* Secondary */
-  --color-secondary: #A6CFC8;
-  --color-secondary-container: #274D48;
-  --color-secondary-fixed: #C2EBE3;
-  --color-secondary-fixed-dim: #A6CFC8;
-  --color-on-secondary: #0E3632;
-  --color-on-secondary-container: #95BDB6;
-  --color-on-secondary-fixed: #00201D;
-  --color-on-secondary-fixed-variant: #274D48;
+  /* Secondary — neutral */
+  --color-secondary: #C9C6BE;
+  --color-secondary-container: #2B2B29;
+  --color-secondary-fixed: #E6E3DC;
+  --color-secondary-fixed-dim: #C9C6BE;
+  --color-on-secondary: #1A1A19;
+  --color-on-secondary-container: #D8D5CE;
+  --color-on-secondary-fixed: #121212;
+  --color-on-secondary-fixed-variant: #3A3936;
 
-  /* Tertiary */
-  --color-tertiary: #FFB59A;
-  --color-tertiary-container: #D27956;
-  --color-tertiary-fixed: #FFDBCE;
-  --color-tertiary-fixed-dim: #FFB59A;
-  --color-on-tertiary: #591C02;
-  --color-on-tertiary-container: #4F1700;
-  --color-on-tertiary-fixed: #370E00;
-  --color-on-tertiary-fixed-variant: #773215;
+  /* Tertiary — amber */
+  --color-tertiary: #FBBF24;
+  --color-tertiary-container: #4A3410;
+  --color-tertiary-fixed: #FDE68A;
+  --color-tertiary-fixed-dim: #FBBF24;
+  --color-on-tertiary: #3A2604;
+  --color-on-tertiary-container: #FDE68A;
+  --color-on-tertiary-fixed: #2A1B02;
+  --color-on-tertiary-fixed-variant: #6B4A0E;
 
   /* Error */
-  --color-error: #FFB4AB;
-  --color-error-container: #93000A;
-  --color-on-error: #690005;
-  --color-on-error-container: #FFDAD6;
+  --color-error: #F28B82;
+  --color-error-container: #5C1A16;
+  --color-on-error: #3D0B08;
+  --color-on-error-container: #FAD4D0;
 
   /* Surface */
-  --color-surface: #131318;
-  --color-surface-dim: #131318;
-  --color-surface-bright: #39393E;
-  --color-surface-container: #1F1F24;
-  --color-surface-container-low: #1B1B20;
-  --color-surface-container-high: #2A292F;
-  --color-surface-container-highest: #35343A;
-  --color-surface-container-lowest: #0E0E13;
-  --color-surface-variant: #35343A;
-  --color-surface-tint: #6BD8CB;
+  --color-surface: #0F0F0E;
+  --color-surface-dim: #0F0F0E;
+  --color-surface-bright: #33332F;
+  --color-surface-container: #191918;
+  --color-surface-container-low: #151514;
+  --color-surface-container-high: #222220;
+  --color-surface-container-highest: #2B2B29;
+  --color-surface-container-lowest: #0A0A09;
+  --color-surface-variant: #2B2B29;
+  --color-surface-tint: #34D399;
 
-  --color-on-surface: #E4E1E9;
-  --color-on-surface-variant: #BCC9C6;
+  --color-on-surface: #EDEBE6;
+  --color-on-surface-variant: #A8A6A0;
 
   /* Background */
-  --color-background: #131318;
-  --color-on-background: #E4E1E9;
+  --color-background: #0F0F0E;
+  --color-on-background: #EDEBE6;
 
   /* Outline */
-  --color-outline: #879391;
-  --color-outline-variant: #3D4947;
+  --color-outline: #7A7873;
+  --color-outline-variant: #2E2D2A;
 
   /* Inverse */
-  --color-inverse-surface: #E4E1E9;
-  --color-inverse-on-surface: #303035;
+  --color-inverse-surface: #EDEBE6;
+  --color-inverse-on-surface: #1A1A19;
 
   /* Typography */
-  --font-headline: "Plus Jakarta Sans", sans-serif;
-  --font-body: "Inter", sans-serif;
-  --font-label: "Inter", sans-serif;
+  --font-headline: var(--font-manrope), "Manrope", ui-sans-serif, sans-serif;
+  --font-body: var(--font-manrope), "Manrope", ui-sans-serif, sans-serif;
+  --font-label: var(--font-manrope), "Manrope", ui-sans-serif, sans-serif;
+
+  /* Radius scale: tighter than Tailwind's defaults so cards, inputs and
+     buttons read as the landing page's small-radius SaaS shapes. */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 0.875rem;
 
   /* Theme-aware shadow + border tokens. Defaults are the DARK values; the
      .light block below overrides with softer values appropriate for a
@@ -92,80 +133,89 @@
    palette without touching every component.
    ────────────────────────────────────────────────────────────────────── */
 .light {
-  /* Material You light scheme generated from brand teal #6BD8CB seed.
-     Values picked for >= 4.5 contrast where they matter (text on surface). */
+  /* Light — off-white page, white cards, near-black ink, deep emerald
+     for accents (>= 4.5:1 on the page colour). Matches the landing. */
 
-  /* Primary — darker teal so it reads on light surface; the bright teal
-     becomes the container fill */
-  --color-primary: #006A61;
-  --color-primary-container: #9FF2E5;
-  --color-primary-fixed: #9FF2E5;
-  --color-primary-fixed-dim: #71D5C9;
+  /* Primary */
+  --color-primary: #047857;
+  --color-primary-container: #E4F4EC;
+  --color-primary-fixed: #D1FAE5;
+  --color-primary-fixed-dim: #6EE7B7;
   --color-on-primary: #FFFFFF;
-  --color-on-primary-container: #00201D;
-  --color-on-primary-fixed: #00201D;
-  --color-on-primary-fixed-variant: #00504A;
-  --color-inverse-primary: #71D5C9;
+  --color-on-primary-container: #064E3B;
+  --color-on-primary-fixed: #022C1E;
+  --color-on-primary-fixed-variant: #065F46;
+  --color-inverse-primary: #34D399;
 
-  /* Secondary */
-  --color-secondary: #4A6361;
-  --color-secondary-container: #CCE8E4;
-  --color-secondary-fixed: #CCE8E4;
-  --color-secondary-fixed-dim: #B0CCC8;
+  /* Secondary — neutral */
+  --color-secondary: #4D4D4D;
+  --color-secondary-container: #ECEAE5;
+  --color-secondary-fixed: #ECEAE5;
+  --color-secondary-fixed-dim: #D6D3CC;
   --color-on-secondary: #FFFFFF;
-  --color-on-secondary-container: #051F1D;
-  --color-on-secondary-fixed: #051F1D;
-  --color-on-secondary-fixed-variant: #324B49;
+  --color-on-secondary-container: #121212;
+  --color-on-secondary-fixed: #121212;
+  --color-on-secondary-fixed-variant: #3A3936;
 
-  /* Tertiary */
-  --color-tertiary: #8B4F38;
-  --color-tertiary-container: #FFDBCE;
-  --color-tertiary-fixed: #FFDBCE;
-  --color-tertiary-fixed-dim: #FFB59A;
+  /* Tertiary — amber */
+  --color-tertiary: #B45309;
+  --color-tertiary-container: #FDF3E3;
+  --color-tertiary-fixed: #FDF3E3;
+  --color-tertiary-fixed-dim: #FCD34D;
   --color-on-tertiary: #FFFFFF;
-  --color-on-tertiary-container: #371000;
-  --color-on-tertiary-fixed: #371000;
-  --color-on-tertiary-fixed-variant: #6F3823;
+  --color-on-tertiary-container: #78350F;
+  --color-on-tertiary-fixed: #451A03;
+  --color-on-tertiary-fixed-variant: #92400E;
 
   /* Error */
-  --color-error: #BA1A1A;
-  --color-error-container: #FFDAD6;
+  --color-error: #C62828;
+  --color-error-container: #FDECEA;
   --color-on-error: #FFFFFF;
-  --color-on-error-container: #410002;
+  --color-on-error-container: #5F1412;
 
-  /* Surface — light tonal stack (N98 → N88) */
-  --color-surface: #F4FBF8;
-  --color-surface-dim: #D5DBD8;
-  --color-surface-bright: #F4FBF8;
-  --color-surface-container-lowest: #FFFFFF;
-  --color-surface-container-low: #EEF5F2;
-  --color-surface-container: #E8EFEC;
-  --color-surface-container-high: #E2E9E6;
-  --color-surface-container-highest: #DDE4E1;
-  --color-surface-variant: #DAE5E2;
-  --color-surface-tint: #006A61;
+  /* Surface — cards are white on an off-white page */
+  --color-surface: #F4F3EF;
+  --color-surface-dim: #E5E3DD;
+  --color-surface-bright: #FFFFFF;
+  /* The app shell paints the page with -lowest, so it carries the
+     off-white page colour; cards (-container) sit on it in white. */
+  --color-surface-container-lowest: #F4F3EF;
+  --color-surface-container-low: #FAFAF7;
+  --color-surface-container: #FFFFFF;
+  --color-surface-container-high: #F1F0EC;
+  --color-surface-container-highest: #E9E7E2;
+  --color-surface-variant: #ECEAE5;
+  --color-surface-tint: #047857;
 
-  --color-on-surface: #171D1B;
-  --color-on-surface-variant: #3F4947;
+  --color-on-surface: #121212;
+  --color-on-surface-variant: #4D4D4D;
 
   /* Background */
-  --color-background: #F4FBF8;
-  --color-on-background: #171D1B;
+  --color-background: #F4F3EF;
+  --color-on-background: #121212;
 
-  /* Outline — visible enough for actual borders, not the dark-mode "/5"
-     wisps */
-  --color-outline: #6F7978;
-  --color-outline-variant: #BEC9C6;
+  /* Outline */
+  --color-outline: #8B8A85;
+  --color-outline-variant: #E2E0DA;
 
   /* Inverse */
-  --color-inverse-surface: #2B3231;
-  --color-inverse-on-surface: #ECF2EF;
+  --color-inverse-surface: #121212;
+  --color-inverse-on-surface: #F4F3EF;
 
   /* Shadow overrides — much softer for light surfaces */
-  --shadow-1: 0 1px 2px rgba(15, 25, 22, 0.06);
-  --shadow-2: 0 4px 12px rgba(15, 25, 22, 0.08);
-  --shadow-3: 0 12px 28px rgba(15, 25, 22, 0.12);
-  --shadow-nav: 4px 0 16px rgba(15, 25, 22, 0.06);
+  --shadow-1: 0 1px 2px rgba(18, 18, 18, 0.05);
+  --shadow-2: 0 4px 12px rgba(18, 18, 18, 0.06);
+  --shadow-3: 0 12px 28px rgba(18, 18, 18, 0.1);
+  --shadow-nav: 1px 0 0 #E2E0DA;
+}
+
+/* Native controls (audio player, scrollbars, date/time pickers) follow
+   the active theme. */
+html.dark {
+  color-scheme: dark;
+}
+html.light {
+  color-scheme: light;
 }
 
 html {
@@ -184,54 +234,18 @@ body {
   font-family: var(--font-body);
 }
 
-/* ──────────────────────────────────────────────────────────────────────
-   Landing-page motion layer.
-   - `data-reveal` elements start at opacity 0 + translateY(20px).
-   - <LandingFx> client component flips them with `.is-revealed` as they
-     enter the viewport (IntersectionObserver). 60ms-staggered siblings.
-   - `[data-landing-nav]` gains `.scrolled` after a few px of scroll so
-     the sticky header can pick up a hairline bottom border.
-   Respects prefers-reduced-motion.
-   ────────────────────────────────────────────────────────────────────── */
-[data-reveal] {
-  opacity: 0;
-  transform: translateY(20px);
-  transition:
-    opacity 0.6s ease,
-    transform 0.6s ease;
-}
-[data-reveal].is-revealed {
-  opacity: 1;
-  transform: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-reveal] {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
-}
-
-[data-landing-nav] {
-  border-bottom: 1px solid transparent;
-  transition: border-color 0.3s ease;
-}
-[data-landing-nav].scrolled {
-  border-bottom-color: var(--color-outline-variant);
-}
-
 /* Material Symbols config */
 .material-symbols-outlined {
-  font-variation-settings: "FILL" 0, "wght" 300, "GRAD" 0, "opsz" 24;
+  font-variation-settings: "FILL" 0, "wght" 200, "GRAD" 0, "opsz" 24;
   vertical-align: middle;
 }
 
 /* Glassmorphism utility */
 .glass-primary {
-  background: rgba(107, 216, 203, 0.1);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(107, 216, 203, 0.15);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 15%, transparent);
 }
 
 /* Custom scrollbar */
@@ -248,7 +262,7 @@ body {
 
 /* Selection */
 ::selection {
-  background-color: rgba(107, 216, 203, 0.3);
+  background-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
 }
 
 /* Tailwind v4's preflight removes the browser's default `cursor: pointer`
@@ -266,4 +280,150 @@ a[href] {
 button:disabled,
 [role="button"][aria-disabled="true"] {
   cursor: not-allowed !important;
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+   App UI primitives. One control height (32px), one radius (6px), 14px
+   base type, hierarchy through colour rather than size — the dense,
+   calm look of a pro dashboard. In @layer components so a utility class
+   on the same element can still override a detail.
+   ────────────────────────────────────────────────────────────────────── */
+@layer components {
+  .ui-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    height: 2rem;
+    padding: 0 0.75rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, opacity 0.15s, color 0.15s;
+  }
+  .ui-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .ui-btn .material-symbols-outlined {
+    font-size: 17px;
+  }
+  .ui-btn-primary {
+    background: var(--color-on-surface);
+    color: var(--color-surface);
+  }
+  .ui-btn-primary:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+  .ui-btn-secondary {
+    background: var(--color-surface-container);
+    border-color: var(--color-outline-variant);
+    color: var(--color-on-surface);
+  }
+  .ui-btn-secondary:hover:not(:disabled) {
+    background: var(--color-surface-container-high);
+  }
+  .ui-btn-ghost {
+    color: var(--color-on-surface-variant);
+  }
+  .ui-btn-ghost:hover:not(:disabled) {
+    background: var(--color-surface-container-high);
+    color: var(--color-on-surface);
+  }
+  .ui-btn-danger {
+    border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+    color: var(--color-error);
+  }
+  .ui-btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-error) 10%, transparent);
+  }
+  .ui-btn-sm {
+    height: 1.75rem;
+    padding: 0 0.625rem;
+    font-size: 12.5px;
+  }
+
+  .ui-panel {
+    background: var(--color-surface-container);
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 8px;
+  }
+  .ui-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding: 0.625rem 1rem;
+    border-bottom: 1px solid var(--color-outline-variant);
+  }
+  .ui-panel-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-on-surface);
+  }
+  /* Rows inside a panel: hairline dividers, never separate cards. */
+  .ui-list > * + * {
+    border-top: 1px solid var(--color-outline-variant);
+  }
+  .ui-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+  }
+  .ui-row-hover:hover {
+    background: var(--color-surface-container-high);
+  }
+
+  .ui-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--color-on-surface-variant);
+  }
+  .ui-meta {
+    font-size: 13px;
+    color: var(--color-on-surface-variant);
+  }
+  .ui-num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ui-input {
+    height: 2rem;
+    width: 100%;
+    padding: 0 0.625rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 6px;
+    background: var(--color-surface-container);
+    color: var(--color-on-surface);
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .ui-input:focus {
+    border-color: var(--color-outline);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
+  }
+
+  .ui-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: 1.25rem;
+    padding: 0 0.375rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--color-on-surface-variant);
+    white-space: nowrap;
+  }
+  .ui-chip .material-symbols-outlined {
+    font-size: 12px;
+  }
 }

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { BrandMark } from "./brand-mark";
+
 export function AuthShell({
   title,
   subtitle,
@@ -15,41 +17,18 @@ export function AuthShell({
   alt: { prompt: string; linkText: string; href: string };
 }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-surface-container-lowest px-6">
+    <div className="min-h-screen flex items-center justify-center bg-background px-6">
       <div className="w-full max-w-md">
         <Link
-          href="/app"
+          href="/"
           aria-label="Fivo home"
-          className="flex items-center gap-3 mb-12 justify-center group"
+          className="mb-10 flex justify-center"
         >
-          <div className="w-12 h-12 rounded-xl overflow-hidden shadow-lg shadow-primary/20 group-hover:scale-[1.04] transition-transform">
-            <svg viewBox="0 0 32 32" width="48" height="48" aria-hidden>
-              <defs>
-                <linearGradient id="auth-brand-bg" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stopColor="#1E3A33" />
-                  <stop offset="1" stopColor="#0C1311" />
-                </linearGradient>
-              </defs>
-              <rect width="32" height="32" rx="7" fill="url(#auth-brand-bg)" />
-              <rect x="5.75"  y="11.3" width="3" height="9.4"   rx="1.5" fill="#86D5C1" />
-              <rect x="10.13" y="8.8"  width="3" height="14.4"  rx="1.5" fill="#86D5C1" />
-              <rect x="14.5"  y="6"    width="3" height="20"    rx="1.5" fill="#F2EFE4" />
-              <rect x="18.88" y="8.2"  width="3" height="15.6"  rx="1.5" fill="#86D5C1" />
-              <rect x="23.25" y="10.4" width="3" height="11.25" rx="1.5" fill="#86D5C1" />
-            </svg>
-          </div>
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-primary font-headline">
-              Fivo
-            </h1>
-            <p className="text-[10px] text-outline uppercase tracking-[0.2em] font-medium">
-              Voice Finance
-            </p>
-          </div>
+          <BrandMark size={32} />
         </Link>
 
-        <div className="bg-surface rounded-3xl border border-outline-variant/40 p-10 shadow-2xl">
-          <h2 className="text-3xl font-bold font-headline text-on-surface mb-2 tracking-tight">
+        <div className="bg-surface-container rounded-xl border border-outline-variant p-8 md:p-10">
+          <h2 className="text-[1.9rem] font-medium font-headline text-on-surface mb-2 tracking-[-0.04em]">
             {title}
           </h2>
           <p className="text-on-surface-variant text-sm mb-8">{subtitle}</p>
@@ -60,7 +39,7 @@ export function AuthShell({
           {alt.prompt}{" "}
           <Link
             href={alt.href}
-            className="text-primary font-semibold hover:underline"
+            className="text-on-surface font-medium underline underline-offset-4 decoration-outline hover:decoration-on-surface"
           >
             {alt.linkText}
           </Link>
@@ -80,14 +59,14 @@ export function AuthField({
   const inputType = isPassword ? (revealed ? "text" : "password") : type;
   return (
     <label className="block">
-      <span className="text-xs text-on-surface-variant uppercase tracking-widest font-label mb-2 inline-block">
+      <span className="text-[13px] text-on-surface-variant font-label mb-1.5 inline-block">
         {label}
       </span>
       <div className="relative">
         <input
           {...props}
           type={inputType}
-          className={`w-full bg-surface-container-low border border-outline-variant/50 rounded-xl px-4 py-3 text-on-surface text-base focus:ring-2 focus:ring-primary/40 focus:border-primary/40 placeholder:text-outline transition-all outline-none disabled:opacity-50 ${isPassword ? "pr-12" : ""}`}
+          className={`w-full bg-surface-container border border-outline-variant rounded-md px-3.5 py-2.5 text-on-surface text-[15px] focus:border-outline placeholder:text-outline transition-colors outline-none disabled:opacity-50 ${isPassword ? "pr-12" : ""}`}
         />
         {isPassword && (
           <button
@@ -121,8 +100,7 @@ export function AuthSubmit({
     <button
       type="submit"
       disabled={loading}
-      className="w-full bg-gradient-to-br from-primary to-primary-container text-on-primary-container font-semibold font-headline rounded-2xl py-4 hover:scale-[1.02] active:scale-95 disabled:scale-100 disabled:opacity-60 transition-all cursor-pointer disabled:cursor-wait"
-      style={{ boxShadow: "var(--shadow-3)" }}
+      className="w-full bg-on-surface text-surface font-medium font-headline rounded-md py-2.5 text-[15px] hover:opacity-90 active:scale-[0.99] disabled:opacity-60 transition cursor-pointer disabled:cursor-wait"
     >
       {loading ? "Just a moment…" : children}
     </button>
@@ -132,7 +110,7 @@ export function AuthSubmit({
 export function AuthError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div className="bg-error/10 border border-error/30 rounded-xl px-4 py-3 text-sm text-error font-medium">
+    <div className="bg-error-container border border-error/30 rounded-md px-3.5 py-2.5 text-sm text-on-error-container">
       {message}
     </div>
   );

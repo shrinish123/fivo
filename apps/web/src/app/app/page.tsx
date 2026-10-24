@@ -5,10 +5,13 @@ import {
   getRecentTransactions,
   listTransactions,
 } from "@fivo/api";
+import Link from "next/link";
 
 import { BudgetProgressCard } from "@/components/budget-progress-card";
+import { CallBadge } from "@/components/call-badge";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
 import { OnboardingModal } from "@/components/onboarding-modal";
+import { PageHeader } from "@/components/page-header";
 import { Tooltip } from "@/components/tooltip";
 import { useUser } from "@/components/user-provider";
 import { useVoice } from "@/components/voice-provider";
@@ -23,11 +26,11 @@ import {
 } from "@/lib/format";
 
 export default function DashboardHome() {
-  const { refreshTick } = useVoice();
+  const { refreshTick, openVoice } = useVoice();
   const { user } = useUser();
   const timezone = user?.timezone || undefined;
   const summary = useApi(() => getAccountsSummary(), [refreshTick]);
-  const recent = useApi(() => getRecentTransactions(4), [refreshTick]);
+  const recent = useApi(() => getRecentTransactions(8), [refreshTick]);
 
   const range = currentMonthRange();
   const month = useApi(
@@ -53,207 +56,157 @@ export default function DashboardHome() {
     }
   }
 
+  const greeting = (() => {
+    const h = new Date().getHours();
+    return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  })();
+
+  const stats: Array<{ label: string; value: React.ReactNode; meta?: string }> = [
+    {
+      label: "Total balance",
+      value: summary.loading ? (
+        <span className="inline-block h-6 w-32 animate-pulse rounded bg-surface-container-high" />
+      ) : summary.error ? (
+        <span className="text-[14px] text-error">{summary.error}</span>
+      ) : (
+        formatCurrency(summary.data?.total_balance ?? 0, currency)
+      ),
+      meta: summary.data
+        ? `Across ${summary.data.total_accounts} ${summary.data.total_accounts === 1 ? "account" : "accounts"}`
+        : undefined,
+    },
+    {
+      label: "Income this month",
+      value: month.loading ? "…" : formatCurrency(monthIncome, currency),
+    },
+    {
+      label: "Spent this month",
+      value: month.loading ? "…" : formatCurrency(monthExpense, currency),
+      meta:
+        summary.data?.change_percentage != null
+          ? `${summary.data.change_percentage >= 0 ? "+" : ""}${summary.data.change_percentage.toFixed(1)}% vs last month`
+          : undefined,
+    },
+  ];
+
   return (
-    <div className="max-w-6xl mx-auto space-y-10">
+    <div className="mx-auto max-w-6xl">
       <OnboardingModal />
 
-      <div className="grid grid-cols-12 gap-8">
-        {/* Financial Snapshot takes the left 8 columns; AI Insight fills the
-            right 4 columns alongside it. */}
-        <section className="col-span-12 lg:col-span-8 bg-surface rounded-xl p-8 border border-outline-variant/30 shadow-sm">
-          <div className="flex justify-between items-start mb-10">
-            <div>
-              <p className="text-xs text-on-surface-variant mb-2 tracking-widest uppercase font-label">
-                Total Balance
-              </p>
-              <h2 className="text-5xl font-headline font-bold text-on-surface">
-                {summary.loading ? (
-                  <span className="inline-block h-12 w-64 bg-surface-container-high rounded animate-pulse" />
-                ) : summary.error ? (
-                  <span className="text-error text-2xl">{summary.error}</span>
-                ) : (
-                  formatCurrency(summary.data?.total_balance ?? 0, currency)
-                )}
-              </h2>
-              {summary.data && (
-                <p className="text-xs text-on-surface-variant mt-2 font-label">
-                  Across {summary.data.total_accounts}{" "}
-                  {summary.data.total_accounts === 1 ? "account" : "accounts"}
-                </p>
-              )}
-            </div>
-            {summary.data?.change_percentage != null && (
-              <div className="flex items-center space-x-2 bg-surface-container-low px-4 py-2 rounded-lg border border-outline-variant/40">
-                <span className="material-symbols-outlined text-primary text-sm">
-                  {summary.data.change_percentage >= 0
-                    ? "trending_up"
-                    : "trending_down"}
-                </span>
-                <span className="text-sm font-medium text-primary">
-                  {summary.data.change_percentage >= 0 ? "+" : ""}
-                  {summary.data.change_percentage.toFixed(1)}%{" "}
-                  <span className="text-on-surface-variant/60 font-normal ml-1">
-                    vs last month
-                  </span>
-                </span>
-              </div>
-            )}
+      <PageHeader
+        title={`${greeting}${user?.first_name ? `, ${user.first_name}` : ""}`}
+        description="Where your money stands this month."
+        actions={
+          <>
+            <Link href="/app/transactions" className="ui-btn ui-btn-secondary">
+              View transactions
+            </Link>
+            <button onClick={() => openVoice()} className="ui-btn ui-btn-primary">
+              <span className="material-symbols-outlined">mic</span>
+              Log an expense
+            </button>
+          </>
+        }
+      />
+
+      {/* Stats strip: one panel, cells split by hairlines */}
+      <section className="ui-panel mb-6 grid grid-cols-1 divide-y divide-outline-variant sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {stats.map((s) => (
+          <div key={s.label} className="px-4 py-4">
+            <p className="ui-label">{s.label}</p>
+            <p className="ui-num mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-on-surface">
+              {s.value}
+            </p>
+            {s.meta && <p className="ui-meta ui-num mt-1">{s.meta}</p>}
           </div>
+        ))}
+      </section>
 
-          {/* Income / Expenses (this month, computed client-side) */}
-          <div className="grid grid-cols-2 gap-6">
-            <div className="bg-surface-container-low p-5 rounded-xl border border-outline-variant/30">
-              <div className="flex items-center space-x-3 mb-2">
-                <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-primary text-lg">
-                    arrow_downward
-                  </span>
-                </div>
-                <span className="text-xs text-on-surface-variant uppercase tracking-widest font-label">
-                  Income (this month)
-                </span>
-              </div>
-              <p className="text-2xl font-headline font-semibold text-on-surface">
-                {month.loading
-                  ? "…"
-                  : formatCurrency(monthIncome, currency)}
-              </p>
-            </div>
-            <div className="bg-surface-container-low p-5 rounded-xl border border-outline-variant/30">
-              <div className="flex items-center space-x-3 mb-2">
-                <div className="w-8 h-8 rounded-full bg-error/10 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-error text-lg">
-                    arrow_upward
-                  </span>
-                </div>
-                <span className="text-xs text-on-surface-variant uppercase tracking-widest font-label">
-                  Expenses (this month)
-                </span>
-              </div>
-              <p className="text-2xl font-headline font-semibold text-on-surface">
-                {month.loading
-                  ? "…"
-                  : formatCurrency(monthExpense, currency)}
-              </p>
-            </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        {/* Recent activity */}
+        <section className="ui-panel min-w-0">
+          <div className="ui-panel-header">
+            <h2 className="ui-panel-title">Recent activity</h2>
+            <Link href="/app/transactions" className="ui-btn ui-btn-ghost ui-btn-sm">
+              View all
+            </Link>
           </div>
-        </section>
-
-        {/* AI insight rail — sits next to Financial Snapshot on desktop,
-            stacks below on mobile. Shows the single most-relevant insight;
-            the full multi-card panel lives on /analytics. */}
-        <div className="col-span-12 lg:col-span-4">
-          <InsightsFeedCard refreshKey={refreshTick} limit={1} />
-        </div>
-      </div>
-
-      <BudgetProgressCard refreshKey={refreshTick} />
-
-      {/* Recent Activity */}
-      <section>
-        <div className="flex justify-between items-center mb-8">
-          <h2 className="text-2xl font-headline font-bold text-on-surface">
-            Recent Activity
-          </h2>
-        </div>
-        <div className="bg-surface rounded-xl overflow-hidden border border-outline-variant/30">
           {recent.loading ? (
-            <div className="p-10 text-center text-on-surface-variant text-sm">
-              Loading…
-            </div>
+            <p className="ui-meta px-4 py-6">Loading…</p>
           ) : recent.error ? (
-            <div className="p-10 text-center text-error text-sm">
-              {recent.error}
-            </div>
+            <p className="px-4 py-6 text-[13px] text-error">{recent.error}</p>
           ) : !recent.data || recent.data.length === 0 ? (
-            <div className="p-12 text-center">
-              <span className="material-symbols-outlined text-outline text-4xl mb-3 block">
-                receipt_long
-              </span>
-              <p className="text-on-surface font-medium mb-1">No transactions yet</p>
-              <p className="text-on-surface-variant text-sm">
+            <div className="px-4 py-10 text-center">
+              <p className="text-[14px] font-medium">No transactions yet</p>
+              <p className="ui-meta mt-1">
                 Your activity will show up here once you log your first transaction.
               </p>
             </div>
           ) : (
-            recent.data.map((tx) => {
-              const isExpense = tx.transaction_type === "expense";
-              const sign = isExpense ? "-" : "+";
-              const amount = `${sign}${formatCurrency(tx.amount, currency)}`;
-              return (
-                <div
-                  key={tx.id}
-                  className="flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors cursor-pointer group"
-                >
-                  <div className="flex items-center space-x-5">
-                    <div className="w-12 h-12 rounded-xl bg-surface-container-highest flex items-center justify-center group-hover:bg-surface-container transition-colors">
-                      <span className="material-symbols-outlined text-on-surface-variant">
-                        {pickIcon(tx.category?.name, tx.transaction_type)}
-                      </span>
-                    </div>
-                    <div>
-                      <p className="font-headline font-semibold text-on-surface">
+            <ul className="ui-list">
+              {recent.data.map((tx) => {
+                const isExpense = tx.transaction_type === "expense";
+                const amount = `${isExpense ? "−" : "+"}${formatCurrency(tx.amount, currency)}`;
+                return (
+                  <li key={tx.id} className="ui-row ui-row-hover">
+                    <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+                      {pickIcon(tx.category?.name, tx.transaction_type)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px] font-medium text-on-surface">
                         {tx.merchant_name}
                       </p>
-                      <p className="text-xs text-on-surface-variant uppercase tracking-widest font-medium flex items-center gap-3">
+                      <div className="ui-meta mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                         <Tooltip
                           label={formatExact(tx.occurred_at, timezone)}
                           className="cursor-pointer"
                         >
-                          {(tx.category?.name ?? tx.transaction_type)} &bull;{" "}
+                          {tx.category?.name ?? "Uncategorized"} ·{" "}
                           {relativeTime(tx.occurred_at)}
                         </Tooltip>
                         {tx.recurring_transaction_id && (
                           <span
                             data-testid="recent-recurring-badge"
                             title="Created by a recurring rule"
-                            className="inline-flex items-center gap-1 text-primary normal-case tracking-wide cursor-pointer"
+                            className="ui-chip"
                           >
-                            <span
-                              className="material-symbols-outlined text-[13px]"
-                              style={{ fontVariationSettings: "'FILL' 1" }}
-                            >
-                              event_repeat
-                            </span>
+                            <span className="material-symbols-outlined">event_repeat</span>
                             Recurring
                           </span>
                         )}
+                        {tx.voice_call_id && (
+                          <CallBadge callId={tx.voice_call_id} testId="recent-call-badge" />
+                        )}
                         {tx.distribution && (
                           <Tooltip
-                            label={describeDistribution(
-                              tx.distribution,
-                              currency,
-                            )}
+                            label={describeDistribution(tx.distribution, currency)}
                             className="cursor-pointer"
                           >
-                            <span
-                              data-testid="recent-distributed-badge"
-                              className="inline-flex items-center gap-1 text-primary normal-case tracking-wide"
-                            >
-                              <span
-                                className="material-symbols-outlined text-[13px]"
-                                style={{ fontVariationSettings: "'FILL' 1" }}
-                              >
-                                splitscreen
-                              </span>
+                            <span data-testid="recent-distributed-badge" className="ui-chip">
+                              <span className="material-symbols-outlined">splitscreen</span>
                               Distributed
                             </span>
                           </Tooltip>
                         )}
-                      </p>
+                      </div>
                     </div>
-                  </div>
-                  <p
-                    className={`text-lg font-headline font-bold ${isExpense ? "text-error" : "text-primary"}`}
-                  >
-                    {amount}
-                  </p>
-                </div>
-              );
-            })
+                    <p
+                      className={`ui-num text-[14px] font-medium ${isExpense ? "text-on-surface" : "text-primary"}`}
+                    >
+                      {amount}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
           )}
+        </section>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          <InsightsFeedCard refreshKey={refreshTick} limit={2} />
+          <BudgetProgressCard refreshKey={refreshTick} />
         </div>
-      </section>
+      </div>
     </div>
   );
 }

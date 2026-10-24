@@ -67,45 +67,27 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
   if (!loading && items.length === 0) return null;
 
   return (
-    <section
-      data-testid="insights-feed"
-      className="bg-surface-container rounded-[1.5rem] p-6 h-full flex flex-col"
-    >
-      <header className="flex items-center justify-between mb-4">
-        <div>
-          <h3 className="text-sm font-bold uppercase tracking-widest text-primary">
-            AI Insights
-          </h3>
-          {refreshing && (
-            <p
-              data-testid="insights-feed-refreshing"
-              className="text-[10px] text-on-surface-variant/60 mt-0.5"
-            >
-              Refreshing in the background…
-            </p>
-          )}
-        </div>
+    <section data-testid="insights-feed" className="ui-panel flex h-full flex-col">
+      <header className="ui-panel-header">
+        <h2 className="ui-panel-title">Insights</h2>
+        {refreshing && (
+          <span data-testid="insights-feed-refreshing" className="ui-meta !text-[12px]">
+            Refreshing…
+          </span>
+        )}
       </header>
       {loading ? (
-        <p className="text-sm text-on-surface-variant">Loading…</p>
+        <p className="ui-meta px-4 py-4">Loading…</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="ui-list">
           {items.map((i) => (
-            <li
-              key={i.id}
-              data-testid="insight-feed-item"
-              className="flex gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant/40"
-            >
-              <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                <span className="material-symbols-outlined text-base">
-                  {ICON_FOR_TYPE[i.insight_type] ?? "lightbulb"}
-                </span>
-              </div>
+            <li key={i.id} data-testid="insight-feed-item" className="ui-row items-start">
+              <span className="material-symbols-outlined mt-px text-[18px] text-on-surface-variant">
+                {ICON_FOR_TYPE[i.insight_type] ?? "lightbulb"}
+              </span>
               <div className="min-w-0">
-                <p className="text-sm font-semibold truncate">{i.title}</p>
-                <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
-                  {i.description}
-                </p>
+                <p className="truncate text-[14px] font-medium">{i.title}</p>
+                <p className="ui-meta mt-0.5 leading-relaxed">{i.description}</p>
               </div>
             </li>
           ))}

@@ -1,0 +1,274 @@
+/* ──────────────────────────────────────────────────────────────────────
+   Landing page only. Clean SaaS language: Manrope throughout, an
+   off-white page framed by hairline rules, white panels, black
+   small-radius buttons with an emerald arrow chip, and soft
+   atmospheric gradients behind product mocks. Scoped under `.fl` so the
+   app keeps its own theme tokens.
+   ────────────────────────────────────────────────────────────────────── */
+
+.fl {
+  --fl-bg: #f4f3ef;
+  --fl-panel: #ffffff;
+  --fl-ink: #121212;
+  --fl-ink-2: #4d4d4d;
+  --fl-ink-3: #8b8a85;
+  --fl-line: #e2e0da;
+  --fl-accent: #0e9f6e;
+  --fl-accent-soft: #e4f4ec;
+  --fl-on-ink: #ffffff;
+  --fl-announce: #121212;
+  --fl-warn: #d97706;
+  --fl-warn-soft: #fdf3e3;
+  --fl-warn-ink: #9a5a00;
+  --fl-mock-shadow: 0 0 0 1px rgba(18, 18, 18, 0.06),
+    0 24px 60px -24px rgba(30, 40, 30, 0.28);
+  --fl-ease: cubic-bezier(0.32, 0.72, 0, 1);
+
+  background: var(--fl-bg);
+  color: var(--fl-ink);
+  font-family: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Root layout paints the app's dark theme on <body>; match the page so
+   overscroll doesn't flash a dark band. */
+body:has(.fl) {
+  background: #f4f3ef;
+}
+
+/* Dark: <html class="dark"> comes from the app's theme bootstrap, so
+   the landing follows the same System / Light / Dark choice. */
+.dark .fl {
+  --fl-bg: #0f0f0e;
+  --fl-panel: #161615;
+  --fl-ink: #edebe6;
+  --fl-ink-2: #a8a6a0;
+  --fl-ink-3: #77756f;
+  --fl-line: #2a2927;
+  --fl-accent: #34d399;
+  --fl-accent-soft: rgba(52, 211, 153, 0.12);
+  --fl-on-ink: #0f0f0e;
+  --fl-announce: #1d1d1b;
+  --fl-warn: #f59e0b;
+  --fl-warn-soft: rgba(245, 158, 11, 0.12);
+  --fl-warn-ink: #fbbf24;
+  --fl-mock-shadow: 0 0 0 1px rgba(237, 235, 230, 0.08),
+    0 24px 60px -24px rgba(0, 0, 0, 0.7);
+}
+html.dark body:has(.fl) {
+  background: #0f0f0e;
+}
+
+/* Headings: medium weight, tight tracking. */
+.fl-h1,
+.fl-h2,
+.fl-h3 {
+  font-weight: 500;
+  color: var(--fl-ink);
+}
+.fl-h1 {
+  font-size: clamp(2.6rem, 5.4vw, 4.25rem);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+.fl-h2 {
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.fl-h3 {
+  font-size: clamp(1.4rem, 2vw, 1.6rem);
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+/* First half of a two-tone heading. */
+.fl-mute {
+  color: var(--fl-ink-3);
+}
+
+.fl-lead {
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--fl-ink-2);
+}
+
+.fl-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 13.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fl-ink-2);
+}
+
+/* Buttons: small radius, black primary with an accent arrow chip. */
+.fl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem 0.6rem 1.1rem;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  transition: background-color 0.4s var(--fl-ease), transform 0.4s var(--fl-ease),
+    border-color 0.4s var(--fl-ease);
+}
+.fl-btn:active {
+  transform: scale(0.98);
+}
+.fl-btn-primary {
+  background: var(--fl-ink);
+  color: var(--fl-on-ink);
+}
+.fl-btn-primary:hover {
+  opacity: 0.88;
+}
+.fl-btn-outline {
+  padding-right: 1.1rem;
+  background: var(--fl-panel);
+  color: var(--fl-ink);
+  border: 1px solid var(--fl-line);
+}
+.fl-btn-outline:hover {
+  border-color: var(--fl-ink-3);
+}
+.fl-chip {
+  display: inline-flex;
+  width: 1.4rem;
+  height: 1.4rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--fl-accent);
+  color: var(--fl-bg);
+  transition: transform 0.4s var(--fl-ease);
+}
+.fl-btn:hover .fl-chip {
+  transform: translateX(2px);
+}
+
+/* Underlined text link with a trailing arrow. */
+.fl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--fl-ink);
+}
+.fl-link > span:first-child {
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 1px;
+}
+.fl-link svg {
+  transition: transform 0.4s var(--fl-ease);
+}
+.fl-link:hover svg {
+  transform: translateX(3px);
+}
+
+/* Soft atmospheres behind product mocks (gradients only, no artwork). */
+.fl-air-sage {
+  background: radial-gradient(120% 70% at 20% 100%, #b9cdb4 0%, transparent 60%),
+    radial-gradient(90% 60% at 85% 95%, #cfdcc4 0%, transparent 60%),
+    linear-gradient(180deg, #e3e9e4 0%, #eef0ea 55%, #f3f1ea 100%);
+}
+.fl-air-sky {
+  background: radial-gradient(80% 60% at 75% 10%, #ffffff 0%, transparent 60%),
+    linear-gradient(180deg, #bcd9e8 0%, #d9eaf1 55%, #eef4f3 100%);
+}
+.fl-air-sand {
+  background: radial-gradient(90% 60% at 20% 15%, #fff7e8 0%, transparent 60%),
+    linear-gradient(180deg, #e9dcc3 0%, #f1e8d8 60%, #f6f1e7 100%);
+}
+.fl-air-dusk {
+  background: radial-gradient(90% 60% at 80% 20%, #ffffff 0%, transparent 55%),
+    linear-gradient(180deg, #d6d3e6 0%, #e6e3ef 55%, #f2f0f4 100%);
+}
+
+/* Same atmospheres at night: deep tints, low glow. */
+.dark .fl-air-sage {
+  background: radial-gradient(120% 70% at 20% 100%, rgba(52, 211, 153, 0.16) 0%, transparent 60%),
+    radial-gradient(90% 60% at 85% 95%, rgba(110, 160, 110, 0.14) 0%, transparent 60%),
+    linear-gradient(180deg, #121513 0%, #111311 55%, #0f0f0e 100%);
+}
+.dark .fl-air-sky {
+  background: radial-gradient(80% 60% at 75% 10%, rgba(120, 180, 220, 0.18) 0%, transparent 60%),
+    linear-gradient(180deg, #111820 0%, #10141a 55%, #0f1012 100%);
+}
+.dark .fl-air-sand {
+  background: radial-gradient(90% 60% at 20% 15%, rgba(230, 180, 110, 0.14) 0%, transparent 60%),
+    linear-gradient(180deg, #19150f 0%, #15130f 60%, #10100e 100%);
+}
+.dark .fl-air-dusk {
+  background: radial-gradient(90% 60% at 80% 20%, rgba(170, 160, 230, 0.16) 0%, transparent 55%),
+    linear-gradient(180deg, #15141d 0%, #121119 55%, #0f0f12 100%);
+}
+
+/* Product mock surfaces. */
+.fl-mock {
+  border-radius: 12px;
+  background: var(--fl-panel);
+  box-shadow: var(--fl-mock-shadow);
+}
+
+/* Scroll reveal: a short fade-up. Toggled by <LandingFx>. */
+.fl-reveal {
+  opacity: 0;
+  transform: translate3d(0, 1.5rem, 0);
+  transition: opacity 0.8s var(--fl-ease), transform 0.9s var(--fl-ease);
+}
+.fl-reveal.is-revealed {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes fl-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.75rem, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fl-turn {
+  opacity: 0;
+  animation: fl-rise 0.7s var(--fl-ease) both;
+}
+
+@keyframes fl-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.fl-bar {
+  transform-origin: center;
+  animation: fl-bar 1.2s var(--fl-ease) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-reveal,
+  .fl-turn {
+    opacity: 1;
+    transform: none;
+    animation: none;
+    transition: none;
+  }
+  .fl-bar {
+    animation: none;
+  }
+}
+
+/* Logo tile: lift it off the near-black page in dark mode. */
+.dark .fl-brand-tile {
+  fill: #262624;
+}

@@ -16,7 +16,9 @@ import {
 } from "@fivo/api";
 import { useEffect, useState } from "react";
 
+import { CallBadge } from "@/components/call-badge";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
+import { PageHeader } from "@/components/page-header";
 import { Tooltip } from "@/components/tooltip";
 import { useUser } from "@/components/user-provider";
 import { useVoice } from "@/components/voice-provider";
@@ -31,6 +33,13 @@ import {
 
 const ALL_FILTER_ID = "all";
 const DEFAULT_CATEGORY_LIMIT = 4;
+
+// Toolbar toggle buttons: bordered secondary at rest, a subtle filled +
+// darker-border state when selected (the one primary is reserved for the
+// page's main action).
+const TOGGLE_BASE = "ui-btn ui-btn-secondary";
+const TOGGLE_IDLE = "text-on-surface-variant hover:text-on-surface";
+const TOGGLE_ACTIVE = "border-outline bg-surface-container-high text-on-surface";
 
 interface Filters {
   q: string;
@@ -152,28 +161,64 @@ export default function TransactionsPage() {
   const groups = txList.data?.groups ?? [];
   const isEmpty = !txList.loading && !txList.error && groups.length === 0;
 
-  return (
-    <div className="max-w-6xl mx-auto">
-      {/* Header */}
-      <section className="mb-12">
-        <h2 className="text-5xl font-extrabold font-headline text-on-surface mb-2 tracking-tight">
-          History
-        </h2>
-        <p className="text-on-surface-variant text-lg">
-          Your financial footprint across the digital landscape.
-        </p>
-      </section>
+  const inputCls = "ui-input";
+  const filterInput = (patch: Partial<Filters>) =>
+    setFilters({ ...filters, ...patch });
 
-      {/* Filters */}
-      <section className="mb-10 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+  return (
+    <div className="mx-auto max-w-6xl">
+      <PageHeader
+        title="Transactions"
+        description="Everything you've spent and earned, grouped by day."
+        actions={
+          <button
+            type="button"
+            disabled={exporting}
+            data-testid="tx-export-csv"
+            title="Download the transactions matching your current filters as CSV"
+            onClick={async () => {
+              setExportError(null);
+              setExporting(true);
+              try {
+                await downloadTransactionsCsv({
+                  date_from: filters.date_from || undefined,
+                  date_to: filters.date_to || undefined,
+                });
+              } catch (err) {
+                setExportError(
+                  err instanceof ApiError ? err.message : "Download failed",
+                );
+              } finally {
+                setExporting(false);
+              }
+            }}
+            className="ui-btn ui-btn-secondary"
+          >
+            <span className="material-symbols-outlined">download</span>
+            {exporting ? "Generating…" : "Download CSV"}
+          </button>
+        }
+      />
+
+      {exportError && (
+        <p
+          className="-mt-3 mb-4 text-right text-[13px] text-error"
+          data-testid="tx-export-error"
+        >
+          {exportError}
+        </p>
+      )}
+
+      {/* Toolbar: category toggles + advanced filter toggle */}
+      <section className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             key={ALL_FILTER_ID}
+            type="button"
             onClick={() => setActiveFilter(ALL_FILTER_ID)}
-            className={`px-6 py-2.5 rounded-full font-medium text-sm transition-all cursor-pointer ${
-              activeFilter === ALL_FILTER_ID
-                ? "bg-primary text-on-primary font-semibold shadow-lg shadow-primary/20"
-                : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+            aria-pressed={activeFilter === ALL_FILTER_ID}
+            className={`${TOGGLE_BASE} ${
+              activeFilter === ALL_FILTER_ID ? TOGGLE_ACTIVE : TOGGLE_IDLE
             }`}
           >
             All
@@ -181,11 +226,11 @@ export default function TransactionsPage() {
           {filterCategories.map((cat) => (
             <button
               key={cat.id}
+              type="button"
               onClick={() => setActiveFilter(cat.id)}
-              className={`px-6 py-2.5 rounded-full font-medium text-sm transition-all cursor-pointer ${
-                activeFilter === cat.id
-                  ? "bg-primary text-on-primary font-semibold shadow-lg shadow-primary/20"
-                  : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+              aria-pressed={activeFilter === cat.id}
+              className={`${TOGGLE_BASE} ${
+                activeFilter === cat.id ? TOGGLE_ACTIVE : TOGGLE_IDLE
               }`}
             >
               {cat.name}
@@ -193,20 +238,20 @@ export default function TransactionsPage() {
           ))}
         </div>
         <button
+          type="button"
           onClick={() => setAdvancedOpen((o) => !o)}
           data-testid="tx-advanced-toggle"
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border transition-all cursor-pointer ${
-            advancedOpen || filterCount > 0
-              ? "bg-primary/10 border-primary/40 text-primary"
-              : "border-outline-variant/30 text-on-surface-variant hover:bg-surface-container-low"
+          aria-expanded={advancedOpen}
+          className={`${TOGGLE_BASE} ${
+            advancedOpen || filterCount > 0 ? TOGGLE_ACTIVE : TOGGLE_IDLE
           }`}
         >
-          <span className="material-symbols-outlined text-sm">filter_list</span>
-          <span className="text-sm font-medium">Advanced Filters</span>
+          <span className="material-symbols-outlined">filter_list</span>
+          Filters
           {filterCount > 0 && (
             <span
               data-testid="tx-filter-count"
-              className="inline-flex items-center justify-center bg-primary text-on-primary text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1"
+              className="ui-num inline-flex h-[18px] min-w-[18px] items-center justify-center rounded bg-on-surface px-1 text-[11px] font-semibold text-surface"
             >
               {filterCount}
             </span>
@@ -216,34 +261,28 @@ export default function TransactionsPage() {
 
       {/* Advanced filter panel */}
       {advancedOpen && (
-        <section
-          data-testid="tx-advanced-panel"
-          className="bg-surface-container rounded-xl p-6 border border-outline-variant/40"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <section data-testid="tx-advanced-panel" className="ui-panel mb-6">
+          <div className="grid grid-cols-1 gap-4 px-4 py-4 md:grid-cols-2 lg:grid-cols-3">
             <FilterField label="Search">
               <input
                 type="text"
                 value={filters.q}
-                onChange={(e) =>
-                  setFilters({ ...filters, q: e.target.value })
-                }
+                onChange={(e) => filterInput({ q: e.target.value })}
                 placeholder="Merchant or description…"
                 data-testid="tx-filter-q"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface focus:ring-2 focus:ring-primary/40 outline-none text-sm"
+                className={inputCls}
               />
             </FilterField>
             <FilterField label="Type">
               <select
                 value={filters.transaction_type}
                 onChange={(e) =>
-                  setFilters({
-                    ...filters,
+                  filterInput({
                     transaction_type: e.target.value as Filters["transaction_type"],
                   })
                 }
                 data-testid="tx-filter-type"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface text-sm"
+                className={inputCls}
               >
                 <option value="">Any</option>
                 <option value="expense">Expense</option>
@@ -254,13 +293,12 @@ export default function TransactionsPage() {
               <select
                 value={filters.payment_method}
                 onChange={(e) =>
-                  setFilters({
-                    ...filters,
+                  filterInput({
                     payment_method: e.target.value as Filters["payment_method"],
                   })
                 }
                 data-testid="tx-filter-payment"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface text-sm"
+                className={inputCls}
               >
                 <option value="">Any</option>
                 <option value="card">Card</option>
@@ -274,35 +312,28 @@ export default function TransactionsPage() {
               <input
                 type="date"
                 value={filters.date_from}
-                onChange={(e) =>
-                  setFilters({ ...filters, date_from: e.target.value })
-                }
+                onChange={(e) => filterInput({ date_from: e.target.value })}
                 data-testid="tx-filter-date-from"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface text-sm"
+                className={inputCls}
               />
             </FilterField>
             <FilterField label="To">
               <input
                 type="date"
                 value={filters.date_to}
-                onChange={(e) =>
-                  setFilters({ ...filters, date_to: e.target.value })
-                }
+                onChange={(e) => filterInput({ date_to: e.target.value })}
                 data-testid="tx-filter-date-to"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface text-sm"
+                className={inputCls}
               />
             </FilterField>
             <FilterField label="Status">
               <select
                 value={filters.status}
                 onChange={(e) =>
-                  setFilters({
-                    ...filters,
-                    status: e.target.value as Filters["status"],
-                  })
+                  filterInput({ status: e.target.value as Filters["status"] })
                 }
                 data-testid="tx-filter-status"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface text-sm"
+                className={inputCls}
               >
                 <option value="">Any</option>
                 <option value="completed">Completed</option>
@@ -318,11 +349,9 @@ export default function TransactionsPage() {
                 min="0"
                 step="0.01"
                 value={filters.amount_min}
-                onChange={(e) =>
-                  setFilters({ ...filters, amount_min: e.target.value })
-                }
+                onChange={(e) => filterInput({ amount_min: e.target.value })}
                 data-testid="tx-filter-amount-min"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface tabular-nums text-sm"
+                className={`${inputCls} ui-num`}
               />
             </FilterField>
             <FilterField label="Max amount">
@@ -332,11 +361,9 @@ export default function TransactionsPage() {
                 min="0"
                 step="0.01"
                 value={filters.amount_max}
-                onChange={(e) =>
-                  setFilters({ ...filters, amount_max: e.target.value })
-                }
+                onChange={(e) => filterInput({ amount_max: e.target.value })}
                 data-testid="tx-filter-amount-max"
-                className="w-full bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface tabular-nums text-sm"
+                className={`${inputCls} ui-num`}
               />
             </FilterField>
             <FilterField label="Sort by">
@@ -344,13 +371,10 @@ export default function TransactionsPage() {
                 <select
                   value={filters.sort_by}
                   onChange={(e) =>
-                    setFilters({
-                      ...filters,
-                      sort_by: e.target.value as Filters["sort_by"],
-                    })
+                    filterInput({ sort_by: e.target.value as Filters["sort_by"] })
                   }
                   data-testid="tx-filter-sort-by"
-                  className="flex-1 bg-surface-container-high border border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface text-sm"
+                  className={`${inputCls} flex-1`}
                 >
                   <option value="occurred_at">Date</option>
                   <option value="amount">Amount</option>
@@ -359,19 +383,18 @@ export default function TransactionsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    setFilters({
-                      ...filters,
+                    filterInput({
                       sort_order:
                         filters.sort_order === "asc" ? "desc" : "asc",
                     })
                   }
                   data-testid="tx-filter-sort-order"
-                  className="px-3 rounded-lg bg-surface-container-high border border-outline-variant/50 text-on-surface text-sm"
+                  className="ui-btn ui-btn-secondary w-8 px-0"
                   title={
                     filters.sort_order === "asc" ? "Ascending" : "Descending"
                   }
                 >
-                  <span className="material-symbols-outlined text-base">
+                  <span className="material-symbols-outlined">
                     {filters.sort_order === "asc"
                       ? "arrow_upward"
                       : "arrow_downward"}
@@ -382,12 +405,12 @@ export default function TransactionsPage() {
           </div>
 
           {filterCount > 0 && (
-            <div className="flex justify-end mt-4">
+            <div className="flex justify-end border-t border-outline-variant px-4 py-2">
               <button
                 type="button"
                 onClick={() => setFilters(EMPTY_FILTERS)}
                 data-testid="tx-filter-clear"
-                className="text-xs uppercase font-bold tracking-widest text-on-surface-variant hover:text-error transition"
+                className="ui-btn ui-btn-ghost ui-btn-sm"
               >
                 Clear all filters
               </button>
@@ -396,25 +419,22 @@ export default function TransactionsPage() {
         </section>
       )}
 
-      {/* Transaction List */}
-      <div className="space-y-12">
+      {/* Transaction list */}
+      <div className="flex flex-col gap-6">
         {txList.loading ? (
-          <div className="p-10 text-center text-on-surface-variant text-sm">
-            Loading…
+          <div className="ui-panel">
+            <p className="ui-meta px-4 py-6">Loading…</p>
           </div>
         ) : txList.error ? (
-          <div className="p-10 text-center text-error text-sm">
-            {txList.error}
+          <div className="ui-panel">
+            <p className="px-4 py-6 text-[13px] text-error">{txList.error}</p>
           </div>
         ) : isEmpty ? (
-          <div className="p-12 text-center">
-            <span className="material-symbols-outlined text-outline text-4xl mb-3 block">
-              receipt_long
-            </span>
-            <p className="text-on-surface font-medium mb-1">
+          <div className="ui-panel px-4 py-10 text-center">
+            <p className="text-[14px] font-medium text-on-surface">
               No transactions yet
             </p>
-            <p className="text-on-surface-variant text-sm">
+            <p className="ui-meta mt-1">
               Your activity will show up here once you log your first
               transaction.
             </p>
@@ -436,54 +456,10 @@ export default function TransactionsPage() {
         )}
       </div>
 
-      {/* Footer row — real AI insight on the left, working CSV export on
-          the right. The "Coming soon" placeholder used to live here. */}
-      <div className="mt-16 grid grid-cols-12 gap-6">
-        <div className="col-span-12 lg:col-span-8">
-          <InsightsFeedCard refreshKey={refreshTick} limit={2} />
-        </div>
-        <div className="col-span-12 lg:col-span-4 p-8 rounded-3xl bg-surface-container-highest flex flex-col justify-center items-center text-center border border-outline-variant/40">
-          <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6">
-            <span className="material-symbols-outlined text-primary text-3xl">
-              download
-            </span>
-          </div>
-          <h4 className="text-xl font-bold font-headline mb-2">
-            Export Statements
-          </h4>
-          <p className="text-on-surface-variant text-sm mb-6 px-4">
-            Download the transactions matching your current filters as CSV.
-          </p>
-          <button
-            type="button"
-            disabled={exporting}
-            data-testid="tx-export-csv"
-            onClick={async () => {
-              setExportError(null);
-              setExporting(true);
-              try {
-                await downloadTransactionsCsv({
-                  date_from: filters.date_from || undefined,
-                  date_to: filters.date_to || undefined,
-                });
-              } catch (err) {
-                setExportError(
-                  err instanceof ApiError ? err.message : "Download failed",
-                );
-              } finally {
-                setExporting(false);
-              }
-            }}
-            className="w-full py-3 rounded-2xl bg-primary text-on-primary font-semibold hover:opacity-90 disabled:opacity-40 transition-all cursor-pointer"
-          >
-            {exporting ? "Generating…" : "Download CSV"}
-          </button>
-          {exportError && (
-            <p className="text-xs text-error mt-3" data-testid="tx-export-error">
-              {exportError}
-            </p>
-          )}
-        </div>
+      {/* Footer — AI insights about this activity. CSV export lives in
+          the page header. */}
+      <div className="mt-6">
+        <InsightsFeedCard refreshKey={refreshTick} limit={2} />
       </div>
 
       {editingTx && (
@@ -533,41 +509,28 @@ function TransactionGroup({
   onDelete: (tx: TransactionResponse) => void | Promise<void>;
 }) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-4">
-        <h3 className="text-sm font-bold text-outline uppercase tracking-widest font-label">
-          {label}
-        </h3>
-        <div className="flex-1 h-[1px] bg-outline-variant/40" />
-      </div>
-      <div className="grid gap-2">
-        {transactions.map((tx) => {
-          const isExpense = tx.transaction_type === "expense";
-          const sign = isExpense ? "- " : "+ ";
-          const amount = `${sign}${formatCurrency(tx.amount, currency)}`;
-          const icon = pickIcon(tx.category?.name, tx.transaction_type);
-          const detailLeft = tx.category?.name ?? tx.transaction_type;
-          const detail = `${detailLeft} • ${formatTime(tx.occurred_at, timezone)}`;
-          const exactStamp = formatExact(tx.occurred_at, timezone);
-          return (
-            <div
-              key={tx.id}
-              className="group flex items-center justify-between p-4 rounded-2xl bg-surface-container-lowest hover:bg-surface-container-low transition-all border border-transparent hover:border-outline-variant/50"
-            >
-              <div className="flex items-center gap-5">
-                <div className="w-12 h-12 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant">
-                  <span
-                    className="material-symbols-outlined"
-                    style={{ fontVariationSettings: "'FILL' 1" }}
-                  >
-                    {icon}
-                  </span>
-                </div>
-                <div>
-                  <h4 className="text-on-surface font-semibold text-base font-headline">
+    <section>
+      <h3 className="ui-label mb-2">{label}</h3>
+      <div className="ui-panel">
+        <ul className="ui-list">
+          {transactions.map((tx) => {
+            const isExpense = tx.transaction_type === "expense";
+            const sign = isExpense ? "−" : "+";
+            const amount = `${sign}${formatCurrency(tx.amount, currency)}`;
+            const icon = pickIcon(tx.category?.name, tx.transaction_type);
+            const detailLeft = tx.category?.name ?? "Uncategorized";
+            const detail = `${detailLeft} · ${formatTime(tx.occurred_at, timezone)}`;
+            const exactStamp = formatExact(tx.occurred_at, timezone);
+            return (
+              <li key={tx.id} className="group ui-row ui-row-hover">
+                <span className="material-symbols-outlined shrink-0 text-[18px] text-on-surface-variant">
+                  {icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-medium text-on-surface">
                     {tx.merchant_name}
-                  </h4>
-                  <p className="text-xs text-on-surface-variant flex items-center gap-3 mt-0.5">
+                  </p>
+                  <div className="ui-meta mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                     <Tooltip label={exactStamp} className="cursor-pointer">
                       {detail}
                     </Tooltip>
@@ -575,75 +538,66 @@ function TransactionGroup({
                       <span
                         data-testid="tx-recurring-badge"
                         title="Created by a recurring rule"
-                        className="inline-flex items-center gap-1 text-primary font-semibold tracking-wide cursor-pointer"
+                        className="ui-chip cursor-pointer"
                       >
-                        <span
-                          className="material-symbols-outlined text-[13px]"
-                          style={{ fontVariationSettings: "'FILL' 1" }}
-                        >
+                        <span className="material-symbols-outlined">
                           event_repeat
                         </span>
                         Recurring
                       </span>
+                    )}
+                    {tx.voice_call_id && (
+                      <CallBadge callId={tx.voice_call_id} testId="tx-call-badge" />
                     )}
                     {tx.distribution && (
                       <Tooltip
                         label={describeDistribution(tx.distribution, currency)}
                         className="cursor-pointer"
                       >
-                        <span
-                          data-testid="tx-distributed-badge"
-                          className="inline-flex items-center gap-1 text-primary font-semibold tracking-wide"
-                        >
-                          <span
-                            className="material-symbols-outlined text-[13px]"
-                            style={{ fontVariationSettings: "'FILL' 1" }}
-                          >
+                        <span data-testid="tx-distributed-badge" className="ui-chip">
+                          <span className="material-symbols-outlined">
                             splitscreen
                           </span>
                           Distributed
                         </span>
                       </Tooltip>
                     )}
-                  </p>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-8">
-                <span className="px-3 py-1 rounded-lg bg-surface-container-highest text-outline text-[10px] font-bold tracking-wider uppercase">
+                <span className="ui-chip hidden shrink-0 sm:inline-flex">
                   {tx.payment_method}
                 </span>
-                <div className="text-right w-32">
-                  <p
-                    className={`text-lg font-bold font-headline tracking-tight ${
-                      isExpense ? "text-error" : "text-primary"
-                    }`}
-                  >
-                    {amount}
-                  </p>
-                </div>
-                <div className="relative" data-tx-row-menu>
+                <p
+                  className={`ui-num w-28 shrink-0 text-right text-[14px] font-medium ${
+                    isExpense ? "text-on-surface" : "text-primary"
+                  }`}
+                >
+                  {amount}
+                </p>
+                <div className="relative shrink-0" data-tx-row-menu>
                   <button
                     type="button"
                     data-testid={`tx-menu-${tx.id}`}
+                    aria-label="Transaction actions"
                     onClick={(e) => {
                       e.stopPropagation();
                       setMenuFor(menuFor === tx.id ? null : tx.id);
                     }}
-                    className={`p-2 transition-opacity cursor-pointer ${
+                    className={`ui-btn ui-btn-ghost ui-btn-sm w-7 px-0 transition-opacity ${
                       menuFor === tx.id
                         ? "opacity-100"
-                        : "opacity-0 group-hover:opacity-100"
+                        : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                     }`}
                   >
-                    <span className="material-symbols-outlined text-outline hover:text-primary">
-                      more_vert
+                    <span className="material-symbols-outlined text-[18px]">
+                      more_horiz
                     </span>
                   </button>
                   {menuFor === tx.id && (
                     <div
                       role="menu"
                       data-testid={`tx-menu-popover-${tx.id}`}
-                      className="absolute right-0 top-10 z-10 w-36 rounded-xl bg-surface-container-high border border-outline-variant/40 shadow-lg overflow-hidden"
+                      className="ui-panel absolute right-0 top-8 z-10 w-36 overflow-hidden py-1"
                     >
                       <button
                         type="button"
@@ -652,9 +606,9 @@ function TransactionGroup({
                           onEdit(tx);
                         }}
                         data-testid={`tx-menu-edit-${tx.id}`}
-                        className="w-full text-left px-3 py-2 text-sm text-on-surface hover:bg-surface-container-highest flex items-center gap-2"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13.5px] text-on-surface hover:bg-surface-container-high"
                       >
-                        <span className="material-symbols-outlined text-[16px]">
+                        <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
                           edit
                         </span>
                         Update
@@ -666,7 +620,7 @@ function TransactionGroup({
                           void onDelete(tx);
                         }}
                         data-testid={`tx-menu-delete-${tx.id}`}
-                        className="w-full text-left px-3 py-2 text-sm text-error hover:bg-error/10 flex items-center gap-2"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13.5px] text-error hover:bg-surface-container-high"
                       >
                         <span className="material-symbols-outlined text-[16px]">
                           delete
@@ -676,12 +630,12 @@ function TransactionGroup({
                     </div>
                   )}
                 </div>
-              </div>
-            </div>
-          );
-        })}
+              </li>
+            );
+          })}
+        </ul>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -694,9 +648,7 @@ function FilterField({
 }) {
   return (
     <label className="block">
-      <span className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant mb-1.5 block">
-        {label}
-      </span>
+      <span className="ui-label mb-1.5 block">{label}</span>
       {children}
     </label>
   );
@@ -832,272 +784,274 @@ function EditTransactionModal({
   return (
     <div
       data-testid="tx-edit-modal"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-surface-container-lowest/80 backdrop-blur-md"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-surface-container-lowest/80 p-4"
       onClick={onClose}
     >
       <form
         onSubmit={onSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl bg-surface-container rounded-3xl p-6 border border-outline-variant/40 grid grid-cols-12 gap-4"
+        className="ui-panel flex max-h-full w-full max-w-xl flex-col overflow-hidden"
       >
-        <div className="col-span-12 flex items-center justify-between">
-          <h3 className="text-xl font-headline font-bold">Edit transaction</h3>
+        <div className="ui-panel-header">
+          <h2 className="ui-panel-title">Edit transaction</h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-on-surface-variant hover:text-on-surface"
+            className="ui-btn ui-btn-ghost ui-btn-sm w-7 px-0"
             aria-label="Close"
           >
-            <span className="material-symbols-outlined">close</span>
+            <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
 
         {/* Each row inside the 12-col grid must declare its own col-span,
             otherwise grid items default to 1 column and the inputs squeeze
             their labels — that's the overlapping-text bug. */}
-        <div className="col-span-12">
-          <FilterField label="Merchant">
-            <input
-              required
-              value={form.merchant_name}
-              onChange={(e) =>
-                setForm({ ...form, merchant_name: e.target.value })
-              }
-              data-testid="tx-edit-merchant"
-              className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface"
-            />
-          </FilterField>
-        </div>
+        <div className="grid grid-cols-12 gap-4 overflow-y-auto px-4 py-4">
+          <div className="col-span-12">
+            <FilterField label="Merchant">
+              <input
+                required
+                value={form.merchant_name}
+                onChange={(e) =>
+                  setForm({ ...form, merchant_name: e.target.value })
+                }
+                data-testid="tx-edit-merchant"
+                className="ui-input"
+              />
+            </FilterField>
+          </div>
 
-        <div className="col-span-6">
-          <FilterField label="Amount">
-            <input
-              required
-              inputMode="decimal"
-              value={form.amount}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
-              data-testid="tx-edit-amount"
-              className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface tabular-nums"
-            />
-          </FilterField>
-        </div>
-        <div className="col-span-6">
-          <FilterField label="Type">
-            <select
-              value={form.transaction_type}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  transaction_type: e.target.value as "expense" | "income",
-                })
-              }
-              className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface"
+          <div className="col-span-6">
+            <FilterField label="Amount">
+              <input
+                required
+                inputMode="decimal"
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                data-testid="tx-edit-amount"
+                className="ui-input ui-num"
+              />
+            </FilterField>
+          </div>
+          <div className="col-span-6">
+            <FilterField label="Type">
+              <select
+                value={form.transaction_type}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    transaction_type: e.target.value as "expense" | "income",
+                  })
+                }
+                className="ui-input"
+              >
+                <option value="expense">Expense</option>
+                <option value="income">Income</option>
+              </select>
+            </FilterField>
+          </div>
+
+          <div className="col-span-6">
+            <FilterField label="Category">
+              <select
+                value={form.category_id}
+                onChange={(e) =>
+                  setForm({ ...form, category_id: e.target.value })
+                }
+                className="ui-input"
+              >
+                <option value="">(none)</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </FilterField>
+          </div>
+          <div className="col-span-6">
+            <FilterField label="Payment method">
+              <select
+                value={form.payment_method}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    payment_method: e.target.value as typeof form.payment_method,
+                  })
+                }
+                className="ui-input"
+              >
+                <option value="card">Card</option>
+                <option value="upi">UPI</option>
+                <option value="bank_transfer">Bank transfer</option>
+                <option value="cash">Cash</option>
+                <option value="wallet">Wallet</option>
+              </select>
+            </FilterField>
+          </div>
+
+          <div className="col-span-12">
+            <FilterField label="Description">
+              <input
+                value={form.description}
+                onChange={(e) =>
+                  setForm({ ...form, description: e.target.value })
+                }
+                className="ui-input"
+              />
+            </FilterField>
+          </div>
+
+          {/* Distribution section — spreads the txn's budget impact across
+              N consecutive months. The actual amount/date/balance impact
+              stays untouched; only analytics views (Budget vs Actual,
+              spending trend, category breakdown) see the per-month chunks. */}
+          <div className="col-span-12 space-y-3 border-t border-outline-variant pt-4">
+            <label
+              className={`flex items-center justify-between gap-3 ${
+                isRecurring ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+              }`}
             >
-              <option value="expense">Expense</option>
-              <option value="income">Income</option>
-            </select>
-          </FilterField>
-        </div>
-
-        <div className="col-span-6">
-          <FilterField label="Category">
-            <select
-              value={form.category_id}
-              onChange={(e) =>
-                setForm({ ...form, category_id: e.target.value })
-              }
-              className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface"
-            >
-              <option value="">(none)</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-        </div>
-        <div className="col-span-6">
-          <FilterField label="Payment method">
-            <select
-              value={form.payment_method}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  payment_method: e.target.value as typeof form.payment_method,
-                })
-              }
-              className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface"
-            >
-              <option value="card">Card</option>
-              <option value="upi">UPI</option>
-              <option value="bank_transfer">Bank transfer</option>
-              <option value="cash">Cash</option>
-              <option value="wallet">Wallet</option>
-            </select>
-          </FilterField>
-        </div>
-
-        <div className="col-span-12">
-          <FilterField label="Description">
-            <input
-              value={form.description}
-              onChange={(e) =>
-                setForm({ ...form, description: e.target.value })
-              }
-              className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface"
-            />
-          </FilterField>
-        </div>
-
-        {/* Distribution section — spreads the txn's budget impact across
-            N consecutive months. The actual amount/date/balance impact
-            stays untouched; only analytics views (Budget vs Actual,
-            spending trend, category breakdown) see the per-month chunks. */}
-        <div className="col-span-12 border-t border-outline-variant/30 pt-4 mt-2 space-y-3">
-          <label
-            className={`flex items-center justify-between gap-3 ${
-              isRecurring ? "cursor-not-allowed opacity-50" : "cursor-pointer"
-            }`}
-          >
-            <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-on-surface">
-                Distribute budget impact
-              </p>
-              <p className="text-[11px] text-on-surface-variant">
-                Spread the budget effect across months. Doesn&apos;t change the
-                amount, date, or balance.
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              data-testid="tx-edit-distribute-toggle"
-              disabled={isRecurring}
-              checked={dist.enabled}
-              onChange={(e) =>
-                setDist({ ...dist, enabled: e.target.checked })
-              }
-              className="w-5 h-5 accent-primary"
-            />
-          </label>
-          {isRecurring && (
-            <p className="text-[11px] text-on-surface-variant italic">
-              This transaction came from a recurring rule and is already
-              distributed cycle by cycle.
-            </p>
-          )}
-          {dist.enabled && !isRecurring && (() => {
-            // Pull the year and month components out of the stored
-            // "YYYY-MM" string so each select can drive its own piece.
-            const [startYearStr, startMonthStr] = dist.startMonth.split("-");
-            const startYear = Number.parseInt(startYearStr, 10);
-            const startMonthNum = Number.parseInt(startMonthStr, 10);
-            const txYear = Number.parseInt(tx.occurred_at.slice(0, 4), 10);
-            const thisYear = new Date().getFullYear();
-            const yearMin = Math.min(txYear, thisYear) - 2;
-            const yearMax = Math.max(txYear, thisYear) + 5;
-            const yearOpts: number[] = [];
-            for (let y = yearMin; y <= yearMax; y++) yearOpts.push(y);
-
-            const setYM = (y: number, m: number) => {
-              const mm = String(m).padStart(2, "0");
-              setDist({ ...dist, startMonth: `${y}-${mm}` });
-            };
-
-            const monthsN = Math.max(
-              1,
-              Math.min(120, Number.parseInt(dist.months, 10) || 1),
-            );
-            const amt =
-              Number.parseFloat(form.amount) || Number(tx.amount) || 0;
-            const perMonth = amt / monthsN;
-
-            const MONTH_NAMES = [
-              "January", "February", "March", "April", "May", "June",
-              "July", "August", "September", "October", "November", "December",
-            ];
-
-            return (
-              <div className="grid grid-cols-12 gap-4">
-                <div className="col-span-5">
-                  <FilterField label="Start month">
-                    <select
-                      value={startMonthNum}
-                      onChange={(e) =>
-                        setYM(startYear, Number.parseInt(e.target.value, 10))
-                      }
-                      data-testid="tx-edit-dist-start-month"
-                      className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface"
-                    >
-                      {MONTH_NAMES.map((name, i) => (
-                        <option key={i} value={i + 1}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </FilterField>
-                </div>
-                <div className="col-span-3">
-                  <FilterField label="Year">
-                    <select
-                      value={startYear}
-                      onChange={(e) =>
-                        setYM(Number.parseInt(e.target.value, 10), startMonthNum)
-                      }
-                      data-testid="tx-edit-dist-start-year"
-                      className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface tabular-nums"
-                    >
-                      {yearOpts.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </FilterField>
-                </div>
-                <div className="col-span-4">
-                  <FilterField label="Months">
-                    <input
-                      type="number"
-                      min={1}
-                      max={120}
-                      value={dist.months}
-                      onChange={(e) =>
-                        setDist({ ...dist, months: e.target.value })
-                      }
-                      data-testid="tx-edit-dist-months"
-                      className="w-full px-3 py-2 rounded-xl bg-surface border border-outline-variant/40 text-on-surface tabular-nums"
-                    />
-                  </FilterField>
-                </div>
-                <p
-                  data-testid="tx-edit-dist-preview"
-                  className="col-span-12 text-[11px] text-on-surface-variant"
-                >
-                  Preview: ~
-                  {perMonth.toLocaleString(undefined, {
-                    maximumFractionDigits: 2,
-                  })}{" "}
-                  / month across {monthsN}{" "}
-                  {monthsN === 1 ? "month" : "months"}
-                  {" — "}rounding goes to the last bucket.
+              <div>
+                <p className="text-[14px] font-medium text-on-surface">
+                  Distribute budget impact
+                </p>
+                <p className="ui-meta mt-0.5">
+                  Spread the budget effect across months. Doesn&apos;t change the
+                  amount, date, or balance.
                 </p>
               </div>
-            );
-          })()}
+              <input
+                type="checkbox"
+                data-testid="tx-edit-distribute-toggle"
+                disabled={isRecurring}
+                checked={dist.enabled}
+                onChange={(e) =>
+                  setDist({ ...dist, enabled: e.target.checked })
+                }
+                className="h-4 w-4 shrink-0 accent-primary"
+              />
+            </label>
+            {isRecurring && (
+              <p className="ui-meta">
+                This transaction came from a recurring rule and is already
+                distributed cycle by cycle.
+              </p>
+            )}
+            {dist.enabled && !isRecurring && (() => {
+              // Pull the year and month components out of the stored
+              // "YYYY-MM" string so each select can drive its own piece.
+              const [startYearStr, startMonthStr] = dist.startMonth.split("-");
+              const startYear = Number.parseInt(startYearStr, 10);
+              const startMonthNum = Number.parseInt(startMonthStr, 10);
+              const txYear = Number.parseInt(tx.occurred_at.slice(0, 4), 10);
+              const thisYear = new Date().getFullYear();
+              const yearMin = Math.min(txYear, thisYear) - 2;
+              const yearMax = Math.max(txYear, thisYear) + 5;
+              const yearOpts: number[] = [];
+              for (let y = yearMin; y <= yearMax; y++) yearOpts.push(y);
+
+              const setYM = (y: number, m: number) => {
+                const mm = String(m).padStart(2, "0");
+                setDist({ ...dist, startMonth: `${y}-${mm}` });
+              };
+
+              const monthsN = Math.max(
+                1,
+                Math.min(120, Number.parseInt(dist.months, 10) || 1),
+              );
+              const amt =
+                Number.parseFloat(form.amount) || Number(tx.amount) || 0;
+              const perMonth = amt / monthsN;
+
+              const MONTH_NAMES = [
+                "January", "February", "March", "April", "May", "June",
+                "July", "August", "September", "October", "November", "December",
+              ];
+
+              return (
+                <div className="grid grid-cols-12 gap-4">
+                  <div className="col-span-5">
+                    <FilterField label="Start month">
+                      <select
+                        value={startMonthNum}
+                        onChange={(e) =>
+                          setYM(startYear, Number.parseInt(e.target.value, 10))
+                        }
+                        data-testid="tx-edit-dist-start-month"
+                        className="ui-input"
+                      >
+                        {MONTH_NAMES.map((name, i) => (
+                          <option key={i} value={i + 1}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </FilterField>
+                  </div>
+                  <div className="col-span-3">
+                    <FilterField label="Year">
+                      <select
+                        value={startYear}
+                        onChange={(e) =>
+                          setYM(Number.parseInt(e.target.value, 10), startMonthNum)
+                        }
+                        data-testid="tx-edit-dist-start-year"
+                        className="ui-input ui-num"
+                      >
+                        {yearOpts.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </FilterField>
+                  </div>
+                  <div className="col-span-4">
+                    <FilterField label="Months">
+                      <input
+                        type="number"
+                        min={1}
+                        max={120}
+                        value={dist.months}
+                        onChange={(e) =>
+                          setDist({ ...dist, months: e.target.value })
+                        }
+                        data-testid="tx-edit-dist-months"
+                        className="ui-input ui-num"
+                      />
+                    </FilterField>
+                  </div>
+                  <p
+                    data-testid="tx-edit-dist-preview"
+                    className="ui-meta ui-num col-span-12"
+                  >
+                    Preview: ~
+                    {perMonth.toLocaleString(undefined, {
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    / month across {monthsN}{" "}
+                    {monthsN === 1 ? "month" : "months"}
+                    {" — "}rounding goes to the last bucket.
+                  </p>
+                </div>
+              );
+            })()}
+          </div>
+
+          {error && (
+            <p className="col-span-12 text-[13px] text-error" data-testid="tx-edit-error">
+              {error}
+            </p>
+          )}
         </div>
 
-        {error && (
-          <p className="col-span-12 text-sm text-error" data-testid="tx-edit-error">
-            {error}
-          </p>
-        )}
-
-        <div className="col-span-12 flex justify-end gap-2 mt-2">
+        <div className="flex justify-end gap-2 border-t border-outline-variant px-4 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-2xl text-sm border border-outline-variant/40 text-on-surface hover:bg-surface-container-low"
+            className="ui-btn ui-btn-secondary"
           >
             Cancel
           </button>
@@ -1105,7 +1059,7 @@ function EditTransactionModal({
             type="submit"
             disabled={submitting}
             data-testid="tx-edit-save"
-            className="px-6 py-2 rounded-2xl bg-primary text-on-primary font-semibold disabled:opacity-40"
+            className="ui-btn ui-btn-primary"
           >
             {submitting ? "Saving…" : "Save"}
           </button>
@@ -1159,57 +1113,49 @@ function DeleteTransactionModal({
   return (
     <div
       data-testid="tx-delete-modal"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-surface-container-lowest/80 backdrop-blur-md"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-surface-container-lowest/80 p-4"
       onClick={() => {
         if (!submitting) onClose();
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-surface-container rounded-3xl p-6 border border-outline-variant/40"
+        className="ui-panel w-full max-w-md overflow-hidden"
       >
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-error/10 flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-error">
-              warning
-            </span>
-          </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="text-lg font-headline font-bold">
-              Delete transaction?
-            </h3>
-            <p className="text-sm text-on-surface-variant mt-1">
-              This removes <span className="font-semibold">{tx.merchant_name}</span>{" "}
-              ({signed}) and reverses its balance impact. This action cannot
-              be undone.
-            </p>
-          </div>
+        <div className="ui-panel-header">
+          <h2 className="ui-panel-title">Delete transaction?</h2>
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="text-on-surface-variant hover:text-on-surface"
+            className="ui-btn ui-btn-ghost ui-btn-sm w-7 px-0"
             aria-label="Close"
           >
-            <span className="material-symbols-outlined">close</span>
+            <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
 
-        {error && (
-          <p
-            data-testid="tx-delete-error"
-            className="text-sm text-error mt-4 pl-16"
-          >
-            {error}
+        <div className="px-4 py-4">
+          <p className="text-[14px] text-on-surface-variant">
+            This removes{" "}
+            <span className="font-medium text-on-surface">{tx.merchant_name}</span>{" "}
+            (<span className="ui-num">{signed}</span>) and reverses its balance
+            impact. This action cannot be undone.
           </p>
-        )}
 
-        <div className="flex justify-end gap-2 mt-6">
+          {error && (
+            <p data-testid="tx-delete-error" className="mt-3 text-[13px] text-error">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-outline-variant px-4 py-3">
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="px-4 py-2 rounded-2xl text-sm border border-outline-variant/40 text-on-surface hover:bg-surface-container-low disabled:opacity-40"
+            className="ui-btn ui-btn-secondary"
           >
             Cancel
           </button>
@@ -1218,7 +1164,7 @@ function DeleteTransactionModal({
             onClick={onConfirm}
             disabled={submitting}
             data-testid="tx-delete-confirm"
-            className="px-6 py-2 rounded-2xl bg-error text-on-error font-semibold disabled:opacity-40"
+            className="ui-btn ui-btn-danger"
           >
             {submitting ? "Deleting…" : "Delete"}
           </button>

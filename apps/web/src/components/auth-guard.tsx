@@ -19,7 +19,10 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const authed = useSyncExternalStore(subscribe, isAuthenticated, () => false);
 
   useEffect(() => {
-    if (!authed) router.replace("/login");
+    // Check the real store, not `authed`: on the hydration commit `authed`
+    // is still the server snapshot (false), so redirecting on it bounced
+    // every deep link (/app/transactions/) to /login → /app.
+    if (!isAuthenticated()) router.replace("/login");
   }, [authed, router]);
 
   if (!authed) return null;
