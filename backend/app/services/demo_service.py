@@ -28,6 +28,7 @@ from app.core.security import hash_password
 from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
+from app.models.loan import Loan, LoanPayment
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -335,6 +336,45 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
                 period="monthly",
                 start_date=month_start,
                 is_active=True,
+            )
+        )
+
+    # A weekly microfinance EMI due tomorrow (paid the last two weeks on
+    # time) and a credit card bill later this week.
+    emi = Loan(
+        user_id=user.id,
+        kind="loan",
+        name="Ujjivan group loan",
+        lender_name="Ujjivan SFB",
+        amount_due=Decimal("1200"),
+        frequency="weekly",
+        next_due_date=today + timedelta(days=1),
+        outstanding=Decimal("14400"),
+        installments_left=12,
+        remind=True,
+    )
+    card = Loan(
+        user_id=user.id,
+        kind="credit_card",
+        name="HDFC Millennia",
+        lender_name="HDFC Bank",
+        amount_due=Decimal("8400"),
+        min_due=Decimal("420"),
+        frequency="monthly",
+        next_due_date=today + timedelta(days=5),
+    )
+    session.add_all([emi, card])
+    await session.flush()
+    for weeks_ago in (1, 2):
+        due = emi.next_due_date - timedelta(days=7 * weeks_ago)
+        session.add(
+            LoanPayment(
+                loan_id=emi.id,
+                user_id=user.id,
+                due_date=due,
+                amount=Decimal("1200"),
+                paid_on=due,
+                source="call" if weeks_ago == 1 else "app",
             )
         )
 

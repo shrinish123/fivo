@@ -163,6 +163,11 @@ export {
   startVoiceCall,
   startWebCall,
   getWeeklyGoal,
+  listLoans,
+  createLoan,
+  updateLoan,
+  deleteLoan,
+  payLoan,
   getStreak,
   cancelWebCall,
   listVoiceCalls,
@@ -295,3 +300,19 @@ export {
   type RecurringResponse,
   type RecurringUpdate,
 } from "./schemas/recurring";
+
+export {
+  loanCreate,
+  loanFrequency,
+  loanKind,
+  loanResponse,
+  loanStatus,
+  loanUpdate,
+  type LoanCreate,
+  type LoanFrequency,
+  type LoanKind,
+  type LoanPaymentResponse,
+  type LoanResponse,
+  type LoanStatus,
+  type LoanUpdate,
+} from "./schemas/loan";

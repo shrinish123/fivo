@@ -387,7 +387,7 @@ async def _budget_alerts(session: AsyncSession, user: User) -> list[dict[str, An
 
 
 async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
-    from app.services import review_service, streak_service  # import this module
+    from app.services import loan_service, review_service, streak_service  # import this module
 
     logged = await _todays_transactions(session, user)
     staged = await _staged_items(session, call)
@@ -414,6 +414,9 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
     streak = await streak_service.streak_line(session, user) if user.streaks_enabled else None
     if streak:
         parts.append(streak)
+    dues = await loan_service.dues_line(session, user)
+    if dues:
+        parts.append(dues)
     if user.call_retry_enabled and await streak_service.missed_yesterday(session, user):
         parts.append(
             "Yesterday has nothing logged. Once today's spends are saved, offer once to add"

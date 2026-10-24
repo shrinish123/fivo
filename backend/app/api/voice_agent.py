@@ -22,7 +22,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -34,6 +34,7 @@ from app.models.voice_call import VoiceCall
 from app.services import (
     bolna_client,
     demo_service,
+    loan_service,
     review_service,
     streak_service,
     voice_call_service,
@@ -74,6 +75,19 @@ class SelectStagedRequest(ToolRequest):
 
 class SpendingSummaryRequest(ToolRequest):
     period: Literal["today", "week", "month"] = "month"
+
+
+class MarkDuePaidRequest(ToolRequest):
+    # The [number] of the due in today_context's "Loan and card dues".
+    which: int
+    # Only when they paid something other than the amount due (e.g. a
+    # card's minimum); Bolna may send "" for none.
+    amount: float | None = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v: Any) -> Any:
+        return None if v in ("", "none", "null") else v
 
 
 class SetWeeklyGoalRequest(ToolRequest):
@@ -148,6 +162,17 @@ async def tool_spending_summary(
         session,
         data.fivo_call_id,
         lambda _call, user: voice_call_service.spending_summary(session, user, data.period),
+    )
+
+
+@router.post("/tools/mark_due_paid", dependencies=[Depends(require_bolna_token)])
+async def tool_mark_due_paid(
+    data: MarkDuePaidRequest, session: AsyncSession = Depends(get_session)
+) -> dict[str, Any]:
+    return await _run_tool(
+        session,
+        data.fivo_call_id,
+        lambda call, user: loan_service.pay_by_voice(session, call, user, data.which, data.amount),
     )
 
 

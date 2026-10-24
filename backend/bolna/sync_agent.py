@@ -122,6 +122,22 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "mark_due_paid",
+        "description": (
+            "Mark a loan EMI or credit-card bill paid, after you read it back and the user "
+            "said yes. which = its [number] from 'Loan and card dues'."
+        ),
+        "pre_call_message": "Marking it paid.",
+        "properties": {
+            "fivo_call_id": ID_PARAM,
+            "which": {"type": "string", "description": "The due's [number], e.g. 1."},
+            "amount": {
+                "type": "string",
+                "description": "Only if they paid a different amount (e.g. the card minimum).",
+            },
+        },
+    },
+    {
         "name": "set_weekly_goal",
         "description": (
             "On the weekly review: save the spending goal the user agreed to for the next "
@@ -147,6 +163,8 @@ def _api_tools(public_url: str) -> dict[str, Any]:
         required = [name for name in t["properties"] if name != "which"]
         if t["name"] == "spending_summary":
             required = ["fivo_call_id", "period"]
+        if t["name"] == "mark_due_paid":
+            required = ["fivo_call_id", "which"]
         tools.append(
             {
                 "name": t["name"],

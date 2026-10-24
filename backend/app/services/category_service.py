@@ -22,6 +22,7 @@ DEFAULT_CATEGORIES = [
     {"name": "Education", "icon": "school", "color": "#A6CFC8"},
     {"name": "Travel", "icon": "flight", "color": "#FFB59A"},
     {"name": "Gifts", "icon": "redeem", "color": "#E4E1E9"},
+    {"name": "Loans & EMIs", "icon": "payments", "color": "#FFB4AB"},
     {"name": "Other", "icon": "category", "color": "#879391"},
 ]
 

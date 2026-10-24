@@ -83,6 +83,12 @@ import {
   type RecurringUpdate,
 } from "./schemas/recurring";
 import {
+  loanResponse,
+  type LoanCreate,
+  type LoanResponse,
+  type LoanUpdate,
+} from "./schemas/loan";
+import {
   transactionListResponse,
   transactionResponse,
   type TransactionCreate,
@@ -848,6 +854,34 @@ export async function deleteRecurring(id: string): Promise<void> {
     method: "DELETE",
     schema: z.object({ message: z.string() }),
   });
+}
+
+/** Loans and credit cards, active first by next due date. */
+export function listLoans(): Promise<LoanResponse[]> {
+  return request("/loans", { schema: z.array(loanResponse) });
+}
+
+export function createLoan(payload: LoanCreate): Promise<LoanResponse> {
+  return request("/loans", { method: "POST", body: payload, schema: loanResponse });
+}
+
+export function updateLoan(id: string, payload: LoanUpdate): Promise<LoanResponse> {
+  return request(`/loans/${id}`, { method: "PATCH", body: payload, schema: loanResponse });
+}
+
+export async function deleteLoan(id: string): Promise<void> {
+  await request(`/loans/${id}`, {
+    method: "DELETE",
+    schema: z.object({ message: z.string() }),
+  });
+}
+
+/** Pay the next installment (default: the full amount, today). */
+export function payLoan(
+  id: string,
+  payload: { amount?: number; paid_on?: string } = {},
+): Promise<LoanResponse> {
+  return request(`/loans/${id}/pay`, { method: "POST", body: payload, schema: loanResponse });
 }
 
 export async function runDueRecurring(): Promise<{ message: string }> {

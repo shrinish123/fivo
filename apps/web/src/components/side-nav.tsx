@@ -15,6 +15,7 @@ const navItems = [
   { href: "/app/agent", icon: "auto_awesome", label: "Agent" },
   { href: "/app/transactions", icon: "swap_horiz", label: "Transactions" },
   { href: "/app/recurring", icon: "event_repeat", label: "Recurring" },
+  { href: "/app/loans", icon: "account_balance", label: "Loans & cards" },
   { href: "/app/calls", icon: "call", label: "Calls" },
   { href: "/app/analytics", icon: "analytics", label: "Analytics" },
   { href: "/app/profile", icon: "person", label: "Profile" },
