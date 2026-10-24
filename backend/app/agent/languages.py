@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-CallLanguage = Literal["en", "hi", "mr", "ta", "bn"]
+CallLanguage = Literal["en", "hi", "mr", "ta", "bn", "te"]
 
 # Display names, in the language itself after the English name.
 NAMES: dict[str, str] = {
@@ -22,6 +22,7 @@ NAMES: dict[str, str] = {
     "mr": "Marathi · मराठी",
     "ta": "Tamil · தமிழ்",
     "bn": "Bengali · বাংলা",
+    "te": "Telugu · తెలుగు",
 }
 
 # For the regional prompts' "speak only" rule.
@@ -29,6 +30,18 @@ PROMPT_NAMES: dict[str, tuple[str, str]] = {
     "mr": ("Marathi", "Devanagari"),
     "ta": ("Tamil", "Tamil"),
     "bn": ("Bengali", "Bengali"),
+    "te": ("Telugu", "Telugu"),
+}
+
+# Spoken when Bolna switches to the language mid-call, because the caller
+# started speaking it (bolna/sync_agent.py, multilingual_config).
+HANDOFF: dict[str, str] = {
+    "en": "Sure, let's talk in English.",
+    "hi": "ठीक है, हिंदी में बात करते हैं।",
+    "mr": "ठीक आहे, मराठीत बोलूया.",
+    "ta": "சரி, தமிழில் பேசலாம்.",
+    "bn": "ঠিক আছে, বাংলায় কথা বলি।",
+    "te": "సరే, తెలుగులో మాట్లాడుకుందాం.",
 }
 
 _GREETING = {
@@ -37,6 +50,7 @@ _GREETING = {
     "mr": "नमस्कार {name}, मी Fivo!",
     "ta": "வணக்கம் {name}, நான் Fivo!",
     "bn": "নমস্কার {name}, আমি Fivo!",
+    "te": "నమస్కారం {name}, నేను Fivo!",
 }
 
 # (nothing logged yet, n things logged)
@@ -46,6 +60,7 @@ _DAILY = {
     "mr": ("आज काय काय खर्च झाला?", "आज {n} खर्च नोंदवले आहेत — आणखी काही?"),
     "ta": ("இன்று என்ன செலவு செய்தீர்கள்?", "இன்று {n} செலவுகள் பதிவாகியுள்ளன — வேறு ஏதாவது?"),
     "bn": ("আজ কী কী খরচ হলো?", "আজ {n}টা খরচ লেখা আছে — আর কিছু?"),
+    "te": ("ఈరోజు ఏమేమి ఖర్చు చేశారు?", "ఈరోజు {n} ఖర్చులు రాసి ఉన్నాయి — ఇంకేమైనా?"),
 }
 
 # (lead with top category, lead without, question)
@@ -75,6 +90,11 @@ _REVIEW = {
         "এই সপ্তাহে {total} টাকা খরচ হয়েছে।",
         "সপ্তাহটা কেমন গেল?",
     ),
+    "te": (
+        "ఈ వారం {total} రూపాయలు ఖర్చయ్యాయి, ఎక్కువగా {top} మీద.",
+        "ఈ వారం {total} రూపాయలు ఖర్చయ్యాయి.",
+        "వారం ఎలా గడిచింది?",
+    ),
 }
 
 # Reminder: template, then "when" for tomorrow / today / overdue n / in n days.
@@ -98,6 +118,10 @@ _REMINDER = {
     "bn": (
         "একটা ছোট্ট মনে করিয়ে দেওয়া — আপনার {name}-এর {amount} কিস্তি {when}। দিতে পারবেন?",
         ("কাল", "আজ", "{n} দিন বাকি পড়ে আছে", "{n} দিন পরে"),
+    ),
+    "te": (
+        "చిన్న గుర్తు — మీ {name} {amount} వాయిదా {when}. కట్టగలరా?",
+        ("రేపు", "ఈరోజు", "{n} రోజులుగా బాకీ ఉంది", "{n} రోజుల్లో"),
     ),
 }
 

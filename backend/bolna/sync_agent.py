@@ -30,7 +30,7 @@ from typing import Any
 
 import httpx
 
-from app.agent.languages import PROMPT_NAMES
+from app.agent.languages import HANDOFF, PROMPT_NAMES
 from app.config import settings
 
 HERE = Path(__file__).parent
@@ -173,6 +173,23 @@ TOOLS: list[dict[str, Any]] = [
             "amount": {"type": "string", "description": "The cap in rupees, a number."},
         },
     },
+    {
+        "name": "set_budget",
+        "description": (
+            "Set or change a monthly budget, only when the context says budgets can be "
+            "changed on calls. Call after reading back the category and amount and the "
+            "user said yes."
+        ),
+        "pre_call_message": "Updating that.",
+        "properties": {
+            "fivo_call_id": ID_PARAM,
+            "category": {
+                "type": "string",
+                "description": "A category name (e.g. Food & Dining), or all for the overall one.",
+            },
+            "amount": {"type": "string", "description": "The monthly cap in rupees, a number."},
+        },
+    },
 ]
 
 
@@ -247,17 +264,21 @@ def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, 
             "multilingual_config": {
                 "enabled": True,
                 "active_language": "en",
+                # A call opens in the user's language; Bolna switches when they
+                # speak a full sentence in another one, or ask for it by name.
+                "language_switch_trigger": "requested_or_auto_detected",
                 "languages": {
                     "en": {
                         "synthesizer": {"provider": "sarvam", "provider_config": VOICE},
                         "system_prompt": prompt_en,
+                        "handoff_message": HANDOFF["en"],
                         "agent_name": "Fivo",
                     },
                     "hi": {
                         "transcriber": {"language": "hi", "model": TRANSCRIBER_MODEL},
                         "synthesizer": {"provider": "sarvam", "provider_config": VOICE},
                         "system_prompt": prompt_hi,
-                        "handoff_message": "ठीक है, हिंदी में बात करते हैं।",
+                        "handoff_message": HANDOFF["hi"],
                         "agent_name": "Fivo",
                     },
                     **{
@@ -271,6 +292,7 @@ def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, 
                                 "<<SCRIPT>>", script
                             )
                             + prompt_en,
+                            "handoff_message": HANDOFF[code],
                             "agent_name": "Fivo",
                         }
                         for code, (name, script) in PROMPT_NAMES.items()
