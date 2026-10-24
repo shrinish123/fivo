@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy import Date, case, cast, delete, func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, NotFoundError
@@ -28,6 +28,7 @@ from app.models.lender import BorrowerLink, Lender
 from app.models.loan import Loan, LoanPayment, LoanPromise
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.models.voice_call import VoiceCall
 from app.services import loan_service, streak_service
 from app.services.voice_call_service import _local_day_bounds, local_now
 
@@ -84,18 +85,125 @@ def monthly_obligation(loans: list[Loan]) -> float:
     return total
 
 
-async def snapshot(session: AsyncSession, user: User) -> dict[str, Any]:
-    """Everything the board shows about one borrower, plus their flags."""
-    today = local_now(user).date()
-    in7, out7 = await _flows(session, user, today - timedelta(days=6), today)
-    in14, out14 = await _flows(session, user, today - timedelta(days=13), today)
-    in_prior28, _ = await _flows(
-        session, user, today - timedelta(days=41), today - timedelta(days=14)
-    )
-    in30, _ = await _flows(session, user, today - timedelta(days=29), today)
+_FLOW_KEYS = ("in7", "out7", "in14", "out14", "in_prior28", "in30")
 
+
+def _local_day(column: Any) -> Any:
+    """A timestamptz column as the user's local date (needs users joined)."""
+    return cast(func.timezone(func.coalesce(User.timezone, "UTC"), column), Date)
+
+
+async def _batch_flows(
+    session: AsyncSession, ids: list[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, float]]:
+    """Money in/out per borrower over the windows the flags use, in each
+    borrower's own timezone — one query for everyone."""
+    day = _local_day(Transaction.occurred_at)
+    today = _local_day(func.now())
+    income = Transaction.transaction_type == "income"
+    expense = Transaction.transaction_type == "expense"
+
+    def total(cond: Any) -> Any:
+        return func.coalesce(func.sum(case((cond, Transaction.amount), else_=0)), 0)
+
+    rows = await session.execute(
+        select(
+            Transaction.user_id,
+            total(income & (day > today - 7)),
+            total(expense & (day > today - 7)),
+            total(income & (day > today - 14)),
+            total(expense & (day > today - 14)),
+            total(income & (day > today - 42) & (day <= today - 14)),
+            total(income & (day > today - 30)),
+        )
+        .join(User, User.id == Transaction.user_id)
+        .where(
+            Transaction.user_id.in_(ids),
+            Transaction.occurred_at >= datetime.now(UTC) - timedelta(days=44),
+            day <= today,
+        )
+        .group_by(Transaction.user_id)
+    )
+    return {row[0]: dict(zip(_FLOW_KEYS, map(float, row[1:]), strict=True)) for row in rows.all()}
+
+
+async def _batch_logged(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, set[date]]:
+    """Days each borrower logged something or finished a daily call (the
+    streak rule), over the last ~two weeks."""
+    since = datetime.now(UTC) - timedelta(days=16)
+    day = _local_day(Transaction.occurred_at)
+    logged: dict[uuid.UUID, set[date]] = {i: set() for i in ids}
+    txn_days = await session.execute(
+        select(Transaction.user_id, day)
+        .join(User, User.id == Transaction.user_id)
+        .where(Transaction.user_id.in_(ids), Transaction.occurred_at >= since)
+        .distinct()
+    )
+    call_days = await session.execute(
+        select(VoiceCall.user_id, VoiceCall.call_date)
+        .where(
+            VoiceCall.user_id.in_(ids),
+            VoiceCall.kind == "daily",
+            VoiceCall.status == "completed",
+            VoiceCall.call_date >= since.date(),
+        )
+        .distinct()
+    )
+    for user_id, d in [*txn_days.all(), *call_days.all()]:
+        logged[user_id].add(d)
+    return logged
+
+
+async def snapshots(session: AsyncSession, users: list[User]) -> list[dict[str, Any]]:
+    """Everything the board shows about each borrower, plus their flags.
+    A fixed handful of queries however many borrowers there are."""
+    if not users:
+        return []
+    ids = [u.id for u in users]
+    flows = await _batch_flows(session, ids)
+    logged = await _batch_logged(session, ids)
+    loans = list(
+        (
+            await session.execute(
+                select(Loan)
+                .where(Loan.user_id.in_(ids), Loan.is_active.is_(True))
+                .order_by(Loan.next_due_date, Loan.name)
+            )
+        ).scalars()
+    )
+    promises: dict[tuple[uuid.UUID, date], LoanPromise] = {}
+    if loans:
+        for p in (
+            await session.execute(
+                select(LoanPromise)
+                .where(LoanPromise.loan_id.in_([loan.id for loan in loans]))
+                .order_by(LoanPromise.created_at.desc())
+            )
+        ).scalars():
+            promises.setdefault((p.loan_id, p.due_date), p)
+    by_user: dict[uuid.UUID, list[Loan]] = {i: [] for i in ids}
+    for loan in loans:
+        by_user[loan.user_id].append(loan)
+    empty = dict.fromkeys(_FLOW_KEYS, 0.0)
+    return [
+        _build(u, flows.get(u.id, empty), logged[u.id], by_user[u.id], promises) for u in users
+    ]
+
+
+async def snapshot(session: AsyncSession, user: User) -> dict[str, Any]:
+    return (await snapshots(session, [user]))[0]
+
+
+def _build(
+    user: User,
+    f: dict[str, float],
+    logged: set[date],
+    loans: list[Loan],
+    promises: dict[tuple[uuid.UUID, date], LoanPromise],
+) -> dict[str, Any]:
+    today = local_now(user).date()
     joined = local_now(user, user.created_at).date() if user.created_at else None
-    logged = await streak_service.logged_days(session, user, today - timedelta(days=13))
+    logged = {d for d in logged if d >= today - timedelta(days=13)}
     # The last seven finished days: today isn't over yet.
     expected = [
         d
@@ -105,11 +213,10 @@ async def snapshot(session: AsyncSession, user: User) -> dict[str, Any]:
     checked = [d for d in expected if d in logged]
     last_checkin = max(logged) if logged else None
 
-    loans = await loan_service.active_loans(session, user.id)
     dues: list[dict[str, Any]] = []
     for loan in loans:
         status, days = loan_service.status_of(loan, today)
-        promise = await loan_service.current_promise(session, loan)
+        promise = promises.get((loan.id, loan.next_due_date))
         dues.append(
             {
                 "name": loan.name,
@@ -131,6 +238,7 @@ async def snapshot(session: AsyncSession, user: User) -> dict[str, Any]:
                 ),
             }
         )
+    in14, out14, in30 = f["in14"], f["out14"], f["in30"]
     emi_month = monthly_obligation(loans)
     emi_ratio = emi_month / in30 if in30 > 0 else None
 
@@ -153,7 +261,7 @@ async def snapshot(session: AsyncSession, user: User) -> dict[str, Any]:
         flags.append(Flag("no_income", "No income logged in 30 days", "medium"))
     if out14 > in14 > 0 or (in14 == 0 and out14 > 0):
         flags.append(Flag("spend_gt_income", "Spending more than income (2 weeks)", "medium"))
-    baseline = in_prior28 / 2
+    baseline = f["in_prior28"] / 2
     if baseline > 0 and in14 < baseline * (1 - INCOME_DROP):
         flags.append(Flag("income_drop", f"Income down {1 - in14 / baseline:.0%}", "medium"))
     missed = len(expected) - len(checked)
@@ -163,16 +271,16 @@ async def snapshot(session: AsyncSession, user: User) -> dict[str, Any]:
     return {
         "user_id": user.id,
         "name": f"{user.first_name} {user.last_name[:1]}.".strip(),
-        "income_week": in7,
-        "spend_week": out7,
+        "income_week": f["in7"],
+        "spend_week": f["out7"],
         "checkins": len(checked),
         "checkins_expected": len(expected),
         "last_checkin": last_checkin,
         "emi_month": round(emi_month),
         "emi_ratio": round(emi_ratio, 2) if emi_ratio is not None else None,
         "dues": dues,
-        "flags": [f.__dict__ for f in flags],
-        "risk": sum(f.weight for f in flags),
+        "flags": [fl.__dict__ for fl in flags],
+        "risk": sum(fl.weight for fl in flags),
     }
 
 
@@ -202,7 +310,7 @@ async def portfolio(session: AsyncSession, staff: User) -> dict[str, Any]:
     lender = await _staff_lender(session, staff)
     if lender.is_demo:
         await ensure_demo_lender(session)
-    rows = [await snapshot(session, b) for b in await _borrowers(session, lender)]
+    rows = await snapshots(session, await _borrowers(session, lender))
     rows.sort(key=lambda r: (-r["risk"], r["name"]))
     invited = await session.scalar(
         select(func.count())
@@ -669,3 +777,25 @@ async def create_demo_staff(session: AsyncSession) -> User:
     session.add(staff)
     await session.flush()
     return staff
+
+
+WARM_EVERY_SECONDS = 15 * 60
+
+
+async def demo_warm_loop() -> None:
+    """Keep the demo branch generated for today, so the first visitor of the
+    day doesn't wait for 40 borrowers to be made (it takes seconds)."""
+    import asyncio
+    import logging
+
+    from app.core.database import async_session_factory
+
+    log = logging.getLogger(__name__)
+    while True:
+        try:
+            async with async_session_factory() as session:
+                await ensure_demo_lender(session)
+                await session.commit()
+        except Exception:  # noqa: BLE001 - a bad tick must not kill the loop
+            log.exception("demo lender warm-up failed")
+        await asyncio.sleep(WARM_EVERY_SECONDS)

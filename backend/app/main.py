@@ -11,7 +11,7 @@ from app.api.router import api_router
 from app.config import settings
 from app.core import storage
 from app.core.database import async_session_factory, engine
-from app.services import call_scheduler
+from app.services import call_scheduler, lender_service
 from app.services.category_service import seed_default_categories
 
 logger = logging.getLogger(__name__)
@@ -65,10 +65,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler: asyncio.Task[None] | None = None
     if call_scheduler.should_run():
         scheduler = asyncio.create_task(call_scheduler.scheduler_loop())
+    # The lender demo's synthetic branch, regenerated ahead of visitors.
+    demo_warm: asyncio.Task[None] | None = None
+    if settings.demo_enabled:
+        demo_warm = asyncio.create_task(lender_service.demo_warm_loop())
     yield
     # Shutdown
-    if scheduler is not None:
-        scheduler.cancel()
+    for task in (scheduler, demo_warm):
+        if task is not None:
+            task.cancel()
     await engine.dispose()
 
 
