@@ -1,5 +1,5 @@
 {
-  "commit_id": "94aaf39d-d8f4-4988-816a-245139b2ed75",
+  "commit_id": "bd1edd56-cbe7-4808-985d-bdf3283237a5",
   "test_id": "e1757a86-3edc-46b8-8544-0e8981cf4381",
   "testcase_id": "01M5NRHDQXYQZWTZQ6Q0FD5CJ0",
   "project_id": "01JPYPF8JXZQRTBY99460GMYTW",
@@ -8,11 +8,11 @@
   "session_name": "calls",
   "executions": [
     {
-      "execution_id": "2f217159-4523-4b07-803b-6b8108a44be6",
+      "execution_id": "034c4738-6724-45a4-9609-22a5fb747dd2",
       "run_kind": "author",
-      "status": "broken",
+      "status": "passed",
       "valid": true,
-      "at": "2026-10-24T13:48:59.312Z"
+      "at": "2026-10-24T14:37:44.701Z"
     }
   ]
 }
