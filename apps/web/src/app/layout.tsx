@@ -6,8 +6,19 @@ import { ThemeProvider } from "@/components/theme-provider";
 
 /* Inlined as a blocking <script> below — picks the right theme class on
  * <html> BEFORE React mounts to avoid a dark→light flash on first paint
- * (and vice versa). Kept tiny on purpose. */
+ * (and vice versa). Kept tiny on purpose.
+ *
+ * It also drops the comment (and the line breaks around it) that Netlify's
+ * edge injects into <head> on the production domain: React can't hydrate
+ * past that stray node, throws #418 and re-renders every page on the
+ * client. Deploy permalinks don't get the comment, so only prod showed it. */
 const themeBootstrap = `
+(function(){try{
+  var n=document.head.firstChild,next;
+  while(n){next=n.nextSibling;
+    if(n.nodeType===8||(n.nodeType===3&&!n.nodeValue.trim()))n.parentNode.removeChild(n);
+    n=next;}
+}catch(e){}})();
 (function(){try{
   var k="fivo:theme";
   var pick=localStorage.getItem(k)||"dark";
