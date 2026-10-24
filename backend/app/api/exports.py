@@ -48,7 +48,9 @@ async def export_summary_pdf(
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     try:
-        body = await export_service.monthly_summary_pdf(session, user.id, month=month)
+        body = await export_service.monthly_summary_pdf(
+            session, user.id, month=month, currency=user.preferred_currency
+        )
     except OSError:
         # WeasyPrint native libs missing — surface a clear 503 rather than
         # 500. The OSError names server paths, so it stays in the log.

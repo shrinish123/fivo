@@ -67,6 +67,8 @@ mypy app                                       # strict type-check
 
 Install dev deps: `pip install -e ".[dev]"`.
 
+PDF export (WeasyPrint) needs Pango/Cairo. On macOS: `brew install pango`, then run tests with `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib pytest` — Python doesn't search Homebrew's lib folder on Apple Silicon, so without it `test_summary_pdf` fails with "cannot load library". The Docker image installs them (Dockerfile), so prod is unaffected.
+
 ### Code architecture
 
 Layered FastAPI app (`backend/app/`):

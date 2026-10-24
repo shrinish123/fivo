@@ -75,7 +75,7 @@ _SUMMARY_HTML = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Fivo monthly summary</title>
 <style>
   @page {{ size: A4; margin: 18mm; }}
-  body {{ font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #1a1a1a; }}
+  body {{ font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, "DejaVu Sans", sans-serif; color: #1a1a1a; }}
   h1 {{ font-size: 26px; margin: 0 0 6px 0; }}
   .sub {{ color: #6b6b6b; font-size: 12px; margin-bottom: 24px; }}
   .row {{ display: flex; gap: 16px; margin-bottom: 24px; }}
@@ -110,8 +110,16 @@ _SUMMARY_HTML = """<!DOCTYPE html>
 </body></html>"""
 
 
-def _fmt(amount: float) -> str:
-    return f"${amount:,.2f}"
+_SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
+
+
+def _fmt(amount: float, currency: str = "USD") -> str:
+    """₹1,240.00 / $1,240.00 / AED 1,240.00, in the user's currency."""
+    symbol = _SYMBOLS.get(currency.upper())
+    sign = "-" if amount < 0 else ""
+    return (
+        f"{sign}{symbol}{abs(amount):,.2f}" if symbol else f"{sign}{currency} {abs(amount):,.2f}"
+    )
 
 
 async def monthly_summary_pdf(
@@ -119,8 +127,10 @@ async def monthly_summary_pdf(
     user_id: uuid.UUID,
     *,
     month: str,
+    currency: str = "USD",
 ) -> bytes:
-    """Render the monthly summary as a PDF using WeasyPrint."""
+    """Render the monthly summary as a PDF using WeasyPrint, amounts in
+    the user's currency."""
     # Lazy import so importing this module doesn't blow up where the native
     # libs are missing (e.g. when only the CSV path is exercised).
     from weasyprint import HTML
@@ -142,7 +152,7 @@ async def monthly_summary_pdf(
     cat_rows_html = (
         "".join(
             f"<tr><td>{escape(item.category_name)}</td>"
-            f"<td class='amount'>{_fmt(item.amount)}</td>"
+            f"<td class='amount'>{_fmt(item.amount, currency)}</td>"
             f"<td class='amount'>{item.percentage:.0f}%</td></tr>"
             for item in breakdown.items
         )
@@ -156,8 +166,8 @@ async def monthly_summary_pdf(
     else:
         rows = "".join(
             f"<tr><td>{escape(b.category_name)}</td>"
-            f"<td class='amount'>{_fmt(b.budgeted)}</td>"
-            f"<td class='amount'>{_fmt(b.actual)}</td>"
+            f"<td class='amount'>{_fmt(b.budgeted, currency)}</td>"
+            f"<td class='amount'>{_fmt(b.actual, currency)}</td>"
             f"<td class='amount {('negative' if b.utilization_pct > 100 else '')}'>"
             f"{b.utilization_pct:.0f}%</td></tr>"
             for b in budgets.items
@@ -169,9 +179,9 @@ async def monthly_summary_pdf(
 
     html = _SUMMARY_HTML.format(
         month_label=escape(f"{calendar.month_name[m]} {year}"),
-        income=_fmt(summary.income),
-        expense=_fmt(summary.expense),
-        net=_fmt(summary.net),
+        income=_fmt(summary.income, currency),
+        expense=_fmt(summary.expense, currency),
+        net=_fmt(summary.net, currency),
         net_class="positive" if summary.net >= 0 else "negative",
         txn_count=summary.transaction_count,
         category_rows=cat_rows_html,

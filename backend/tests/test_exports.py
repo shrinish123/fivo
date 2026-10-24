@@ -141,3 +141,11 @@ async def test_summary_pdf(seeded):
     assert resp.headers["content-disposition"].endswith(f'"fivo-summary-{month}.pdf"')
     assert resp.content[:4] == b"%PDF"
     assert len(resp.content) > 500
+
+
+def test_money_in_the_users_currency() -> None:
+    from app.services.export_service import _fmt
+
+    assert _fmt(1240, "INR") == "₹1,240.00"
+    assert _fmt(-50.5, "USD") == "-$50.50"
+    assert _fmt(10, "AED") == "AED 10.00"
