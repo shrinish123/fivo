@@ -56,6 +56,16 @@ class LoanPaymentResponse(BaseModel):
     transaction_id: uuid.UUID | None
 
 
+class LoanPromiseResponse(BaseModel):
+    model_config = {"from_attributes": True}
+
+    intent: Literal["will_pay", "partial", "cannot"]
+    amount: Decimal | None
+    pay_by: date | None
+    reason: str | None
+    created_at: datetime
+
+
 class LoanResponse(BaseModel):
     model_config = {"from_attributes": True}
 
@@ -75,5 +85,7 @@ class LoanResponse(BaseModel):
     # Days until next_due_date; negative when overdue.
     days_until_due: int
     last_payment: LoanPaymentResponse | None = None
+    # What they said on a call about the current installment, if anything.
+    promise: LoanPromiseResponse | None = None
     created_at: datetime
     updated_at: datetime

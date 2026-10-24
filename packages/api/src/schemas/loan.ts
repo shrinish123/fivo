@@ -24,6 +24,16 @@ export const loanPaymentResponse = z.object({
 });
 export type LoanPaymentResponse = z.infer<typeof loanPaymentResponse>;
 
+// What the borrower said on a call about the installment now due.
+export const loanPromiseResponse = z.object({
+  intent: z.enum(["will_pay", "partial", "cannot"]),
+  amount: z.coerce.number().nullable(),
+  pay_by: z.string().nullable(),
+  reason: z.string().nullable(),
+  created_at: z.string(),
+});
+export type LoanPromiseResponse = z.infer<typeof loanPromiseResponse>;
+
 export const loanResponse = z.object({
   id: z.string(),
   kind: loanKind,
@@ -41,6 +51,7 @@ export const loanResponse = z.object({
   // Negative when overdue.
   days_until_due: z.number().int(),
   last_payment: loanPaymentResponse.nullable().optional(),
+  promise: loanPromiseResponse.nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

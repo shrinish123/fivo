@@ -40,7 +40,7 @@ class VoiceCall(TimestampMixin, Base):
             "trigger IN ('scheduled','manual','inbound','web','retry')",
             name="ck_voice_calls_trigger",
         ),
-        CheckConstraint("kind IN ('daily','review')", name="ck_voice_calls_kind"),
+        CheckConstraint("kind IN ('daily','review','reminder')", name="ck_voice_calls_kind"),
         # At most one scheduled call per user per local day — the
         # scheduler leans on this instead of a lock.
         Index(
@@ -74,7 +74,8 @@ class VoiceCall(TimestampMixin, Base):
     # scheduled | manual | inbound | web | retry (a scheduled call nobody
     # picked up, rung once more)
     trigger: Mapped[str] = mapped_column(String(10), nullable=False)
-    # daily = the evening check-in; review = the weekly recap + goal call.
+    # daily = the evening check-in; review = the weekly recap + goal call;
+    # reminder = a short call about an EMI or card bill coming due.
     kind: Mapped[str] = mapped_column(
         String(10), nullable=False, default="daily", server_default="daily"
     )

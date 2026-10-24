@@ -34,8 +34,8 @@ async def test_demo_account_is_seeded(client) -> None:
     assert {"Swiggy", "Metro", "Rent", "Salary"} <= names
 
     calls = (await client.get("/api/v1/voice-agent/calls")).json()
-    assert len(calls) == 4
-    assert sorted(c["kind"] for c in calls) == ["daily", "daily", "daily", "review"]
+    assert len(calls) == 5  # 3 check-ins, last Sunday's review, an EMI reminder
+    assert sorted(c["kind"] for c in calls) == ["daily", "daily", "daily", "reminder", "review"]
     assert all(c["status"] == "completed" for c in calls)
     assert sum(c["expense_count"] for c in calls) == 9
 

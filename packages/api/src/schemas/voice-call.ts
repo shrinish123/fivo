@@ -7,7 +7,7 @@ export const voiceCallResponse = z.object({
   session_id: z.string().uuid().nullable(),
   trigger: z.enum(["scheduled", "retry", "manual", "inbound", "web"]),
   // daily = the evening check-in; review = the weekly review.
-  kind: z.enum(["daily", "review"]).default("daily"),
+  kind: z.enum(["daily", "review", "reminder"]).default("daily"),
   call_date: z.string(),
   language: z.string(),
   // pending | dialing | error | any Bolna status (completed, no-answer, …)
@@ -50,7 +50,7 @@ export const webCallResponse = z.object({
 });
 export type WebCallResponse = z.infer<typeof webCallResponse>;
 
-export type CallKind = "daily" | "review";
+export type CallKind = "daily" | "review" | "reminder";
 
 // GET /voice-agent/goal — the goal set on the latest weekly review, with
 // its progress; null when there's none running.

@@ -28,7 +28,7 @@ from app.core.security import hash_password
 from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
-from app.models.loan import Loan, LoanPayment
+from app.models.loan import Loan, LoanPayment, LoanPromise
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -97,6 +97,14 @@ _CALLS: list[tuple[int, int, str]] = [
 # Last Sunday's weekly review, and the food goal it set (still running), so
 # the demo shows the review → goal → daily follow-up loop.
 _REVIEW_DAYS_AGO = 6
+_REMINDER = (
+    "assistant: Hi {name}, Fivo here! Quick reminder — your Ujjivan group loan EMI of "
+    "₹1,200 is due tomorrow. Will you be able to pay it?\n"
+    "user: Yes, I'll pay it tomorrow morning.\n"
+    "assistant: Noted: you'll pay the Ujjivan group loan EMI by tomorrow. Thanks — have a "
+    "good evening!"
+)
+
 _REVIEW = (
     "assistant: Hi {name}, Fivo here! Your week in one line: 9,850 rupees spent, mostly "
     "on food. How did the week feel?\n"
@@ -365,6 +373,31 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
     )
     session.add_all([emi, card])
     await session.flush()
+    # Last week's reminder call: said they'd pay in the morning, then did.
+    last_due = emi.next_due_date - timedelta(days=7)
+    reminder = VoiceCall(
+        user_id=user.id,
+        trigger="scheduled",
+        kind="reminder",
+        call_date=last_due - timedelta(days=1),
+        language="en",
+        status="completed",
+        duration_seconds=31,
+        transcript=_REMINDER.format(name=user.first_name),
+    )
+    session.add(reminder)
+    await session.flush()
+    reminder.created_at = _at(last_due - timedelta(days=1), "19:00", tz)
+    session.add(
+        LoanPromise(
+            loan_id=emi.id,
+            user_id=user.id,
+            due_date=last_due,
+            intent="will_pay",
+            pay_by=last_due,
+            voice_call_id=reminder.id,
+        )
+    )
     for weeks_ago in (1, 2):
         due = emi.next_due_date - timedelta(days=7 * weeks_ago)
         session.add(

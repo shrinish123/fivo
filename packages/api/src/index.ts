@@ -312,6 +312,7 @@ export {
   type LoanFrequency,
   type LoanKind,
   type LoanPaymentResponse,
+  type LoanPromiseResponse,
   type LoanResponse,
   type LoanStatus,
   type LoanUpdate,

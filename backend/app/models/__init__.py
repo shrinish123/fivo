@@ -4,7 +4,7 @@ from app.models.category import Category
 from app.models.chat import ChatMessage, ChatSession
 from app.models.embedding import TransactionEmbedding
 from app.models.insight import Insight
-from app.models.loan import Loan, LoanPayment
+from app.models.loan import Loan, LoanPayment, LoanPromise
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.transaction_allocation import TransactionAllocation
@@ -30,4 +30,5 @@ __all__ = [
     "WeeklyGoal",
     "Loan",
     "LoanPayment",
+    "LoanPromise",
 ]

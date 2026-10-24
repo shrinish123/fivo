@@ -393,6 +393,12 @@ function LoanRow({
           <DueChip loan={loan} />
         </div>
         <p className="ui-meta mt-0.5 truncate">{details.join(" · ")}</p>
+        {loan.promise && (
+          <p data-testid="loan-promise" className="ui-meta mt-0.5 text-on-surface">
+            <span className="material-symbols-outlined mr-1 align-[-3px] text-[15px]">call</span>
+            {promiseLine(loan.promise, currency)}
+          </p>
+        )}
       </div>
       <div className="text-right">
         <p className="ui-num text-[14px] font-medium text-on-surface">
@@ -465,6 +471,21 @@ function LoanRow({
       </div>
     </li>
   );
+}
+
+/** What you said on a call: "You said you'll pay by 26 Oct", etc. */
+function promiseLine(promise: NonNullable<LoanResponse["promise"]>, currency: string): string {
+  if (promise.intent === "will_pay") {
+    return promise.pay_by
+      ? `You said you'll pay by ${shortDate(promise.pay_by)}`
+      : "You said you'll pay on time";
+  }
+  if (promise.intent === "partial") {
+    return `You said you can pay ${formatCurrency(promise.amount ?? 0, currency)} for now`;
+  }
+  return promise.reason
+    ? `You said it's hard this time: ${promise.reason}`
+    : "You said it's hard this time";
 }
 
 function Field({

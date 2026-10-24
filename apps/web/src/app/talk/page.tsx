@@ -35,9 +35,10 @@ export default function TalkPage() {
   );
 }
 
-/** `/talk?kind=review` opens on the weekly review. */
+/** `/talk?kind=review` / `?kind=reminder` open on that kind of call. */
 function PanelFromQuery() {
-  const kind: CallKind = useSearchParams().get("kind") === "review" ? "review" : "daily";
+  const param = useSearchParams().get("kind");
+  const kind: CallKind = param === "review" || param === "reminder" ? param : "daily";
 
   return <WebCallPanel key={kind} initialKind={kind} />;
 }

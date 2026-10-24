@@ -32,6 +32,11 @@ const KINDS: Array<{ value: CallKind; label: string; hint: string }> = [
     label: "Weekly review",
     hint: "Fivo looks back at your last seven days with you and helps you set a goal for the next seven.",
   },
+  {
+    value: "reminder",
+    label: "EMI reminder",
+    hint: "The short call Fivo makes the day before a loan EMI or card bill is due: paid, will pay, or can't this time.",
+  },
 ];
 
 export function WebCallPanel({ initialKind = "daily" }: { initialKind?: CallKind }) {
@@ -64,7 +69,7 @@ export function WebCallPanel({ initialKind = "daily" }: { initialKind?: CallKind
         <div
           role="radiogroup"
           aria-label="Kind of call"
-          className="mb-8 flex rounded-md border border-outline-variant bg-surface-container-low p-0.5"
+          className="mb-8 flex max-w-full flex-wrap justify-center rounded-md border border-outline-variant bg-surface-container-low p-0.5"
         >
           {KINDS.map((k) => (
             <button

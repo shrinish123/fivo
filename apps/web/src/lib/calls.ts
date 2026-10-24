@@ -30,7 +30,9 @@ export function callTriggerLabel(trigger: string): string {
 
 /** "Weekly review" for a review call, else how the call was started. */
 export function callLabel(call: { trigger: string; kind?: string }): string {
-  return call.kind === "review" ? "Weekly review" : callTriggerLabel(call.trigger);
+  if (call.kind === "review") return "Weekly review";
+  if (call.kind === "reminder") return "EMI reminder";
+  return callTriggerLabel(call.trigger);
 }
 
 export function callStatusLabel(status: string): string {

@@ -120,7 +120,7 @@ async def create_call(
     user: User,
     *,
     trigger: Literal["scheduled", "retry", "manual", "inbound", "web"],
-    kind: Literal["daily", "review"] = "daily",
+    kind: Literal["daily", "review", "reminder"] = "daily",
     now: datetime | None = None,
 ) -> VoiceCall:
     """Insert the call row + its chat session (flushed, not committed).
@@ -137,6 +137,8 @@ async def create_call(
         title=(
             f"Weekly review · {today.strftime('%d %b')}"
             if kind == "review"
+            else f"EMI reminder · {today.strftime('%d %b')}"
+            if kind == "reminder"
             else f"{'Web call' if trigger == 'web' else 'Phone call'} · {today.strftime('%d %b')}"
         ),
     )
@@ -178,6 +180,13 @@ async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) ->
         recap = await review_service.recap(session, user)
         summary = recap["summary"]
         opener = review_service.review_opener(recap, call.language)
+    elif call.kind == "reminder":
+        from app.services import loan_service
+
+        summary, hi, en = await loan_service.reminder_context(session, user)
+        opener = (hi if call.language == "hi" else en) or _opener(
+            await get_today_context(session, call, user), call.language
+        )
     else:
         context = await get_today_context(session, call, user)
         summary = context["summary"]
@@ -225,7 +234,7 @@ async def start_call(
     user: User,
     *,
     trigger: Literal["scheduled", "manual"],
-    kind: Literal["daily", "review"] = "daily",
+    kind: Literal["daily", "review", "reminder"] = "daily",
 ) -> VoiceCall:
     """Create + commit + dial. The one-shot path for 'call me now'."""
     call = await create_call(session, user, trigger=trigger, kind=kind)
@@ -234,7 +243,7 @@ async def start_call(
 
 
 async def start_web_call(
-    session: AsyncSession, user: User, kind: Literal["daily", "review"] = "daily"
+    session: AsyncSession, user: User, kind: Literal["daily", "review", "reminder"] = "daily"
 ) -> tuple[VoiceCall, dict[str, Any]]:
     """Create + commit a ``web`` call row, then mint the browser's Web Call
     SDK session for it. Returns the row and the session to hand back.

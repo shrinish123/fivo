@@ -138,6 +138,25 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "record_promise",
+        "description": (
+            "Save what the user says they'll do about a loan EMI or card bill that isn't paid "
+            "yet: will_pay (and by when), partial (how much), or cannot (why)."
+        ),
+        "pre_call_message": "Noting that.",
+        "properties": {
+            "fivo_call_id": ID_PARAM,
+            "which": {"type": "string", "description": "The due's [number], e.g. 1."},
+            "intent": {"type": "string", "description": "will_pay, partial, or cannot."},
+            "amount": {"type": "string", "description": "For partial: the amount, a number."},
+            "pay_by": {
+                "type": "string",
+                "description": "For will_pay: today, tomorrow or YYYY-MM-DD.",
+            },
+            "reason": {"type": "string", "description": "For cannot: why, in a few words."},
+        },
+    },
+    {
         "name": "set_weekly_goal",
         "description": (
             "On the weekly review: save the spending goal the user agreed to for the next "
@@ -165,6 +184,8 @@ def _api_tools(public_url: str) -> dict[str, Any]:
             required = ["fivo_call_id", "period"]
         if t["name"] == "mark_due_paid":
             required = ["fivo_call_id", "which"]
+        if t["name"] == "record_promise":
+            required = ["fivo_call_id", "which", "intent"]
         tools.append(
             {
                 "name": t["name"],

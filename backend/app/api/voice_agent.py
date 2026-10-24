@@ -90,6 +90,22 @@ class MarkDuePaidRequest(ToolRequest):
         return None if v in ("", "none", "null") else v
 
 
+class RecordPromiseRequest(ToolRequest):
+    # The due's [number] from "Loan and card dues".
+    which: int
+    # will_pay | partial | cannot
+    intent: Literal["will_pay", "partial", "cannot"]
+    amount: float | None = None
+    # "today", "tomorrow" or YYYY-MM-DD.
+    pay_by: str | None = None
+    reason: str | None = None
+
+    @field_validator("amount", "pay_by", "reason", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v: Any) -> Any:
+        return None if v in ("", "none", "null") else v
+
+
 class SetWeeklyGoalRequest(ToolRequest):
     # A category name, or "all" for total spending.
     category: str = "all"
@@ -176,6 +192,19 @@ async def tool_mark_due_paid(
     )
 
 
+@router.post("/tools/record_promise", dependencies=[Depends(require_bolna_token)])
+async def tool_record_promise(
+    data: RecordPromiseRequest, session: AsyncSession = Depends(get_session)
+) -> dict[str, Any]:
+    return await _run_tool(
+        session,
+        data.fivo_call_id,
+        lambda call, user: loan_service.record_promise(
+            session, call, user, data.which, data.intent, data.amount, data.pay_by, data.reason
+        ),
+    )
+
+
 @router.post("/tools/set_weekly_goal", dependencies=[Depends(require_bolna_token)])
 async def tool_set_weekly_goal(
     data: SetWeeklyGoalRequest, session: AsyncSession = Depends(get_session)
@@ -259,7 +288,7 @@ def _call_response(
 
 @router.post("/calls", response_model=VoiceCallResponse, status_code=201)
 async def call_me_now(
-    kind: Literal["daily", "review"] = Query("daily"),
+    kind: Literal["daily", "review", "reminder"] = Query("daily"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> VoiceCallResponse:
@@ -285,7 +314,7 @@ class WebCallResponse(BaseModel):
 
 @router.post("/web-call", response_model=WebCallResponse, status_code=201)
 async def start_web_call(
-    kind: Literal["daily", "review"] = Query("daily"),
+    kind: Literal["daily", "review", "reminder"] = Query("daily"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> WebCallResponse:

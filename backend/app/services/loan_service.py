@@ -15,13 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.category import Category
-from app.models.loan import Loan, LoanPayment
+from app.models.loan import Loan, LoanPayment, LoanPromise
 from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.schemas.loan import (
     LoanCreate,
     LoanPay,
     LoanPaymentResponse,
+    LoanPromiseResponse,
     LoanResponse,
     LoanStatus,
     LoanUpdate,
@@ -68,15 +69,29 @@ async def _last_payment(session: AsyncSession, loan_id: uuid.UUID) -> LoanPaymen
     ).scalar_one_or_none()
 
 
+async def current_promise(session: AsyncSession, loan: Loan) -> LoanPromise | None:
+    """The latest promise about the installment now due."""
+    return (
+        await session.execute(
+            select(LoanPromise)
+            .where(LoanPromise.loan_id == loan.id, LoanPromise.due_date == loan.next_due_date)
+            .order_by(desc(LoanPromise.created_at))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
 async def to_response(session: AsyncSession, loan: Loan, today: date) -> LoanResponse:
     status, days = status_of(loan, today)
     last = await _last_payment(session, loan.id)
+    promise = await current_promise(session, loan) if loan.is_active else None
     return LoanResponse.model_validate(
         {
             **{c.name: getattr(loan, c.name) for c in Loan.__table__.columns},
             "status": status,
             "days_until_due": days,
             "last_payment": LoanPaymentResponse.model_validate(last) if last else None,
+            "promise": LoanPromiseResponse.model_validate(promise) if promise else None,
         }
     )
 
@@ -289,3 +304,92 @@ async def pay_by_voice(
     else:
         summary += " That was the last one — it's closed."
     return {"ok": True, "summary": summary}
+
+
+PromiseIntent = Literal["will_pay", "partial", "cannot"]
+
+
+async def record_promise(
+    session: AsyncSession,
+    call: VoiceCall,
+    user: User,
+    number: int,
+    intent: PromiseIntent,
+    amount: float | None,
+    pay_by: str | None,
+    reason: str | None,
+) -> dict[str, object]:
+    """record_promise: what they said they'll do about a due on a call."""
+    try:
+        loan = await loan_by_number(session, user, number)
+    except NotFoundError as exc:
+        raise CallToolError(f"There's no due numbered {number}") from exc
+    today = local_now(user).date()
+    by: date | None = None
+    if pay_by:
+        key = pay_by.strip().lower()
+        if key == "today":
+            by = today
+        elif key == "tomorrow":
+            by = today + timedelta(days=1)
+        else:
+            try:
+                by = date.fromisoformat(key)
+            except ValueError:
+                by = None
+    if intent == "partial" and not amount:
+        raise CallToolError("A partial payment needs the amount")
+    session.add(
+        LoanPromise(
+            loan_id=loan.id,
+            user_id=user.id,
+            due_date=loan.next_due_date,
+            intent=intent,
+            amount=Decimal(str(amount)) if amount else None,
+            pay_by=by,
+            reason=(reason or "").strip()[:300] or None,
+            voice_call_id=call.id,
+        )
+    )
+    await session.flush()
+    what = f"{loan.name} {_what(loan)}"
+    if intent == "will_pay":
+        when = f" by {by.strftime('%d %B')}" if by else " on time"
+        summary = f"Noted: you'll pay the {what}{when}."
+    elif intent == "partial":
+        summary = f"Noted: you'll pay {_money(Decimal(str(amount)))} of the {what} for now."
+    else:
+        summary = f"Noted that the {what} will be hard this time."
+    return {"ok": True, "summary": summary}
+
+
+async def reminder_context(session: AsyncSession, user: User) -> tuple[str, str, str]:
+    """(summary, Hindi opener, English opener) for a reminder call: the dues
+    line, and an opener naming the nearest due."""
+    today = local_now(user).date()
+    loans = [
+        loan
+        for loan in await active_loans(session, user.id)
+        if status_of(loan, today)[1] <= DUE_SOON_DAYS
+    ]
+    summary = await dues_line(session, user) or "No loan or card dues in the next three days."
+    if not loans:
+        return summary, "", ""
+    first = loans[0]
+    _, days = status_of(first, today)
+    amount = _money(first.amount_due)
+    en = (
+        f"Quick reminder — your {first.name} {_what(first)} of {amount} is {_when(days)}. "
+        "Will you be able to pay it?"
+    )
+    hi_when = (
+        "कल है"
+        if days == 1
+        else "आज है"
+        if days == 0
+        else f"{-days} दिन से बाकी है"
+        if days < 0
+        else f"{days} दिन में है"
+    )
+    hi = f"एक छोटी सी याद — आपकी {first.name} की {amount} की EMI {hi_when}। भर पाएँगे?"
+    return summary, hi, en

@@ -20,8 +20,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Chip, Meta, Panel, Row } from "@/components/ui";
 import {
   callHref,
+  callLabel,
   callStatusLabel,
-  callTriggerLabel,
   callWhen,
   formatCallAmount,
   formatDuration,
@@ -135,7 +135,7 @@ function CallRow({
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const meta = [
-    callTriggerLabel(call.trigger),
+    callLabel(call),
     call.duration_seconds ? formatDuration(call.duration_seconds) : null,
     call.expense_count > 0
       ? `${call.expense_count} saved · ${formatCallAmount(call.expense_total, currency)}`

@@ -22,7 +22,7 @@ import { Label, Meta, Panel, PanelHeader, Row } from "@/components/ui";
 import {
   CALL_LANGUAGE_LABEL,
   callStatusLabel,
-  callTriggerLabel,
+  callLabel,
   callWhen,
   formatCallAmount,
   formatDuration,
@@ -73,7 +73,7 @@ export default function CallDetailScreen() {
                 <PanelHeader
                   title={callWhen(call.created_at)}
                   subtitle={[
-                    callTriggerLabel(call.trigger),
+                    callLabel(call),
                     call.duration_seconds ? formatDuration(call.duration_seconds) : null,
                     CALL_LANGUAGE_LABEL[call.language] ?? call.language,
                   ]

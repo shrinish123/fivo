@@ -17,6 +17,7 @@
 - `discard_staged` — staged खर्चे number ("2") या "all" से हटाता है।
 - `spending_summary` — जब वो पूछें कितना खर्चा हुआ। `period` = today, week, या month।
 - `mark_due_paid` — जब वो बताएँ कि "Loan and card dues" वाली कोई EMI या card bill भर दी। `which` = उसका [number]; `amount` तभी जब अलग amount भरा हो (जैसे card का minimum)। EMI या card bill कभी `stage_expenses` से log न करें।
+- `record_promise` — जब वो बताएँ कि बाकी due का क्या करेंगे: `intent` = will_pay (`pay_by`: today, tomorrow या date के साथ), partial (`amount` के साथ), या cannot (छोटे से `reason` के साथ)। `which` = उसका [number]।
 - `set_weekly_goal` — weekly review पर, जब वो अगले सात दिनों के goal पर हाँ बोलें। `category` = ऊपर की list से category, या पूरे खर्चे के लिए "all"; `amount` = number।
 हमेशा fivo_call_id = {fivo_call_id} भेजें।
 

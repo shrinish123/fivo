@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import async_session_factory
+from app.models.loan import Loan
 from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.services import bolna_client, voice_call_service
@@ -95,7 +96,12 @@ async def run_due_calls(session: AsyncSession, now: datetime | None = None) -> i
         await session.commit()
         await voice_call_service.dial(session, call, user)
         placed += 1
-    return placed + await run_due_reviews(session, now) + await run_due_retries(session, now)
+    return (
+        placed
+        + await run_due_reviews(session, now)
+        + await run_due_reminders(session, now)
+        + await run_due_retries(session, now)
+    )
 
 
 async def run_due_reviews(session: AsyncSession, now: datetime) -> int:
@@ -125,6 +131,67 @@ async def run_due_reviews(session: AsyncSession, now: datetime) -> int:
                 )
         except IntegrityError:
             continue  # already reviewed today
+        await session.commit()
+        await voice_call_service.dial(session, call, user)
+        placed += 1
+    return placed
+
+
+# A reminder rings at the user's daily call time, or this when they have none.
+DEFAULT_REMINDER_TIME = time(19, 0)
+
+
+def has_daily_call(user: User, now: datetime) -> bool:
+    """Today's daily check-in is on — it brings up dues itself."""
+    local = voice_call_service.local_now(user, now)
+    return (
+        user.daily_call_enabled
+        and user.daily_call_time is not None
+        and bool(user.daily_call_days & (1 << local.weekday()))
+    )
+
+
+def is_reminder_due(user: User, loan: Loan, now: datetime) -> bool:
+    """The day before an installment (or the day after a missed one), at
+    the call time, unless today's daily call covers it."""
+    local = voice_call_service.local_now(user, now)
+    days = (loan.next_due_date - local.date()).days
+    if days not in (1, -1) or has_daily_call(user, now):
+        return False
+    at = user.daily_call_time or DEFAULT_REMINDER_TIME
+    scheduled = local.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
+    return scheduled <= local < scheduled + DIAL_WINDOW
+
+
+async def run_due_reminders(session: AsyncSession, now: datetime) -> int:
+    """EMI / card-bill reminder calls for loans with remind on. One call per
+    user per day covers all their dues (uq_voice_calls_scheduled_per_day)."""
+    rows = (
+        await session.execute(
+            select(Loan, User)
+            .join(User, User.id == Loan.user_id)
+            .where(
+                User.is_active.is_(True),
+                User.phone_number.is_not(None),
+                Loan.is_active.is_(True),
+                Loan.remind.is_(True),
+            )
+            .order_by(Loan.next_due_date)
+        )
+    ).all()
+    placed = 0
+    seen: set[object] = set()
+    for loan, user in rows:
+        if user.id in seen or not is_reminder_due(user, loan, now):
+            continue
+        seen.add(user.id)
+        try:
+            async with session.begin_nested():
+                call = await voice_call_service.create_call(
+                    session, user, trigger="scheduled", kind="reminder", now=now
+                )
+        except IntegrityError:
+            continue  # already reminded today
         await session.commit()
         await voice_call_service.dial(session, call, user)
         placed += 1
@@ -168,7 +235,10 @@ async def run_due_retries(session: AsyncSession, now: datetime) -> int:
         local = voice_call_service.local_now(user, now)
         if call.call_date != local.date() or local.time() >= LATEST_RETRY:
             continue
-        enabled = user.weekly_review_enabled if call.kind == "review" else user.daily_call_enabled
+        enabled = {
+            "review": user.weekly_review_enabled,
+            "reminder": True,  # loans.remind was on when it was placed
+        }.get(call.kind, user.daily_call_enabled)
         if not enabled:
             continue
         if call.status == "dialing":
@@ -184,7 +254,11 @@ async def run_due_retries(session: AsyncSession, now: datetime) -> int:
                     session,
                     user,
                     trigger="retry",
-                    kind="review" if call.kind == "review" else "daily",
+                    kind="review"
+                    if call.kind == "review"
+                    else "reminder"
+                    if call.kind == "reminder"
+                    else "daily",
                     now=now,
                 )
         except IntegrityError:

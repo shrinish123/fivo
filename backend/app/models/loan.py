@@ -95,3 +95,34 @@ class LoanPayment(TimestampMixin, Base):
     voice_call_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("voice_calls.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class LoanPromise(TimestampMixin, Base):
+    """What the borrower said they'd do about an installment, on a call:
+    will_pay (by pay_by), partial (amount), or cannot (reason). The latest
+    one for the current installment is what the app and lender see."""
+
+    __tablename__ = "loan_promises"
+    __table_args__ = (
+        CheckConstraint(
+            "intent IN ('will_pay','partial','cannot')", name="ck_loan_promises_intent"
+        ),
+        Index("idx_loan_promises_loan_due", "loan_id", "due_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=generate_uuid)
+    loan_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("loans.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # will_pay | partial | cannot
+    intent: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(15, 2), nullable=True)
+    pay_by: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    voice_call_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("voice_calls.id", ondelete="SET NULL"), nullable=True
+    )
