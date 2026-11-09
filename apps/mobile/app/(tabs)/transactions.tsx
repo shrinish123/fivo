@@ -194,7 +194,7 @@ export default function TransactionsScreen() {
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
               placeholder="Search transactions"
-              placeholderTextColor={colors.outline}
+              placeholderTextColor={colors.onSurfaceMuted}
               style={styles.searchInput}
             />
           </View>
@@ -484,7 +484,7 @@ function Input({
   const [focused, setFocused] = useState(false);
   return (
     <TextInput
-      placeholderTextColor={colors.outline}
+      placeholderTextColor={colors.onSurfaceMuted}
       {...props}
       onFocus={(e) => {
         setFocused(true);

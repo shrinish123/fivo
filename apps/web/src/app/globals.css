@@ -95,6 +95,9 @@
 
   --color-on-surface: #EDEBE6;
   --color-on-surface-variant: #A8A6A0;
+  /* Text below on-surface-variant (meta, icons, placeholders). Unlike
+     outline, which is a border colour, it keeps 4.5:1 on every surface. */
+  --color-on-surface-muted: #8E8C86;
 
   /* Background */
   --color-background: #0F0F0E;
@@ -197,6 +200,7 @@
 
   --color-on-surface: #121212;
   --color-on-surface-variant: #4D4D4D;
+  --color-on-surface-muted: #6B6A65;
 
   /* Background */
   --color-background: #F4F3EF;

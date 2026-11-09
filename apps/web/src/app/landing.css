@@ -11,9 +11,11 @@
   --fl-panel: #ffffff;
   --fl-ink: #121212;
   --fl-ink-2: #4d4d4d;
-  --fl-ink-3: #8b8a85;
+  --fl-ink-3: #6b6a65;
   --fl-line: #e2e0da;
   --fl-accent: #0e9f6e;
+  /* Accent for text: #0e9f6e is only 3:1 on the page, fine for fills. */
+  --fl-accent-ink: #047857;
   --fl-accent-soft: #e4f4ec;
   --fl-on-ink: #ffffff;
   --fl-announce: #121212;
@@ -44,9 +46,10 @@ body:has(.fl) {
   --fl-panel: #161615;
   --fl-ink: #edebe6;
   --fl-ink-2: #a8a6a0;
-  --fl-ink-3: #77756f;
+  --fl-ink-3: #8e8c86;
   --fl-line: #2a2927;
   --fl-accent: #34d399;
+  --fl-accent-ink: #34d399;
   --fl-accent-soft: rgba(52, 211, 153, 0.12);
   --fl-on-ink: #0f0f0e;
   --fl-announce: #1d1d1b;

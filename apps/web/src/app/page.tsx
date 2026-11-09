@@ -149,7 +149,7 @@ function HeroCall() {
       >
         <div className="flex items-center justify-between border-b border-[var(--fl-line)] px-5 py-4">
           <p className="text-[14px] font-medium">Saved on this call</p>
-          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fl-accent-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--fl-accent)]">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fl-accent-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--fl-accent-ink)]">
             <Icon name="check" size={12} />3 saved
           </span>
         </div>
@@ -171,7 +171,7 @@ function HeroCall() {
                 Call
               </span>
               <span
-                className={`w-16 text-right text-[14px] font-medium tabular-nums ${a.startsWith("+") ? "text-[var(--fl-accent)]" : ""}`}
+                className={`w-16 text-right text-[14px] font-medium tabular-nums ${a.startsWith("+") ? "text-[var(--fl-accent-ink)]" : ""}`}
               >
                 {a}
               </span>
@@ -403,7 +403,7 @@ function ReadbackMock() {
         <Bubble who="fivo">Sabzi 120, auto 40, and 600 in. Save these?</Bubble>
         <Bubble who="you">Haan.</Bubble>
       </div>
-      <div className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--fl-accent-soft)] px-3 py-2 text-[12.5px] text-[var(--fl-accent)]">
+      <div className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--fl-accent-soft)] px-3 py-2 text-[12.5px] text-[var(--fl-accent-ink)]">
         <Icon name="check" size={14} />
         Saved 3 · in ₹600 · out ₹160
       </div>
@@ -601,7 +601,7 @@ function BoardMock() {
             </span>
             <span className="flex flex-wrap gap-1.5">
               {r.flags.length === 0 ? (
-                <span className="rounded border border-[var(--fl-line)] px-1.5 py-0.5 text-[11.5px] text-[var(--fl-accent)]">
+                <span className="rounded border border-[var(--fl-line)] px-1.5 py-0.5 text-[11.5px] text-[var(--fl-accent-ink)]">
                   On track
                 </span>
               ) : (

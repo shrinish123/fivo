@@ -872,7 +872,7 @@ function TextEntry({
         value={value}
         onChangeText={onChange}
         placeholder="e.g. 200 on coffee · monthly 1500 rent"
-        placeholderTextColor={colors.outline}
+        placeholderTextColor={colors.onSurfaceMuted}
         style={styles.input}
         multiline
         autoFocus
@@ -1367,7 +1367,7 @@ function FormInput({
   return (
     <TextInput
       {...props}
-      placeholderTextColor={colors.outline}
+      placeholderTextColor={colors.onSurfaceMuted}
       onFocus={(e) => {
         setFocused(true);
         onFocus?.(e);

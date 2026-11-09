@@ -36,6 +36,8 @@ export interface ColorPalette {
   onBackground: string;
   onSurface: string;
   onSurfaceVariant: string;
+  // Placeholders and faint meta: keeps 4.5:1, unlike outline (a border).
+  onSurfaceMuted: string;
 
   // Borders / outlines
   outline: string;
@@ -70,6 +72,7 @@ export const darkColors: ColorPalette = {
   onBackground: "#edebe6",
   onSurface: "#edebe6",
   onSurfaceVariant: "#a8a6a0",
+  onSurfaceMuted: "#8e8c86",
 
   outline: "#7a7873",
   outlineVariant: "#2e2d2a",
@@ -104,6 +107,7 @@ export const lightColors: ColorPalette = {
   onBackground: "#121212",
   onSurface: "#121212",
   onSurfaceVariant: "#4d4d4d",
+  onSurfaceMuted: "#6b6a65",
 
   outline: "#8b8a85",
   outlineVariant: "#e2e0da",

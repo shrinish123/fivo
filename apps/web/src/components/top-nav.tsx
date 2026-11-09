@@ -47,13 +47,13 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
       {/* Search */}
       <div className="hidden md:block flex-1 max-w-md">
         <div className="relative group">
-          <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] text-outline group-focus-within:text-on-surface transition-colors">
+          <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-muted group-focus-within:text-on-surface transition-colors">
             search
           </span>
           <input
             type="text"
             placeholder="Search transactions, categories, or voice notes..."
-            className="ui-input !pl-9 text-[13.5px] placeholder:text-outline"
+            className="ui-input !pl-9 text-[13.5px] placeholder:text-on-surface-muted"
           />
         </div>
       </div>
@@ -86,7 +86,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
             onClick={() => setNotifOpen((v) => !v)}
             aria-label="Notifications"
             data-testid="topnav-notifications"
-            className="relative text-outline hover:text-on-surface transition-colors cursor-pointer"
+            className="relative text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer"
           >
             <span className="material-symbols-outlined">notifications</span>
           </button>
@@ -115,7 +115,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
           href="/app/settings"
           aria-label="Settings"
           data-testid="topnav-settings"
-          className="text-outline hover:text-on-surface transition-colors cursor-pointer"
+          className="text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer"
         >
           <span className="material-symbols-outlined">settings</span>
         </Link>
@@ -133,7 +133,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
             <p className="text-sm font-medium text-on-surface group-hover:opacity-70 transition-opacity">
               {fullName}
             </p>
-            <p className="text-[11px] text-outline capitalize">
+            <p className="text-[11px] text-on-surface-muted capitalize">
               {tierLabel}
             </p>
           </div>
@@ -150,7 +150,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
           title="Sign out"
           aria-label="Sign out"
           data-testid="topnav-logout"
-          className="hidden md:block text-outline hover:text-error transition-colors cursor-pointer"
+          className="hidden md:block text-on-surface-muted hover:text-error transition-colors cursor-pointer"
         >
           <span className="material-symbols-outlined">logout</span>
         </button>

@@ -232,7 +232,7 @@ export default function AssistantScreen() {
               value={input}
               onChangeText={setInput}
               placeholder="Ask about your money…"
-              placeholderTextColor={colors.outline}
+              placeholderTextColor={colors.onSurfaceMuted}
               style={styles.input}
               multiline
               maxLength={8000}

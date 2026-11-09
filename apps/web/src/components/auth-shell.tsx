@@ -66,7 +66,7 @@ export function AuthField({
         <input
           {...props}
           type={inputType}
-          className={`w-full bg-surface-container border border-outline-variant rounded-md px-3.5 py-2.5 text-on-surface text-[15px] focus:border-outline placeholder:text-outline transition-colors outline-none disabled:opacity-50 ${isPassword ? "pr-12" : ""}`}
+          className={`w-full bg-surface-container border border-outline-variant rounded-md px-3.5 py-2.5 text-on-surface text-[15px] focus:border-outline placeholder:text-on-surface-muted transition-colors outline-none disabled:opacity-50 ${isPassword ? "pr-12" : ""}`}
         />
         {isPassword && (
           <button

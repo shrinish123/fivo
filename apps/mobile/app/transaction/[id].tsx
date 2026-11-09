@@ -585,7 +585,7 @@ function Input({
   const [focused, setFocused] = useState(false);
   return (
     <TextInput
-      placeholderTextColor={colors.outline}
+      placeholderTextColor={colors.onSurfaceMuted}
       {...props}
       onFocus={(e) => {
         setFocused(true);
