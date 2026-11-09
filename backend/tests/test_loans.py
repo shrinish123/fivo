@@ -157,7 +157,7 @@ async def test_demo_has_an_emi_and_a_card(client) -> None:
     client.headers["Authorization"] = f"Bearer {resp.json()['access_token']}"
     loans = (await client.get("/api/v1/loans")).json()
     assert [(x["name"], x["status"]) for x in loans] == [
-        ("Sahyog group loan", "due_soon"),
+        ("Bike loan", "due_soon"),
         ("Shakti Platinum card", "upcoming"),
     ]
     assert loans[0]["last_payment"]["source"] == "call"

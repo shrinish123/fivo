@@ -134,15 +134,16 @@ async def test_call_stats(client) -> None:
     client.headers["Authorization"] = f"Bearer {body['access_token']}"
 
     stats = (await client.get("/api/v1/voice-agent/stats")).json()
-    # Demo: 3 daily calls, a review, a reminder answered; one evening missed.
+    # Demo: 3 daily calls and a review answered; one evening missed. The
+    # bike-loan reminder was a month ago, just outside the window.
     assert stats["days"] == 30
-    assert stats["calls"] == 6
-    assert stats["answered"] == 5
-    assert stats["answer_rate"] == 0.83
-    assert stats["by_kind"] == {"daily": 3, "review": 1, "reminder": 1}
+    assert stats["calls"] == 5
+    assert stats["answered"] == 4
+    assert stats["answer_rate"] == 0.8
+    assert stats["by_kind"] == {"daily": 3, "review": 1, "reminder": 0}
     assert stats["avg_seconds"] > 0
     assert stats["items_logged"] > 0
-    assert stats["items_per_call"] == round(stats["items_logged"] / 5, 1)
+    assert stats["items_per_call"] == round(stats["items_logged"] / 4, 1)
     assert 1 <= stats["days_logged"] <= 30
 
 

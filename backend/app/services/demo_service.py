@@ -19,6 +19,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from dateutil.relativedelta import relativedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -100,10 +101,10 @@ _REVIEW_DAYS_AGO = 6
 # A daily call that went unanswered (no call on that day in _CALLS).
 _MISSED_DAYS_AGO = 3
 _REMINDER = (
-    "assistant: Hi {name}, Fivo here! Quick reminder — your Sahyog group loan EMI of "
-    "₹1,200 is due tomorrow. Will you be able to pay it?\n"
+    "assistant: Hi {name}, Fivo here! Quick reminder — your bike loan EMI of "
+    "₹3,200 is due tomorrow. Will you be able to pay it?\n"
     "user: Yes, I'll pay it tomorrow morning.\n"
-    "assistant: Noted: you'll pay the Sahyog group loan EMI by tomorrow. Thanks — have a "
+    "assistant: Noted: you'll pay the bike loan EMI by tomorrow. Thanks — have a "
     "good evening!"
 )
 
@@ -380,17 +381,17 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
             )
         )
 
-    # A weekly microfinance EMI due tomorrow (paid the last two weeks on
+    # A monthly bike-loan EMI due tomorrow (paid the last two months on
     # time) and a credit card bill later this week.
     emi = Loan(
         user_id=user.id,
         kind="loan",
-        name="Sahyog group loan",
-        lender_name="Sahyog Microfinance",
-        amount_due=Decimal("1200"),
-        frequency="weekly",
+        name="Bike loan",
+        lender_name="Shakti Finance",
+        amount_due=Decimal("3200"),
+        frequency="monthly",
         next_due_date=today + timedelta(days=1),
-        outstanding=Decimal("14400"),
+        outstanding=Decimal("38400"),
         installments_left=12,
         remind=True,
     )
@@ -406,8 +407,8 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
     )
     session.add_all([emi, card])
     await session.flush()
-    # Last week's reminder call: said they'd pay in the morning, then did.
-    last_due = emi.next_due_date - timedelta(days=7)
+    # Last month's reminder call: said they'd pay in the morning, then did.
+    last_due = emi.next_due_date - relativedelta(months=1)
     reminder = VoiceCall(
         user_id=user.id,
         trigger="scheduled",
@@ -431,21 +432,22 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
             voice_call_id=reminder.id,
         )
     )
-    for weeks_ago in (1, 2):
-        due = emi.next_due_date - timedelta(days=7 * weeks_ago)
+    for months_ago in (1, 2):
+        due = emi.next_due_date - relativedelta(months=months_ago)
         session.add(
             LoanPayment(
                 loan_id=emi.id,
                 user_id=user.id,
                 due_date=due,
-                amount=Decimal("1200"),
+                amount=Decimal("3200"),
                 paid_on=due,
-                source="call" if weeks_ago == 1 else "app",
+                source="call" if months_ago == 1 else "app",
             )
         )
 
     # The demo branch asks to see this account's weekly totals (Settings).
-    await lender_service.link_demo_guest(session, user)
+    if settings.lender_demo_enabled:
+        await lender_service.link_demo_guest(session, user)
 
     await session.flush()
     await session.refresh(user)
