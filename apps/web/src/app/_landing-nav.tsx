@@ -9,8 +9,8 @@ import { Icon } from "./_landing-icons";
 
 const LINKS = [
   { href: "#calls", label: "The calls" },
-  { href: "#borrowers", label: "Borrowers" },
-  { href: "#lenders", label: "Lenders" },
+  { href: "#features", label: "Features" },
+  { href: "#compare", label: "Compare" },
   { href: "#privacy", label: "Privacy" },
 ];
 
@@ -49,9 +49,6 @@ export function LandingNav() {
           >
             Sign in
           </Link>
-          <a href="#lenders" className="fl-btn fl-btn-outline !py-2 !text-[14px]">
-            For lenders
-          </a>
           <Link href="/signup" className="fl-btn fl-btn-primary !py-2 !text-[14px]">
             Get started free
           </Link>

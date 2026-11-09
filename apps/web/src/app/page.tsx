@@ -10,9 +10,9 @@ import "./landing.css";
 /**
  * Marketing landing page. Lives at /, the dashboard lives at /app.
  *
- * One page, two sides: what a borrower gets (the call, the app) and what
- * their lender sees (the early-warning board), so a reader gets the whole
- * story — product and market — without leaving the page.
+ * Personal finance, told from one idea: money diaries fail when you have to
+ * remember, so Fivo calls. The calls first, then what the app adds, then
+ * why it works, privacy and the founder's note.
  *
  * Clean SaaS layout: Manrope throughout, an off-white page framed by
  * hairline rules, two-tone headings, split feature rows (copy left,
@@ -20,23 +20,21 @@ import "./landing.css";
  * Styles live in landing.css, scoped under `.fl`.
  */
 export const metadata = {
-  title: "Fivo — the phone call that keeps borrowers on track",
+  title: "Fivo — the finance app that calls you",
   description:
-    "Every evening Fivo rings your borrowers for a minute, in Hindi, Marathi, Tamil, Telugu, Bengali or English. They log what they spent and earned; you see trouble weeks before a missed EMI.",
+    "Every evening Fivo rings for a minute, in English, Hindi, Marathi, Tamil, Telugu or Bengali. Say what you spent, hear it read back, say yes. A money habit that keeps itself.",
 };
 
 export default function LandingPage() {
   return (
     <main className="fl min-h-[100dvh] overflow-x-clip">
-      <AnnouncementBar />
       <LandingNav />
       {/* Hairline frame down the content column, like a ruled sheet. */}
       <div className="mx-auto max-w-[77rem] border-x border-[var(--fl-line)]">
         <Hero />
-        <Numbers />
+        <Stats />
         <CallsSection />
-        <BorrowersSection />
-        <LendersSection />
+        <FeaturesSection />
         <Compare />
         <Privacy />
         <Founder />
@@ -48,19 +46,6 @@ export default function LandingPage() {
   );
 }
 
-function AnnouncementBar() {
-  return (
-    <div className="bg-[var(--fl-announce)] px-4 py-2.5 text-center text-[13.5px] text-white">
-      <a href="#lenders" className="inline-flex items-center gap-2 hover:opacity-80">
-        <span className="border-b border-white/60">
-          New: the lender board — see a borrower&rsquo;s trouble weeks before a missed EMI
-        </span>
-        <Icon name="arrowRight" size={14} />
-      </a>
-    </div>
-  );
-}
-
 /* ──────────────────────────────────────────────────────────────────────
  * Hero
  * ────────────────────────────────────────────────────────────────────── */
@@ -69,27 +54,26 @@ function Hero() {
     <section id="top">
       <div className="grid gap-8 px-4 pb-14 pt-16 md:grid-cols-[1.25fr_1fr] md:gap-16 md:px-10 md:pb-16 md:pt-24">
         <div>
-          <h1 className="fl-h1">The phone call that keeps borrowers on track</h1>
+          <h1 className="fl-h1">The finance app that calls you</h1>
           <div className="mt-9 flex flex-wrap gap-3">
             <TryDemoButton className="fl-btn fl-btn-primary">
-              Try it as a borrower
+              Try it now
               <span className="fl-chip">
                 <Icon name="arrowRight" size={13} />
               </span>
             </TryDemoButton>
-            <TryDemoButton lender className="fl-btn fl-btn-outline">
-              See the lender board
-            </TryDemoButton>
+            <Link href="/signup" className="fl-btn fl-btn-outline">
+              Get started free
+            </Link>
           </div>
           <p className="mt-3 text-[13px] opacity-70">
-            No signup. A sample week of calls, or a demo branch of 40 borrowers.
+            No signup. A sample week of spending and calls, yours for 24 hours.
           </p>
         </div>
         <p className="fl-lead md:pt-3">
-          Every evening Fivo rings for a minute, in Hindi, Marathi, Tamil, Telugu, Bengali or English.
-          Borrowers say what they spent
-          and earned, hear it read back, and say yes. They get a money habit that works on any
-          phone. Their lender gets an early warning, weeks before a missed EMI.
+          Every evening Fivo rings for a minute, in English, Hindi, Marathi, Tamil, Telugu or
+          Bengali. Say what you spent, hear it read back, and say yes. No app to open, no forms
+          &mdash; just a money habit that keeps itself.
         </p>
       </div>
 
@@ -101,11 +85,11 @@ function Hero() {
 }
 
 const HERO_TURNS: Array<{ who: "fivo" | "you"; text: string }> = [
-  { who: "fivo", text: "Hi Sunita, Fivo here! What did you spend on today?" },
-  { who: "you", text: "Sabzi 120, auto 40. Aur silai se 600 aaye." },
-  { who: "fivo", text: "Sabzi 120, auto 40, and 600 in from tailoring. Save these?" },
-  { who: "you", text: "Haan, save karo." },
-  { who: "fivo", text: "Saved! Your ₹1,200 Sahyog EMI is due tomorrow — all set for it?" },
+  { who: "fivo", text: "Hi Aarav, Fivo here! What did you spend on today?" },
+  { who: "you", text: "Lunch 180, Uber 240. Oh, and Netflix renewed, 649." },
+  { who: "fivo", text: "Lunch 180, Uber 240 and Netflix 649. Save these?" },
+  { who: "you", text: "Yes." },
+  { who: "fivo", text: "Saved! Your ₹4,200 card bill is due Friday — want a reminder?" },
 ];
 
 function HeroCall() {
@@ -118,7 +102,7 @@ function HeroCall() {
           </span>
           <div>
             <p className="text-[14px] font-medium">Fivo · daily check-in</p>
-            <p className="text-[12px] text-[var(--fl-ink-3)]">On call · 0:41</p>
+            <p className="text-[12px] text-[var(--fl-ink-3)]">On call · 0:38</p>
           </div>
           <Waveform />
         </div>
@@ -156,9 +140,9 @@ function HeroCall() {
         <ul className="divide-y divide-[var(--fl-line)] px-5">
           {(
             [
-              ["Sabzi", "Food", "−₹120"],
-              ["Auto", "Transport", "−₹40"],
-              ["Tailoring", "Income", "+₹600"],
+              ["Lunch", "Food", "−₹180"],
+              ["Uber", "Transport", "−₹240"],
+              ["Netflix", "Subscriptions", "−₹649"],
             ] as const
           ).map(([m, c, a]) => (
             <li key={m} className="flex items-center gap-3 py-3">
@@ -170,17 +154,13 @@ function HeroCall() {
                 <Icon name="phone" size={11} />
                 Call
               </span>
-              <span
-                className={`w-16 text-right text-[14px] font-medium tabular-nums ${a.startsWith("+") ? "text-[var(--fl-accent-ink)]" : ""}`}
-              >
-                {a}
-              </span>
+              <span className="w-16 text-right text-[14px] font-medium tabular-nums">{a}</span>
             </li>
           ))}
         </ul>
         <div className="flex items-center justify-between border-t border-[var(--fl-line)] px-5 py-4 text-[13px]">
-          <span className="text-[var(--fl-ink-2)]">Next EMI</span>
-          <span className="font-semibold tabular-nums">₹1,200 · tomorrow</span>
+          <span className="text-[var(--fl-ink-2)]">Card bill</span>
+          <span className="font-semibold tabular-nums">₹4,200 · Friday</span>
         </div>
       </div>
     </div>
@@ -201,32 +181,25 @@ function Waveform() {
   );
 }
 
-/* The market, in four numbers — sources in the footnote. */
-function Numbers() {
+/* What a call asks of you, in four numbers. */
+function Stats() {
   const items = [
-    ["7.1 cr", "microfinance borrowers in India"],
-    ["2.3% → 6.9%", "MFI credit costs, FY24 to FY25"],
-    ["50%", "RBI's cap on repayments vs household income"],
-    ["~₹100", "per borrower per year: a weekly 1-minute call"],
+    ["~60s", "per call, at the time you pick"],
+    ["6", "languages, and you can switch mid-call"],
+    ["0", "expenses saved without your yes"],
+    ["0", "forms to fill in"],
   ];
   return (
-    <section aria-label="The market">
-      <div className="grid grid-cols-2 md:grid-cols-4">
-        {items.map(([v, l], i) => (
-          <div
-            key={l}
-            className={`border-b border-[var(--fl-line)] px-4 py-8 md:px-10 ${i % 2 === 0 ? "border-r" : ""} ${i === 1 ? "md:border-r" : ""} ${i === 3 ? "md:border-r-0" : ""}`}
-          >
-            <p className="text-[clamp(1.6rem,2.6vw,2.2rem)] font-medium tracking-[-0.04em]">{v}</p>
-            <p className="mt-1 text-[14px] text-[var(--fl-ink-2)]">{l}</p>
-          </div>
-        ))}
-      </div>
-      <p className="border-b border-[var(--fl-line)] px-4 py-3 text-[12px] text-[var(--fl-ink-3)] md:px-10">
-        Sources: CRIF High Mark MicroLend, Dec 2025; ICRA via Business Standard, Sep 2025; RBI
-        Master Direction on microfinance loans (2022); Fivo&rsquo;s cost at enterprise voice-AI rates
-        (Inc42, Jul 2026).
-      </p>
+    <section aria-label="At a glance" className="grid grid-cols-2 md:grid-cols-4">
+      {items.map(([v, l], i) => (
+        <div
+          key={l}
+          className={`border-b border-[var(--fl-line)] px-4 py-8 md:px-10 ${i % 2 === 0 ? "border-r" : ""} ${i === 1 ? "md:border-r" : ""} ${i === 3 ? "md:border-r-0" : ""}`}
+        >
+          <p className="text-[clamp(1.6rem,2.6vw,2.2rem)] font-medium tracking-[-0.04em]">{v}</p>
+          <p className="mt-1 text-[14px] text-[var(--fl-ink-2)]">{l}</p>
+        </div>
+      ))}
     </section>
   );
 }
@@ -279,13 +252,13 @@ const CALL_ROWS: CallRow[] = [
     id: "checkin",
     icon: "phone",
     label: "Daily check-in",
-    title: "One minute, at the time they pick",
-    body: "Fivo opens with the only question that matters, takes spends and earnings in one breath, reads them back, and saves on a yes.",
+    title: "One minute, at the time you pick",
+    body: "Fivo opens with the only question that matters, takes everything you spent in one breath, reads it back, and saves on a yes.",
     link: { label: "Try a check-in", href: "/talk" },
     points: [
-      "Hindi, Marathi, Tamil, Telugu, Bengali or English",
-      "Nothing saves until they say yes",
-      "Asks what came in, not just what went out",
+      "English, Hindi, Marathi, Tamil, Telugu or Bengali",
+      "Nothing saves until you say yes",
+      "Correct it out loud: “lunch was 200”",
     ],
     air: "fl-air-sky",
     mock: <ReadbackMock />,
@@ -295,7 +268,7 @@ const CALL_ROWS: CallRow[] = [
     icon: "target",
     label: "Weekly review",
     title: "A look back, and one goal for the week",
-    body: "On the day they choose, Fivo recaps the last seven days against the seven before, asks one question, and agrees a spending goal it follows up on every evening.",
+    body: "On the day you choose, Fivo recaps the last seven days against the seven before, asks one question, and agrees a spending goal it follows up on every evening.",
     link: { label: "Try a review", href: "/talk?kind=review" },
     points: [
       "Recap in one line: total, top category, biggest spend",
@@ -308,13 +281,13 @@ const CALL_ROWS: CallRow[] = [
   {
     id: "reminder",
     icon: "bell",
-    label: "EMI reminder",
-    title: "A kind reminder, an honest answer",
-    body: "The day before an EMI or card bill is due, a short call: already paid, will pay, part of it, or not this week — and why. On the borrower's side, never a collector.",
+    label: "Bill reminder",
+    title: "A heads-up before a bill is due",
+    body: "The day before an EMI or card bill is due, a short call: already paid, will pay, or part of it. Say “paid it” and Fivo marks it done.",
     link: { label: "Try a reminder", href: "/talk?kind=reminder" },
     points: [
+      "Loans, EMIs and credit cards, with their due dates",
       "“Paid it” marks it paid by voice",
-      "Promises and reasons saved, in their words",
       "Skipped when the daily call already covers it",
     ],
     air: "fl-air-dusk",
@@ -328,7 +301,7 @@ function CallsSection() {
       <SectionHeader
         muted="Money diaries fail when you have to remember."
         strong="So Fivo calls."
-        body="No app to open, no forms. Three short calls — one every evening, one each week, one before a due date — keep a borrower's money logged and their dues on time."
+        body="No app to open, no forms. Three short calls — one every evening, one each week, one before a bill is due — keep your money logged and your bills on time."
       />
 
       <div className="grid grid-cols-3 border-y border-[var(--fl-line)] bg-[var(--fl-panel)]">
@@ -398,14 +371,14 @@ function ReadbackMock() {
   return (
     <div className="fl-mock p-5">
       <div className="space-y-2.5">
-        <Bubble who="fivo">Sabzi 120 and auto 40. Any money come in today?</Bubble>
-        <Bubble who="you">Silai se 600.</Bubble>
-        <Bubble who="fivo">Sabzi 120, auto 40, and 600 in. Save these?</Bubble>
+        <Bubble who="fivo">What did you spend on today?</Bubble>
+        <Bubble who="you">Chai 20, groceries 640, and metro 45.</Bubble>
+        <Bubble who="fivo">Chai 20, groceries 640, metro 45. Save these?</Bubble>
         <Bubble who="you">Haan.</Bubble>
       </div>
       <div className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--fl-accent-soft)] px-3 py-2 text-[12.5px] text-[var(--fl-accent-ink)]">
         <Icon name="check" size={14} />
-        Saved 3 · in ₹600 · out ₹160
+        Saved 3 · ₹705 today
       </div>
     </div>
   );
@@ -416,14 +389,14 @@ function ReviewMock() {
     <div className="fl-mock p-5">
       <p className="text-[12px] uppercase tracking-[0.08em] text-[var(--fl-ink-3)]">Sunday review</p>
       <div className="mt-3 space-y-2.5">
-        <Bubble who="fivo">Your week: ₹4,850 out, ₹5,900 in. Food was the biggest. How did it feel?</Bubble>
-        <Bubble who="you">Too much outside food.</Bubble>
-        <Bubble who="fivo">Food under ₹1,500 this week?</Bubble>
+        <Bubble who="fivo">Your week: ₹6,850, up ₹900 on last week. Eating out was the biggest. How did it feel?</Bubble>
+        <Bubble who="you">Too many food deliveries.</Bubble>
+        <Bubble who="fivo">Food under ₹2,000 this week?</Bubble>
         <Bubble who="you">Okay.</Bubble>
       </div>
       <div className="mt-4 rounded-lg border border-[var(--fl-line)] px-3 py-2.5">
         <div className="flex items-baseline justify-between text-[13px]">
-          <span className="font-medium">Food under ₹1,500</span>
+          <span className="font-medium">Food under ₹2,000</span>
           <span className="text-[var(--fl-ink-3)]">Starts tomorrow</span>
         </div>
         <span className="mt-2 block h-1.5 rounded-full bg-[var(--fl-bg)]">
@@ -437,22 +410,22 @@ function ReviewMock() {
 function ReminderMock() {
   return (
     <div className="fl-mock p-5">
-      <p className="text-[12px] uppercase tracking-[0.08em] text-[var(--fl-ink-3)]">EMI reminder · 31s</p>
+      <p className="text-[12px] uppercase tracking-[0.08em] text-[var(--fl-ink-3)]">Bill reminder · 24s</p>
       <div className="mt-3 space-y-2.5">
-        <Bubble who="fivo">Quick reminder — your ₹1,200 Sahyog EMI is due tomorrow. Will you be able to pay it?</Bubble>
-        <Bubble who="you">Is hafte mushkil hai, dukaan band thi.</Bubble>
-        <Bubble who="fivo">Thanks for telling me — it helps to talk to your loan officer early.</Bubble>
+        <Bubble who="fivo">Quick reminder — your ₹4,200 credit card bill is due tomorrow. Will you pay it in full?</Bubble>
+        <Bubble who="you">Paid it this morning.</Bubble>
+        <Bubble who="fivo">Nice — marked paid. Your next one is the car EMI on the 5th.</Bubble>
       </div>
-      <p className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--fl-warn-soft)] px-3 py-2 text-[12.5px] text-[var(--fl-warn-ink)]">
-        <Icon name="alert" size={14} />
-        Saved: can&rsquo;t pay this week — &ldquo;shop was closed&rdquo;
+      <p className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--fl-accent-soft)] px-3 py-2 text-[12.5px] text-[var(--fl-accent-ink)]">
+        <Icon name="check" size={14} />
+        Card bill marked paid
       </p>
     </div>
   );
 }
 
 /* ──────────────────────────────────────────────────────────────────────
- * Bordered cell grids (borrowers, lenders' flags, privacy)
+ * Bordered cell grids (features, privacy)
  * ────────────────────────────────────────────────────────────────────── */
 type Cell = { icon: IconName; title: string; body: string };
 
@@ -476,16 +449,16 @@ function CellGrid({ items }: { items: Cell[] }) {
   );
 }
 
-function BorrowersSection() {
+function FeaturesSection() {
   return (
-    <section id="borrowers" className="scroll-mt-16">
+    <section id="features" className="scroll-mt-16">
       <SectionHeader
-        muted="For the borrower,"
-        strong="a free money habit that sticks."
-        body="Everything a borrower needs to stay on top of a week, from a call and a simple app. Every call is opt-in: they pick the days, the time, and what Fivo brings up."
+        muted="And when you do open the app,"
+        strong="it's all there."
+        body="The calls keep your ledger honest. The app turns it into something you can act on. Every call is opt-in: you pick the days, the time, and what Fivo brings up."
         cta={
           <TryDemoButton className="fl-btn fl-btn-primary">
-            Try it as a borrower
+            Try it now
             <span className="fl-chip">
               <Icon name="arrowRight" size={13} />
             </span>
@@ -495,185 +468,34 @@ function BorrowersSection() {
       <CellGrid
         items={[
           {
+            icon: "mic",
+            title: "Voice, text or a photo",
+            body: "Hold the mic and say it, type it, or upload a bill or statement. Fivo fills in merchant, amount and date, and checks with you first.",
+          },
+          {
+            icon: "sparkle",
+            title: "Ask about your money",
+            body: "“How much did I spend on food this month?” The assistant answers from your own data, and can add, edit or budget for you once you say yes.",
+          },
+          {
+            icon: "chart",
+            title: "Budgets that speak up",
+            body: "Set a cap by voice — “make food 3,000” — and when a category passes 80%, the evening call tells you before you overshoot.",
+          },
+          {
             icon: "bank",
             title: "Loans, EMIs and cards",
-            body: "Weekly, fortnightly or monthly EMIs and card bills with their due dates. Mark paid in the app, or just say “paid it” on a call.",
+            body: "Every EMI and card bill with its due date, on Home and on your calls. Mark paid in the app, or just say “paid it”.",
           },
           {
             icon: "flame",
             title: "A streak worth keeping",
-            body: "Days in a row with the day logged. Days without a call don't break it, and an empty yesterday can be caught up on the next call.",
-          },
-          {
-            icon: "target",
-            title: "A goal for the week",
-            body: "Set on the weekly review, tracked on Home, and mentioned in one line after each evening's spends.",
+            body: "Days in a row with the day logged. Missed a call? Fivo rings once more, and the next call catches up on yesterday.",
           },
           {
             icon: "translate",
-            title: "In their language",
-            body: "Hindi, Marathi, Tamil, Telugu, Bengali or English. Start in one, switch mid-call just by speaking another — Hinglish is fine. Works on any phone that can take a call, no smartphone needed.",
-          },
-          {
-            icon: "phone",
-            title: "Missed it? It rings again",
-            body: "If they don't pick up, Fivo tries once more after 15, 30 or 60 minutes — never after 11 pm.",
-          },
-          {
-            icon: "check",
-            title: "Nothing saved without a yes",
-            body: "Every item is read back first. Correct it out loud — “chai was 50” — before anything touches their ledger.",
-          },
-        ]}
-      />
-    </section>
-  );
-}
-
-/* ──────────────────────────────────────────────────────────────────────
- * Lenders — the early-warning board
- * ────────────────────────────────────────────────────────────────────── */
-const BOARD_ROWS: Array<{
-  name: string;
-  inWk: string;
-  outWk: string;
-  due: string;
-  flags: Array<[string, "high" | "med"]>;
-}> = [
-  {
-    name: "Asha P.",
-    inWk: "₹1,750",
-    outWk: "₹1,140",
-    due: "₹2,130 · overdue 2 days",
-    flags: [
-      ["EMI overdue", "high"],
-      ["Said can't pay: work stopped", "high"],
-    ],
-  },
-  {
-    name: "Neeta T.",
-    inWk: "₹610",
-    outWk: "₹450",
-    due: "₹1,460 · tomorrow",
-    flags: [
-      ["Income down 34%", "med"],
-      ["Missed 6 check-ins", "med"],
-    ],
-  },
-  { name: "Lata S.", inWk: "₹3,810", outWk: "₹2,400", due: "₹2,660 · 28 Oct", flags: [["EMIs 62% of income", "high"]] },
-  { name: "Meena D.", inWk: "₹4,800", outWk: "₹3,100", due: "₹1,200 · 30 Oct", flags: [] },
-];
-
-function BoardMock() {
-  return (
-    <div className="fl-mock overflow-hidden">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--fl-line)] px-5 py-4">
-        <p className="text-[15px] font-medium">Sahyog Microfinance · Hadapsar</p>
-        <p className="text-[12px] text-[var(--fl-ink-3)]">Weekly totals only, with consent</p>
-      </div>
-      <div className="grid grid-cols-2 border-b border-[var(--fl-line)] sm:grid-cols-4">
-        {[
-          ["40", "sharing"],
-          ["86%", "checked in"],
-          ["15", "need attention"],
-          ["35%", "avg EMI / income"],
-        ].map(([v, l], i) => (
-          <div key={l} className={`border-[var(--fl-line)] px-5 py-3 ${i < 3 ? "sm:border-r" : ""}`}>
-            <p className="text-[20px] font-medium tabular-nums tracking-[-0.03em]">{v}</p>
-            <p className="text-[12px] text-[var(--fl-ink-3)]">{l}</p>
-          </div>
-        ))}
-      </div>
-      <ul className="divide-y divide-[var(--fl-line)]">
-        {BOARD_ROWS.map((r) => (
-          <li
-            key={r.name}
-            className="grid gap-x-4 gap-y-1.5 px-5 py-3 text-[13px] sm:grid-cols-[1fr_1fr_1.4fr_2fr] sm:items-center"
-          >
-            <span className="font-medium">{r.name}</span>
-            <span className="tabular-nums text-[var(--fl-ink-2)]">
-              in {r.inWk} · out {r.outWk}
-            </span>
-            <span
-              className={`tabular-nums ${r.due.includes("overdue") ? "text-[var(--fl-warn-ink)]" : "text-[var(--fl-ink-2)]"}`}
-            >
-              {r.due}
-            </span>
-            <span className="flex flex-wrap gap-1.5">
-              {r.flags.length === 0 ? (
-                <span className="rounded border border-[var(--fl-line)] px-1.5 py-0.5 text-[11.5px] text-[var(--fl-accent-ink)]">
-                  On track
-                </span>
-              ) : (
-                r.flags.map(([label, sev]) => (
-                  <span
-                    key={label}
-                    className={`rounded px-1.5 py-0.5 text-[11.5px] ${sev === "high" ? "bg-[var(--fl-warn-soft)] text-[var(--fl-warn-ink)]" : "border border-[var(--fl-line)] text-[var(--fl-ink-2)]"}`}
-                  >
-                    {label}
-                  </span>
-                ))
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function LendersSection() {
-  return (
-    <section id="lenders" className="scroll-mt-16 border-t border-[var(--fl-line)]">
-      <SectionHeader
-        muted="Lenders see a household's finances once, at onboarding."
-        strong="Fivo shows you every week."
-        body="Borrowers who choose to share give their lender weekly money in and out, check-ins, dues and what they said on their calls — the household cash-flow picture RBI's repayment cap asks for, and the warning signs weeks before an EMI is missed."
-        cta={
-          <TryDemoButton lender className="fl-btn fl-btn-primary">
-            See the lender board
-            <span className="fl-chip">
-              <Icon name="arrowRight" size={13} />
-            </span>
-          </TryDemoButton>
-        }
-      />
-      <div className="fl-air-sand border-y border-[var(--fl-line)] px-4 py-12 md:px-10 md:py-16">
-        <div className="fl-reveal mx-auto max-w-[60rem]">
-          <BoardMock />
-        </div>
-      </div>
-      <CellGrid
-        items={[
-          {
-            icon: "alert",
-            title: "EMI overdue, or “can't pay”",
-            body: "Straight from the borrower's own words on their reminder call — with the reason, while there's still time to restructure.",
-          },
-          {
-            icon: "chart",
-            title: "EMIs above 50% of income",
-            body: "Repayments against the income they actually logged, not a one-time declaration — RBI's microfinance cap, checked every week.",
-          },
-          {
-            icon: "wave",
-            title: "Income down, spending up",
-            body: "Income 30% below their usual, or spending above income for two weeks — the quiet signs that come before a missed EMI.",
-          },
-          {
-            icon: "history",
-            title: "Gone quiet",
-            body: "Three or more missed check-ins in a week. Engagement drops before repayments do.",
-          },
-          {
-            icon: "users",
-            title: "Riskiest first",
-            body: "One board for the branch: who needs a visit this week, why, and what they said — sorted so officers start at the top.",
-          },
-          {
-            icon: "clock",
-            title: "About ₹100 a borrower a year",
-            body: "A weekly one-minute call at enterprise voice-AI rates — a fraction of one avoided default on a ₹30,000 loan.",
+            title: "In your language",
+            body: "English, Hindi, Marathi, Tamil, Telugu or Bengali. Start in one and switch mid-call just by speaking another — Hinglish is fine.",
           },
         ]}
       />
@@ -685,30 +507,30 @@ function LendersSection() {
  * Comparison table
  * ────────────────────────────────────────────────────────────────────── */
 const COMPARE: Array<[string, string, string, string]> = [
-  ["When you hear from the borrower", "After an EMI is missed", "Once, at onboarding", "Every evening, by choice"],
-  ["What you learn", "A promise to pay", "Declared income", "Weekly money in and out, dues, reasons"],
-  ["For the borrower", "Pressure", "Paperwork", "A free money habit"],
-  ["Works on a basic phone", "Yes", "—", "Yes"],
-  ["Regional languages", "Varies", "—", "Hindi, Marathi, Tamil, Telugu, Bengali"],
-  ["Consent and control", "None", "One-time", "Opt-in, revocable any time"],
+  ["Who remembers to log", "You", "You", "Fivo calls you"],
+  ["Effort per day", "Tapping through forms", "Typing into cells", "About a minute of talking"],
+  ["Hands-free", "No", "No", "Yes"],
+  ["Indian languages", "Rarely", "No", "Six, and Hinglish"],
+  ["Checks before saving", "No", "No", "Reads every item back"],
+  ["Reminds you of bills", "Sometimes", "No", "A call the day before"],
 ];
 
 function Compare() {
   return (
     <section id="compare" className="scroll-mt-16 border-t border-[var(--fl-line)] pb-20 md:pb-28">
       <SectionHeader
-        muted="Collections calls start after the default."
-        strong="Fivo starts before."
-        body="Voice AI in lending today mostly chases missed EMIs. Fivo is the call borrowers want to pick up — and that's what makes it an early warning."
+        muted="Why a phone call works"
+        strong="when apps don't."
+        body="Most expense apps and spreadsheets assume you'll show up every day. Fivo assumes you won't — and shows up for you."
       />
       <div className="fl-reveal mx-4 overflow-x-auto md:mx-10">
-        <table className="w-full min-w-[44rem] border-collapse bg-[var(--fl-panel)] text-center text-[15px]">
+        <table className="w-full min-w-[40rem] border-collapse bg-[var(--fl-panel)] text-center text-[15px]">
           <thead>
             <tr>
               <th className="border border-[var(--fl-line)] px-4 py-4">
                 <span className="sr-only">Compared on</span>
               </th>
-              {["Collections calls", "Onboarding check", "Fivo"].map((h) => (
+              {["Typical expense app", "Spreadsheet", "Fivo"].map((h) => (
                 <th
                   key={h}
                   className={`border border-[var(--fl-line)] px-4 py-4 text-[16px] font-medium ${h === "Fivo" ? "bg-[var(--fl-accent-soft)]" : ""}`}
@@ -719,11 +541,11 @@ function Compare() {
             </tr>
           </thead>
           <tbody>
-            {COMPARE.map(([label, collections, onboarding, fivo]) => (
+            {COMPARE.map(([label, app, sheet, fivo]) => (
               <tr key={label}>
                 <th className="border border-[var(--fl-line)] px-4 py-4 font-medium">{label}</th>
-                <td className="border border-[var(--fl-line)] px-4 py-4 text-[var(--fl-ink-2)]">{collections}</td>
-                <td className="border border-[var(--fl-line)] px-4 py-4 text-[var(--fl-ink-2)]">{onboarding}</td>
+                <td className="border border-[var(--fl-line)] px-4 py-4 text-[var(--fl-ink-2)]">{app}</td>
+                <td className="border border-[var(--fl-line)] px-4 py-4 text-[var(--fl-ink-2)]">{sheet}</td>
                 <td className="border border-[var(--fl-line)] bg-[var(--fl-accent-soft)]/50 px-4 py-4 font-medium">
                   {fivo}
                 </td>
@@ -743,9 +565,9 @@ function Privacy() {
   return (
     <section id="privacy" className="scroll-mt-16 border-t border-[var(--fl-line)]">
       <SectionHeader
-        muted="The borrower's data, the borrower's call."
+        muted="Your money, your data."
         strong="Built to respect the DPDPA."
-        body="Sharing with a lender is the borrower's choice, in their app, and they can stop any time. Lenders see totals and flags — never what anyone bought."
+        body="Financial data is sensitive. Fivo is built around India's Digital Personal Data Protection Act from day one."
         cta={
           <Link href="/privacy" className="fl-link">
             <span>Read the privacy policy</span>
@@ -756,14 +578,14 @@ function Privacy() {
       <CellGrid
         items={[
           {
-            icon: "shield",
-            title: "Consent first, revocable",
-            body: "A lender can only ask. The borrower accepts in Settings — and one tap stops sharing; the lender's view of them disappears.",
+            icon: "lock",
+            title: "Encrypted in transit and at rest",
+            body: "Voice clips, receipt photos and transactions are encrypted in transit (TLS) and at rest.",
           },
           {
-            icon: "lock",
-            title: "Totals, never purchases",
-            body: "Weekly money in and out, check-in days, dues and promises. Individual transactions stay with the borrower. Encrypted in transit and at rest.",
+            icon: "shield",
+            title: "No third-party sharing",
+            body: "We never sell or share your financial data. Aggregated, anonymous analytics only — and only to improve the product.",
           },
           {
             icon: "erase",
@@ -782,11 +604,9 @@ function Founder() {
       <figure className="fl-reveal mx-auto max-w-[52rem]">
         <blockquote className="text-[clamp(1.5rem,2.8vw,2.25rem)] font-medium leading-[1.3] tracking-[-0.03em]">
           <span className="fl-mute">
-            &ldquo;I built an expense tracker, then stopped using it &mdash; nothing ever reminded me.
-            The people who need a nudge most, cash-heavy borrowers, have nothing calling them at
-            all.
+            &ldquo;I built an expense tracker, then stopped using it. Not because it was bad &mdash;
           </span>{" "}
-          So now it calls.&rdquo;
+          because nothing ever reminded me. So now it calls.&rdquo;
         </blockquote>
         <figcaption className="mt-6 text-[14px] text-[var(--fl-ink-2)]">Fivo&rsquo;s founder</figcaption>
       </figure>
@@ -802,23 +622,22 @@ function FinalCta() {
     <section className="fl-air-sage border-t border-[var(--fl-line)] px-4 py-24 text-center md:py-32">
       <div className="fl-reveal mx-auto max-w-[44rem]">
         <h2 className="fl-h2">
-          <span className="fl-mute">Give borrowers a call worth picking up.</span> See trouble before
-          it&rsquo;s a default.
+          <span className="fl-mute">Add your number, pick a time.</span> Pick up tonight.
         </h2>
         <p className="fl-lead mx-auto mt-5 max-w-[32rem]">
-          Try both sides now — no signup. The call works on any phone; the app runs on Android and
-          the web.
+          Try it now with no signup. The call works on any phone; the app runs on Android and the
+          web.
         </p>
         <div className="mt-9 flex flex-wrap justify-center gap-3">
           <TryDemoButton className="fl-btn fl-btn-primary">
-            Try it as a borrower
+            Try it now
             <span className="fl-chip">
               <Icon name="arrowRight" size={13} />
             </span>
           </TryDemoButton>
-          <TryDemoButton lender className="fl-btn fl-btn-outline">
-            See the lender board
-          </TryDemoButton>
+          <Link href="/signup" className="fl-btn fl-btn-outline">
+            Get started free
+          </Link>
         </div>
       </div>
     </section>
@@ -833,15 +652,13 @@ function Footer() {
           <div>
             <BrandMark />
             <p className="mt-4 max-w-[18rem] text-[14px] leading-relaxed text-[var(--fl-ink-2)]">
-              The phone call that keeps borrowers on track — and gives their lenders an early
-              warning.
+              The finance app that calls you. It rings, you talk, your money makes sense.
             </p>
           </div>
           <div className="flex flex-wrap gap-x-8 gap-y-3 text-[14px] text-[var(--fl-ink-2)]">
             {[
               ["#calls", "The calls"],
-              ["#borrowers", "Borrowers"],
-              ["#lenders", "Lenders"],
+              ["#features", "Features"],
               ["#compare", "Compare"],
               ["/privacy", "Privacy policy"],
               ["/login", "Sign in"],
