@@ -4,7 +4,6 @@ import { ApiError, listAccounts, updateMe, type AccountResponse } from "@fivo/ap
 import { useEffect, useState } from "react";
 
 import { DailyCallSection } from "@/components/daily-call-section";
-import { SharingSection } from "@/components/sharing-section";
 import { PageHeader } from "@/components/page-header";
 import { useTheme, type Theme } from "@/components/theme-provider";
 import { useUser } from "@/components/user-provider";
@@ -153,8 +152,6 @@ export default function SettingsPage() {
         </section>
 
         <DailyCallSection />
-
-        <SharingSection />
 
         <AppearanceSection />
 

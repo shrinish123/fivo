@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.database import get_session
 from app.schemas.user import (
     LoginRequest,
@@ -36,6 +37,8 @@ async def start_demo(session: AsyncSession = Depends(get_session)) -> TokenRespo
 @router.post("/demo-lender", response_model=TokenResponse, status_code=201)
 async def start_demo_lender(session: AsyncSession = Depends(get_session)) -> TokenResponse:
     """ "Try the lender view": a loan officer on a demo branch, no signup."""
+    if not settings.lender_demo_enabled:
+        raise HTTPException(status_code=404, detail="Not found")
     return await demo_service.create_demo_lender(session)
 
 

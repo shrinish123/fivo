@@ -6,8 +6,15 @@ from typing import Any
 
 import pytest
 
+from app.config import settings
 from app.core.database import async_session_factory
 from app.services import lender_service
+
+
+@pytest.fixture(autouse=True)
+def _lender_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The lender side is parked by default; these tests exercise it.
+    monkeypatch.setattr(settings, "lender_demo_enabled", True)
 
 
 async def _as(client, path: str) -> dict[str, Any]:
@@ -72,7 +79,7 @@ async def test_guest_consents_then_appears_and_can_revoke(client) -> None:
     after = (await client.get("/api/v1/lender/portfolio")).json()
     assert after["kpis"]["enrolled"] == before["enrolled"] + 1
     guest = next(r for r in after["borrowers"] if r["name"] == "Guest D.")
-    assert guest["dues"][0]["name"] == "Sahyog group loan"
+    assert guest["dues"][0]["name"] == "Bike loan"
 
     client.headers.update(guest_headers)
     await client.post(f"/api/v1/sharing/{links[0]['id']}", json={"share": False})
@@ -89,3 +96,11 @@ async def test_demo_branch_regenerates_once_a_day(client) -> None:
         b = await lender_service.ensure_demo_lender(session)
         await session.commit()
         assert a.id == b.id and a.seeded_on == b.seeded_on
+
+
+async def test_lender_demo_is_parked_by_default(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "lender_demo_enabled", False)
+    resp = await client.post("/api/v1/auth/demo-lender")
+    assert resp.status_code == 404
+    await _as(client, "demo")
+    assert (await client.get("/api/v1/sharing")).json() == []

@@ -67,7 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         scheduler = asyncio.create_task(call_scheduler.scheduler_loop())
     # The lender demo's synthetic branch, regenerated ahead of visitors.
     demo_warm: asyncio.Task[None] | None = None
-    if settings.demo_enabled:
+    if settings.demo_enabled and settings.lender_demo_enabled:
         demo_warm = asyncio.create_task(lender_service.demo_warm_loop())
     yield
     # Shutdown

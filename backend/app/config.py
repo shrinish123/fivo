@@ -88,6 +88,11 @@ class Settings(BaseSettings):
     demo_accounts_per_hour: int = 60
     demo_web_calls_per_account: int = 3
     demo_web_calls_per_day: int = 50
+    # The lender side (early-warning board, "See the lender board", the
+    # 40-borrower demo branch and its consent request to demo users) is
+    # parked while Fivo is a personal-finance app. Code stays; flip to bring
+    # it back.
+    lender_demo_enabled: bool = False
 
     # Storage
     # Region: "us-east-1" for MinIO local; "auto" for Cloudflare R2.
