@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+import { useTheme } from "@/components/theme-provider";
 
 import { Icon } from "./_landing-icons";
 
@@ -40,6 +42,7 @@ export function LandingNav() {
           ))}
         </nav>
         <div className="ml-auto hidden items-center gap-3 md:flex">
+          <ThemeToggle />
           <Link
             href="/login"
             className="px-2 text-[15px] text-[var(--fl-ink)] transition-opacity duration-300 hover:opacity-60"
@@ -53,20 +56,23 @@ export function LandingNav() {
             Get started free
           </Link>
         </div>
-        <button
-          type="button"
-          aria-label={open ? "Close menu" : "Open menu"}
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="relative ml-auto h-10 w-10 md:hidden"
-        >
-          <span
-            className={`absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 bg-[var(--fl-ink)] transition-transform duration-300 ${open ? "rotate-45" : "-translate-y-[5px]"}`}
-          />
-          <span
-            className={`absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 bg-[var(--fl-ink)] transition-transform duration-300 ${open ? "-rotate-45" : "translate-y-[5px]"}`}
-          />
-        </button>
+        <div className="ml-auto flex items-center gap-1 md:hidden">
+          <ThemeToggle />
+          <button
+            type="button"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="relative h-10 w-10"
+          >
+            <span
+              className={`absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 bg-[var(--fl-ink)] transition-transform duration-300 ${open ? "rotate-45" : "-translate-y-[5px]"}`}
+            />
+            <span
+              className={`absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 bg-[var(--fl-ink)] transition-transform duration-300 ${open ? "-rotate-45" : "translate-y-[5px]"}`}
+            />
+          </button>
+        </div>
       </div>
 
       {open && (
@@ -90,6 +96,39 @@ export function LandingNav() {
         </div>
       )}
     </header>
+  );
+}
+
+/** Light / dark switch for visitors who aren't signed in. Saves the same
+ * choice as Settings → Appearance. The icon is picked in CSS from the
+ * <html> class, so it is right on first paint; the label reads the same
+ * class once hydrated. */
+function subscribeToThemeClass(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
+
+function ThemeToggle() {
+  const { setTheme } = useTheme();
+  const dark = useSyncExternalStore(
+    subscribeToThemeClass,
+    () => document.documentElement.classList.contains("dark"),
+    () => false,
+  );
+
+  const label = dark ? "Switch to light theme" : "Switch to dark theme";
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() => setTheme(dark ? "light" : "dark")}
+      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--fl-ink)] transition-colors duration-300 hover:bg-[var(--fl-line)]"
+    >
+      <Icon name="moon" size={18} className="fl-theme-moon" />
+      <Icon name="sun" size={18} className="fl-theme-sun" />
+    </button>
   );
 }
 

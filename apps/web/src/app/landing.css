@@ -275,3 +275,15 @@ html.dark body:has(.fl) {
 .dark .fl-brand-tile {
   fill: #262624;
 }
+
+/* Theme toggle: show the theme a click switches to. Picked from the
+   <html> class so it is right before React hydrates. */
+.fl-theme-sun {
+  display: none;
+}
+.dark .fl-theme-sun {
+  display: block;
+}
+.dark .fl-theme-moon {
+  display: none;
+}
