@@ -325,6 +325,23 @@ async def _budgets_for_month(
     }
 
 
+def _previous_window(start: date, end: date) -> tuple[date, date]:
+    """The window to compare [start, end] against.
+
+    Whole calendar months compare with the same number of whole months
+    before them, so "June vs May" is 1-31 May, not the 30 days before
+    June. Any other window compares with the same number of days just
+    before it, so 24-30 Nov compares with 17-23 Nov.
+    """
+    if start.day == 1 and (end + timedelta(days=1)).day == 1:
+        span = (end.year - start.year) * 12 + (end.month - start.month) + 1
+        prev_start = _shift_months(start, -span)
+        return prev_start, start - timedelta(days=1)
+    length = end - start
+    prev_end = start - timedelta(days=1)
+    return prev_end - length, prev_end
+
+
 def _shift_months(anchor: date, delta: int) -> date:
     """Move a first-of-month date by ``delta`` months (negative = back)."""
     total = anchor.year * 12 + (anchor.month - 1) + delta
@@ -394,11 +411,12 @@ class CategoryBreakdownArgs(BaseModel):
     compare_to_previous: bool = Field(
         default=False,
         description=(
-            "When true, also runs the immediately-preceding window of the "
-            "same length and attaches previous_amount / delta / delta_pct "
-            "per category plus previous_total. Use this for 'vs last "
-            "month' / 'am I spending more' asks instead of calling this "
-            "tool twice."
+            "When true, also runs the window just before (the same number "
+            "of days; whole calendar months compare with the months "
+            "before) and attaches previous_amount / delta / delta_pct per "
+            "category plus previous_total. Use this for 'vs last week', "
+            "'vs last month' or 'am I spending more' instead of calling "
+            "this tool twice."
         ),
     )
 
@@ -448,23 +466,7 @@ async def category_breakdown(
     if not args.compare_to_previous:
         return result
 
-    # The comparison window must be MONTH-aligned, not day-shifted. The
-    # underlying analytics query buckets rows by month_start (always the
-    # 1st) and filters month_start >= date_from, so a window starting on
-    # e.g. May 2 silently drops the whole of May. Shift back by whole
-    # months instead.
-    cur_start_month = args.start_date.replace(day=1)
-    cur_end_month = args.end_date.replace(day=1)
-    span_months = (
-        (cur_end_month.year - cur_start_month.year) * 12
-        + (cur_end_month.month - cur_start_month.month)
-        + 1
-    )
-    prev_end_month = _shift_months(cur_start_month, -1)
-    prev_start = _shift_months(prev_end_month, -(span_months - 1))
-    # Report the human-meaningful last day of the window; the query only
-    # needs any day inside prev_end_month.
-    prev_end = _shift_months(prev_end_month, 1) - timedelta(days=1)
+    prev_start, prev_end = _previous_window(args.start_date, args.end_date)
     previous = await analytics_service.category_breakdown(
         session,
         user_id,

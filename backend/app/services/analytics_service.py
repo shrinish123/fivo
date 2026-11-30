@@ -33,7 +33,9 @@ def _effective_amounts(user_id: uuid.UUID) -> Subquery:
     emits one row per allocation using the allocation's period_start.
 
     Columns: transaction_id, transaction_type, category_id, status,
-             month_start (DATE, first of month), amount.
+             month_start (DATE, first of month), effective_date (DATE: the
+             day it counts on, occurred_at's date or the chunk's
+             period_start), amount.
     """
     has_alloc = exists().where(TransactionAllocation.transaction_id == Transaction.id)
 
@@ -44,6 +46,7 @@ def _effective_amounts(user_id: uuid.UUID) -> Subquery:
         Transaction.category_id.label("category_id"),
         Transaction.status.label("status"),
         cast(func.date_trunc("month", Transaction.occurred_at), Date).label("month_start"),
+        cast(Transaction.occurred_at, Date).label("effective_date"),
         Transaction.amount.label("amount"),
     ).where(Transaction.user_id == user_id, ~has_alloc)
 
@@ -55,6 +58,7 @@ def _effective_amounts(user_id: uuid.UUID) -> Subquery:
             Transaction.category_id.label("category_id"),
             Transaction.status.label("status"),
             TransactionAllocation.period_start.label("month_start"),
+            TransactionAllocation.period_start.label("effective_date"),
             TransactionAllocation.amount.label("amount"),
         )
         .select_from(
@@ -135,10 +139,12 @@ async def category_breakdown(
     transaction_type: str = "expense",
     limit: int = 10,
 ) -> CategoryBreakdownResponse:
-    # Aggregate per-category over the window using effective amounts. A
-    # distributed transaction's chunks land in their own month_starts, so a
-    # vacation distributed May-Jul will show its July chunk under July's
-    # category breakdown.
+    # Aggregate per-category over the window using effective amounts, by
+    # the day each one counts on. A plain transaction counts on the day it
+    # happened, so a week (24-30 Nov) is a real week. A distributed
+    # transaction's chunks count on their period_start (the 1st of their
+    # month), so a vacation distributed May-Jul shows its July chunk in any
+    # window that includes 1 July.
     eff = _effective_amounts(user_id)
     stmt = (
         select(
@@ -150,10 +156,8 @@ async def category_breakdown(
         .where(
             eff.c.transaction_type == transaction_type,
             eff.c.status.in_(_COMPLETED),
-            eff.c.month_start >= date_from,
-            # Inclusive on month_start so a window of [May 1, May 31]
-            # still catches May (month_start = 2026-05-01).
-            eff.c.month_start <= date_to,
+            eff.c.effective_date >= date_from,
+            eff.c.effective_date <= date_to,
         )
         .group_by(eff.c.category_id, Category.name)
         .order_by(func.sum(eff.c.amount).desc())
