@@ -11,6 +11,7 @@ from app.api.router import api_router
 from app.config import settings
 from app.core import storage
 from app.core.database import async_session_factory, engine
+from app.core.llm_usage import LLMUsageContextMiddleware
 from app.services import call_scheduler, lender_service
 from app.services.category_service import seed_default_categories
 
@@ -94,6 +95,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    app.add_middleware(LLMUsageContextMiddleware)
 
     app.include_router(api_router)
 

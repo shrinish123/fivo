@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.core import llm_usage
 
 SYSTEM_PROMPT = (
     "You are Fivo, a concise voice-first personal-finance assistant. "
@@ -51,6 +52,8 @@ async def stream_chat(
     }
 
     timeout = httpx.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0)
+    since = llm_usage.started()
+    usage: dict[str, Any] | None = None
     async with (
         httpx.AsyncClient(timeout=timeout) as client,
         client.stream(
@@ -62,28 +65,56 @@ async def stream_chat(
     ):
         if resp.status_code >= 400:
             body = await resp.aread()
-            raise AIServiceError(
-                f"groq upstream {resp.status_code}: {body.decode(errors='replace')[:500]}"
+            text_body = body.decode(errors="replace")
+            llm_usage.record(
+                payload=payload,
+                since=since,
+                status=resp.status_code,
+                headers=resp.headers,
+                error=text_body,
             )
-        async for line in resp.aiter_lines():
-            if not line or not line.startswith("data:"):
-                continue
-            data = line[len("data:") :].strip()
-            if data == "[DONE]":
-                break
-            try:
-                obj = json.loads(data)
-            except json.JSONDecodeError:
-                continue
-            for choice in obj.get("choices", []):
-                delta = choice.get("delta", {})
-                text = delta.get("content")
-                if text:
-                    yield text
+            raise AIServiceError(f"groq upstream {resp.status_code}: {text_body[:500]}")
+        try:
+            async for line in resp.aiter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                data = line[len("data:") :].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                usage = llm_usage.stream_usage(obj) or usage
+                for choice in obj.get("choices", []):
+                    delta = choice.get("delta", {})
+                    text = delta.get("content")
+                    if text:
+                        yield text
+        finally:
+            llm_usage.record(
+                payload=payload,
+                since=since,
+                status=resp.status_code,
+                usage=usage,
+                headers=resp.headers,
+            )
 
 
 def _chunk(s: str, *, size: int) -> list[str]:
     return [s[i : i + size] for i in range(0, len(s), size)] or [""]
+
+
+def _record(payload: dict[str, Any], since: float, resp: httpx.Response) -> None:
+    ok = resp.status_code < 400
+    llm_usage.record(
+        payload=payload,
+        since=since,
+        status=resp.status_code,
+        usage=resp.json().get("usage") if ok else None,
+        headers=resp.headers,
+        error=None if ok else resp.text,
+    )
 
 
 async def complete_json(
@@ -114,12 +145,14 @@ async def complete_json(
     }
 
     timeout = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
+    since = llm_usage.started()
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(
             f"{settings.groq_base_url}/chat/completions",
             json=payload,
             headers=headers,
         )
+        _record(payload, since, resp)
         if resp.status_code >= 400:
             raise AIServiceError(f"groq json {resp.status_code}: {resp.text[:500]}")
         body = resp.json()
@@ -203,12 +236,14 @@ async def parse_receipt_image(
     }
 
     timeout = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
+    since = llm_usage.started()
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(
             f"{settings.groq_base_url}/chat/completions",
             json=payload,
             headers=headers,
         )
+        _record(payload, since, resp)
         if resp.status_code >= 400:
             raise AIServiceError(f"groq vision {resp.status_code}: {resp.text[:500]}")
         body = resp.json()
