@@ -1,78 +1,258 @@
 """Agent service unit + integration tests.
 
 Strategy:
-  - Envelope schema rules — exercise pydantic validators directly.
+  - Tool routing and tool schemas — pure functions, called directly.
   - Tool registry dispatch — call ``tool_registry.dispatch`` with a known
     args shape and assert ``{ok: True, ...}``.
-  - End-to-end SSE — call ``POST /agent/messages`` and assert the wire
-    stream emits ``message.created`` → ``text.delta`` → ``done`` (with
-    GROQ_API_KEY unset, the planner exits final=true on round 1 and the
-    reply stream yields the dev-stub).
+  - End-to-end SSE — call ``POST /agent/messages`` with
+    ``groq_client.stream_round`` scripted round by round (see
+    :func:`_script_rounds`), or with GROQ_API_KEY unset, where the first
+    round yields the dev-stub reply.
 """
 
 from __future__ import annotations
 
 import json
 import uuid
+from typing import Any
 
 import pytest
 
-from app.agent.envelope import Envelope
+from app.agent import tool_routing
+from app.agent.tool_schemas import tool_definition
 
-# --- Envelope rules ----------------------------------------------------------
+
+def _script_rounds(monkeypatch: Any, rounds: list[Any]) -> list[dict[str, Any]]:
+    """Replace the model with a script: one item per round, each a list of
+    ``(kind, value)`` events or an exception to raise. Returns what each
+    round was sent."""
+    from app.agent import groq_client
+
+    sent: list[dict[str, Any]] = []
+    steps = iter(rounds)
+
+    async def fake_stream_round(messages, *, tools, model, tool_choice="auto", temperature=0.2):
+        sent.append({"messages": list(messages), "tools": tools, "model": model})
+        step = next(steps)
+        if isinstance(step, Exception):
+            raise step
+        for event in step:
+            yield event
+
+    monkeypatch.setattr(groq_client, "stream_round", fake_stream_round)
+    return sent
 
 
-def test_envelope_final_with_tools_is_invalid() -> None:
-    with pytest.raises(ValueError, match="tools"):
-        Envelope.model_validate(
-            {
-                "thought": "t",
-                "tools": [{"name": "list_transactions", "args": {}}],
-                "proposal": None,
-                "step_summary": "looking",
-                "final": True,
-            }
+def _call(name: str, args: dict[str, Any], call_id: str = "c1") -> tuple[str, Any]:
+    return ("tool_calls", [{"id": call_id, "name": name, "arguments": json.dumps(args)}])
+
+
+def _events(body: str) -> list[tuple[str, dict[str, Any]]]:
+    events = []
+    for block in body.split("\n\n"):
+        lines = block.splitlines()
+        name = next(
+            (ln.removeprefix("event:").strip() for ln in lines if ln.startswith("event:")), ""
         )
+        data = "".join(ln.removeprefix("data:").strip() for ln in lines if ln.startswith("data:"))
+        if name and data:
+            events.append((name, json.loads(data)))
+    return events
 
 
-def test_envelope_proposal_without_final_is_invalid() -> None:
-    with pytest.raises(ValueError, match="proposal"):
-        Envelope.model_validate(
-            {
-                "thought": "t",
-                "tools": [],
-                "proposal": {"kind": "transaction", "payload": {}},
-                "step_summary": "x",
-                "final": False,
-            }
-        )
+# --- Tool routing and schemas -------------------------------------------------
 
 
-def test_envelope_non_final_requires_step_summary() -> None:
-    with pytest.raises(ValueError, match="step_summary"):
-        Envelope.model_validate(
-            {
-                "thought": "t",
-                "tools": [{"name": "list_transactions", "args": {}}],
-                "proposal": None,
-                "step_summary": "",
-                "final": False,
-            }
-        )
+def test_small_talk_gets_only_the_always_tools() -> None:
+    assert tool_routing.select_tools("hi there") == list(tool_routing.ALWAYS)
 
 
-def test_envelope_valid_final_no_tools() -> None:
-    env = Envelope.model_validate(
-        {
-            "thought": "all done",
-            "tools": [],
-            "proposal": None,
-            "step_summary": "",
-            "final": True,
-        }
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Log 250 for lunch at Subway", "propose_create_transaction"),
+        ("Set my food budget to 8000", "propose_create_budget"),
+        ("Am I over budget anywhere?", "list_budgets"),
+        ("pause my Netflix subscription", "propose_pause_recurring"),
+        ("spread the laptop over 6 months", "propose_distribute_transaction"),
+        ("export this month as csv", "prepare_export"),
+        ("What's my biggest spending category?", "search_merchants"),
+        ("Compare this week with last week", "spending_trend"),
+        # Missed once, and the model said "no recurring payments" unchecked.
+        ("Is there anything I pay for automatically?", "list_recurring"),
+        ("what are my regular bills", "list_recurring"),
+    ],
+)
+def test_keywords_add_their_group(text: str, expected: str) -> None:
+    assert expected in tool_routing.select_tools(text)
+
+
+def test_follow_up_keeps_the_previous_turns_tools() -> None:
+    names = tool_routing.select_tools("make it a bit less", "Log 250 for lunch at Subway")
+    assert "propose_update_transaction" in names
+
+
+def test_search_tools_adds_the_best_matches_once() -> None:
+    offered = list(tool_routing.ALWAYS)
+    added = tool_routing.search_tools("spending trend by month", offered)
+    assert added[0] == "spending_trend"
+    assert offered == [*tool_routing.ALWAYS, *added]
+    assert "spending_trend" not in tool_routing.search_tools("spending trend", offered)
+    assert "propose_pause_recurring" in tool_routing.search_tools("pause subscription", offered)
+    assert tool_routing.search_tools("zzz qqq", offered) == []
+
+
+def test_tool_definition_is_compact() -> None:
+    params = tool_definition("propose_create_recurring")["function"]["parameters"]
+    text = json.dumps(params)
+    assert '"title"' not in text
+    assert "anyOf" not in text
+    # Optional fields stay nullable: Groq rejects `"category": null` otherwise.
+    assert params["properties"]["category"] == {
+        "description": "Category name (case-insensitive); optional.",
+        "type": ["string", "null"],
+    }
+    assert params["properties"]["merchant"]["type"] == "string"
+    assert params["required"] == ["merchant", "amount", "frequency"]
+
+
+# --- Write safety ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Got it! Your salary of ₹85 000 has been added to this month's income.",
+        "I've logged ₹250 for lunch at Subway.",
+        "Done, your food budget is now saved at ₹8,000.",
+        "The draft is ready for you to review and save.",
+        "Theek hai, maine 180 add kar diya.",
+    ],
+)
+def test_claims_change(reply: str) -> None:
+    from app.agent import write_guard
+
+    assert write_guard.claims_change(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "You already have a monthly budget for Food & Dining set at ₹6,000.",
+        "How much was the lunch?",
+        "You spent ₹23,728 so far this month.",
+        "I couldn't find a Subway transaction to update.",
+    ],
+)
+def test_does_not_flag_honest_replies(reply: str) -> None:
+    from app.agent import write_guard
+
+    assert not write_guard.claims_change(reply)
+
+
+def test_wants_change() -> None:
+    from app.agent import write_guard
+
+    assert write_guard.wants_change("Got my salary of 85000 today")
+    assert write_guard.wants_change("auto ke 180 diye")
+    assert write_guard.wants_change("Swiggy 450")
+    assert write_guard.wants_change("Set my food budget to 8000")
+    assert not write_guard.wants_change("How much did I spend this month?")
+    assert not write_guard.wants_change("What's my biggest spending category?")
+
+
+@pytest.mark.asyncio
+async def test_claimed_save_without_a_draft_is_caught(auth_client, monkeypatch) -> None:
+    """gpt-oss-20b said "Your salary has been added" without calling any
+    tool. The claim never reaches the user: the model is nudged, drafts
+    it properly, and only the honest reply is shown."""
+    from app.agent import write_guard
+
+    client, _ = auth_client
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [("text", "Your salary of ₹85,000 has been added to this month's income.")],
+            [
+                _call(
+                    "propose_create_transaction",
+                    {"merchant": "Salary", "amount": 85000, "transaction_type": "income"},
+                )
+            ],
+            [("text", "Here's a draft of your ₹85,000 salary to review and save.")],
+        ],
     )
-    assert env.final is True
-    assert env.tools == []
+
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "Got my salary of 85000 today"}
+    )
+    events = _events(resp.text)
+    shown = "".join(d["delta"] for n, d in events if n == "text.delta")
+    assert "has been added" not in shown
+    assert shown == "Here's a draft of your ₹85,000 salary to review and save."
+    assert "card.proposal" in [n for n, _ in events]
+    assert sent[1]["messages"][-1] == write_guard.NUDGE
+
+
+@pytest.mark.asyncio
+async def test_repeated_false_claim_gets_the_safe_reply(auth_client, monkeypatch) -> None:
+    from app.agent import write_guard
+
+    client, _ = auth_client
+    _script_rounds(
+        monkeypatch,
+        [
+            [("text", "I've logged ₹250 for Subway.")],
+            [("text", "Done, it has been saved.")],
+        ],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "log 250 for Subway"})
+    events = _events(resp.text)
+    shown = "".join(d["delta"] for n, d in events if n == "text.delta")
+    assert shown == write_guard.SAFE_REPLY
+    assert "card.proposal" not in [n for n, _ in events]
+
+
+@pytest.mark.asyncio
+async def test_write_turn_asking_for_details_is_shown(auth_client, monkeypatch) -> None:
+    client, _ = auth_client
+    sent = _script_rounds(monkeypatch, [[("text", "Sure, how much was it?")]])
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "log my lunch"})
+    shown = "".join(d["delta"] for n, d in _events(resp.text) if n == "text.delta")
+    assert shown == "Sure, how much was it?"
+    assert len(sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_read_turns_still_stream(auth_client, monkeypatch) -> None:
+    """Only change requests are held back; questions stream as before."""
+    client, _ = auth_client
+    _script_rounds(monkeypatch, [[("text", "You spent "), ("text", "₹500 this month.")]])
+
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "How much did I spend this month?"}
+    )
+    deltas = [d["delta"] for n, d in _events(resp.text) if n == "text.delta"]
+    assert deltas == ["You spent ", "₹500 this month."]
+
+
+@pytest.mark.asyncio
+async def test_real_draft_streams_its_reply(auth_client, monkeypatch) -> None:
+    """Once a draft card is on screen, the reply streams as usual."""
+    client, _ = auth_client
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("propose_create_transaction", {"merchant": "Subway", "amount": 250})],
+            [("text", "Here's the draft. "), ("text", "Save it when it looks right.")],
+        ],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "log 250 for Subway"})
+    deltas = [d["delta"] for n, d in _events(resp.text) if n == "text.delta"]
+    assert deltas == ["Here's the draft. ", "Save it when it looks right."]
 
 
 # --- Tool registry dispatch -------------------------------------------------
@@ -520,89 +700,275 @@ async def test_propose_distribute_rejects_foreign_transaction(auth_client, make_
 
 @pytest.mark.asyncio
 async def test_workspace_update_sse_alongside_card_proposal(auth_client, monkeypatch) -> None:
-    """The agent emits workspace.update alongside card.proposal so the
-    right-pane mirror gets the same data without subscribing to the chat
-    event stream specifically."""
-    from app.agent import groq_client
-
+    """A propose_* result surfaces its card straight away, as both
+    card.proposal and workspace.update (the right-pane mirror)."""
     client, _ = auth_client
     account_id = await _make_account(client)
     txn_id = await _make_transaction(client, account_id, amount=60000)
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("propose_distribute_transaction", {"transaction_id": txn_id, "months": 6})],
+            [("text", "Here's the draft.")],
+        ],
+    )
 
-    # Script the planner: round 1 calls propose_distribute_transaction,
-    # round 2 emits the final envelope with that proposal_id.
-    state = {"last_proposal_id": ""}
-
-    async def fake_complete_json(messages, *, system, model, temperature=0.0, fallback_model=None):
-        # Round 1 — no tool results yet → call the tool.
-        last_msg = messages[-1]["content"] if messages else ""
-        if "tool_results" not in last_msg:
-            return json.dumps(
-                {
-                    "thought": "draft a distribution",
-                    "tools": [
-                        {
-                            "name": "propose_distribute_transaction",
-                            "args": {
-                                "transaction_id": txn_id,
-                                "months": 6,
-                            },
-                        }
-                    ],
-                    "proposal": None,
-                    "step_summary": "Drafting distribution",
-                    "final": False,
-                }
-            )
-        # Round 2 — extract the proposal_id from the prior tool result.
-        parsed = json.loads(last_msg)
-        proposal_id = parsed["tool_results"][0]["result"]["proposal_id"]
-        payload = parsed["tool_results"][0]["result"]["payload"]
-        state["last_proposal_id"] = proposal_id
-        return json.dumps(
-            {
-                "thought": "surface the card",
-                "tools": [],
-                "proposal": {
-                    "kind": "distribute",
-                    "payload": {**payload, "proposal_id": proposal_id},
-                },
-                "step_summary": "",
-                "final": True,
-            }
-        )
-
-    monkeypatch.setattr(groq_client, "complete_json", fake_complete_json)
-
-    async with client.stream(
-        "POST",
-        "/api/v1/agent/messages",
-        json={"content": "spread my Apple Store purchase over 6 months"},
-    ) as resp:
-        events: list[tuple[str, dict]] = []
-        buf = ""
-        async for chunk in resp.aiter_text():
-            buf += chunk
-            while "\n\n" in buf:
-                raw, buf = buf.split("\n\n", 1)
-                name = ""
-                data = ""
-                for line in raw.splitlines():
-                    if line.startswith("event:"):
-                        name = line.removeprefix("event:").strip()
-                    elif line.startswith("data:"):
-                        data += line.removeprefix("data:").strip()
-                if data:
-                    events.append((name, json.loads(data)))
-
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "spread my Apple Store purchase over 6 months"}
+    )
+    events = _events(resp.text)
     names = [n for n, _ in events]
-    assert "card.proposal" in names
-    assert "workspace.update" in names
+    assert names.index("tool.result") < names.index("card.proposal") < names.index("text.delta")
     card = next(d for n, d in events if n == "card.proposal")
     workspace = next(d for n, d in events if n == "workspace.update")
-    # Both events carry the same proposal id.
     assert card["proposal_id"] == workspace["proposal_id"]
     assert card["kind"] == "distribute"
+    assert card["payload"]["proposal_id"] == card["proposal_id"]
+
+
+@pytest.mark.asyncio
+async def test_model_is_told_a_proposal_is_an_unsaved_draft(auth_client, monkeypatch) -> None:
+    """Found by rook (SC-002, SC-023): with only the propose_* result to go
+    on, the model said "has been logged" while the card still waited on
+    Save. The result it reads must say it's a draft, and the standing rule
+    covers drafts from earlier turns."""
+    client, _ = auth_client
+    account_id = await _make_account(client)
+    txn_id = await _make_transaction(client, account_id, amount=60000)
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [_call("propose_distribute_transaction", {"transaction_id": txn_id, "months": 3})],
+            [("text", "Here's the draft.")],
+        ],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "spread it over 3 months"})
+    assert "card.proposal" in resp.text
+
+    reply_round = sent[-1]["messages"]
+    tool_msg = reply_round[-1]
+    assert tool_msg["role"] == "tool"
+    assert "NOT saved yet" in json.loads(tool_msg["content"])["note"]
+    assert "DRAFT" in reply_round[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_tool_result_sse_includes_data(auth_client, monkeypatch) -> None:
+    """The SSE tool.result event carries the tool's full payload under
+    `data` so the frontend can render a ChartCard inline without
+    re-fetching, and the model gets the result as a tool message."""
+    client, _ = auth_client
+    sent = _script_rounds(
+        monkeypatch,
+        [[_call("list_transactions", {"limit": 5})], [("text", "No transactions yet.")]],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "show me my recent txns"})
+    events = _events(resp.text)
+    start = next(d for n, d in events if n == "tool.start")
+    assert start["step_summary"] == "Looking up transactions"
+    first = next(d for n, d in events if n == "tool.result")
+    assert first["ok"] is True
+    assert "items" in first["data"]
+    assert "count" in first["data"]
+    # Round 2 sees the assistant's tool call and the matching tool result.
+    assistant, tool = sent[1]["messages"][-2:]
+    assert assistant["tool_calls"][0]["id"] == tool["tool_call_id"] == "c1"
+
+
+@pytest.mark.asyncio
+async def test_one_model_call_answers_from_the_month_snapshot(auth_client, monkeypatch) -> None:
+    """ "How much did I spend this month" is answered from THIS MONTH in the
+    system prompt: one model call, no tools, no reply pass."""
+    client, _ = auth_client
+    account_id = await _make_account(client)
+    await _make_transaction(client, account_id, amount=1234)
+    sent = _script_rounds(monkeypatch, [[("text", "You spent ₹1,234 this month.")]])
+
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "How much did I spend this month?"}
+    )
+    assert "done" in [n for n, _ in _events(resp.text)]
+    assert len(sent) == 1
+    system = sent[0]["messages"][0]["content"]
+    assert "THIS MONTH" in system
+    assert "Spent 1234" in system
+    tool_names = [t["function"]["name"] for t in sent[0]["tools"]]
+    assert tool_names[:2] == list(tool_routing.ALWAYS)
+    assert tool_names[-1] == tool_routing.SEARCH_TOOLS
+    assert not any(n.startswith("propose_") for n in tool_names)
+
+
+@pytest.mark.asyncio
+async def test_search_tools_adds_tools_for_the_next_round(auth_client, monkeypatch) -> None:
+    client, _ = auth_client
+    sent = _script_rounds(
+        monkeypatch,
+        [[_call(tool_routing.SEARCH_TOOLS, {"query": "bank accounts"})], [("text", "Done.")]],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "hi, a question"})
+    events = _events(resp.text)
+    assert "tool.start" not in [n for n, _ in events]  # internal, not shown as a step
+    first = [t["function"]["name"] for t in sent[0]["tools"]]
+    second = [t["function"]["name"] for t in sent[1]["tools"]]
+    assert "list_accounts" not in first
+    assert "list_accounts" in second
+    found = json.loads(sent[1]["messages"][-1]["content"])
+    assert found["added"][0]["name"] == "list_accounts"
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_switches_to_the_fallback_model(auth_client, monkeypatch) -> None:
+    from app.agent import groq_client
+    from app.services import agent_service
+
+    client, _ = auth_client
+    sent = _script_rounds(
+        monkeypatch,
+        [groq_client.GroqRateLimitError("429"), [("text", "Hi there.")]],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "hello"})
+    assert "Hi there." in resp.text
+    assert [s["model"] for s in sent] == [
+        agent_service.PRIMARY_MODEL,
+        agent_service.FALLBACK_MODEL,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_both_models_limited_tells_the_user_to_wait(auth_client, monkeypatch) -> None:
+    from app.agent import groq_client
+
+    client, _ = auth_client
+    _script_rounds(
+        monkeypatch,
+        [groq_client.GroqRateLimitError("429"), groq_client.GroqRateLimitError("429")],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "hello"})
+    error = next(d for n, d in _events(resp.text) if n == "error")
+    assert error["code"] == "groq_rate_limited"
+
+
+@pytest.mark.asyncio
+async def test_malformed_tool_call_is_resampled(auth_client, monkeypatch) -> None:
+    from app.agent import groq_client
+
+    client, _ = auth_client
+    sent = _script_rounds(
+        monkeypatch,
+        [groq_client.GroqToolUseError("400"), [("text", "All good.")]],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "hello"})
+    assert "All good." in resp.text
+    assert len(sent) == 2
+
+
+def test_rejected_tool_call_is_read_from_groqs_error() -> None:
+    from app.agent import groq_client
+
+    body = json.dumps(
+        {
+            "error": {
+                "message": "parameters for tool list_budgets did not match schema",
+                "code": "tool_use_failed",
+                "failed_generation": '{"name": "list_budgets", "arguments": {"month": null}}',
+            }
+        }
+    )
+    err = groq_client._error_for(400, body)
+    assert isinstance(err, groq_client.GroqToolUseError)
+    assert err.call == {"id": "", "name": "list_budgets", "arguments": '{"month": null}'}
+    assert groq_client._error_for(400, '{"error": {"code": "tool_use_failed"}}').call is None
+
+
+@pytest.mark.asyncio
+async def test_call_groq_rejected_still_runs(auth_client, monkeypatch) -> None:
+    """Groq refused `"month": null` against the schema; the args model
+    accepts it as "not given", so the call runs instead of failing the turn."""
+    from app.agent import groq_client
+
+    client, _ = auth_client
+    rejected = {"id": "", "name": "list_budgets", "arguments": '{"month": null}'}
+    sent = _script_rounds(
+        monkeypatch,
+        [groq_client.GroqToolUseError("400", rejected), [("text", "No budgets yet.")]],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "Am I over budget?"})
+    result = next(d for n, d in _events(resp.text) if n == "tool.result")
+    assert result["ok"] is True
+    assert "No budgets yet." in resp.text
+    assert len(sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_prefixed_and_broken_tool_calls(auth_client, monkeypatch) -> None:
+    """gpt-oss sometimes prefixes tool names; those still run. Arguments
+    that aren't JSON go back to the model as an error, not a crash."""
+    client, _ = auth_client
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [
+                (
+                    "tool_calls",
+                    [
+                        {"id": "a", "name": "functions.list_categories", "arguments": "{}"},
+                        {"id": "b", "name": "list_transactions", "arguments": "{not json"},
+                    ],
+                )
+            ],
+            [("text", "Here you go.")],
+        ],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
+    results = [d for n, d in _events(resp.text) if n == "tool.result"]
+    assert [r["ok"] for r in results] == [True, False]
+    tool_msgs = [m for m in sent[1]["messages"] if m["role"] == "tool"]
+    assert "not a JSON object" in tool_msgs[1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_last_round_asks_for_an_answer(auth_client, monkeypatch) -> None:
+    """A model that keeps calling tools still ends with an answer: after
+    MAX_TOOL_ROUNDS the last round is told to answer from what it has."""
+    from app.services import agent_service
+
+    client, _ = auth_client
+    rounds: list[Any] = [
+        [_call("list_categories", {}, f"c{i}")] for i in range(agent_service.MAX_TOOL_ROUNDS)
+    ]
+    sent = _script_rounds(monkeypatch, [*rounds, [("text", "Enough looking.")]])
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
+    assert "Enough looking." in resp.text
+    assert len(sent) == agent_service.MAX_TOOL_ROUNDS + 1
+    assert sent[-1]["messages"][-1] == agent_service.ANSWER_NOW
+    assert agent_service.ANSWER_NOW not in sent[-2]["messages"]
+
+
+@pytest.mark.asyncio
+async def test_tool_call_on_the_last_round_is_not_run(auth_client, monkeypatch) -> None:
+    from app.services import agent_service
+
+    client, _ = auth_client
+    rounds: list[Any] = [
+        [_call("list_categories", {}, f"c{i}")] for i in range(agent_service.MAX_TOOL_ROUNDS + 1)
+    ]
+    _script_rounds(monkeypatch, rounds)
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
+    events = _events(resp.text)
+    assert len([n for n, _ in events if n == "tool.start"]) == agent_service.MAX_TOOL_ROUNDS
+    text = "".join(d["delta"] for n, d in events if n == "text.delta")
+    assert text == agent_service.ROUNDS_EXHAUSTED_REPLY
+    assert "done" in [n for n, _ in events]
 
 
 # --- propose_create_transaction (ad-hoc add) --------------------------------
@@ -951,79 +1317,6 @@ async def test_audit_drops_foreign_recurring_ids(auth_client, make_user) -> None
 
 
 @pytest.mark.asyncio
-async def test_tool_result_sse_includes_data(auth_client, monkeypatch) -> None:
-    """When the planner emits a real tool call, the SSE tool.result event
-    carries the tool's full payload under `data` so the frontend can render
-    a ChartCard inline without re-fetching."""
-    from app.agent import groq_client
-
-    client, _ = auth_client
-
-    # Force the planner to run list_transactions once then stop. Stub
-    # complete_json so the test doesn't need a real GROQ_API_KEY.
-    envelopes = iter(
-        [
-            json.dumps(
-                {
-                    "thought": "list a few txns",
-                    "tools": [{"name": "list_transactions", "args": {"limit": 5}}],
-                    "proposal": None,
-                    "step_summary": "Loading transactions",
-                    "final": False,
-                }
-            ),
-            json.dumps(
-                {
-                    "thought": "all done",
-                    "tools": [],
-                    "proposal": None,
-                    "step_summary": "",
-                    "final": True,
-                }
-            ),
-        ]
-    )
-
-    async def fake_complete_json(
-        _messages, *, system, model, temperature=0.0, fallback_model=None
-    ):
-        return next(envelopes)
-
-    monkeypatch.setattr(groq_client, "complete_json", fake_complete_json)
-
-    async with client.stream(
-        "POST",
-        "/api/v1/agent/messages",
-        json={"content": "show me my recent txns"},
-    ) as resp:
-        assert resp.status_code == 200
-        events: list[tuple[str, dict]] = []
-        buf = ""
-        async for chunk in resp.aiter_text():
-            buf += chunk
-            while "\n\n" in buf:
-                raw, buf = buf.split("\n\n", 1)
-                name = ""
-                data = ""
-                for line in raw.splitlines():
-                    if line.startswith("event:"):
-                        name = line.removeprefix("event:").strip()
-                    elif line.startswith("data:"):
-                        data += line.removeprefix("data:").strip()
-                if data:
-                    events.append((name, json.loads(data)))
-
-    tool_results = [d for n, d in events if n == "tool.result"]
-    assert len(tool_results) >= 1
-    first = tool_results[0]
-    assert first["ok"] is True
-    # The data field carries the tool's full payload (minus ok/summary).
-    assert "data" in first
-    assert "items" in first["data"]
-    assert "count" in first["data"]
-
-
-@pytest.mark.asyncio
 async def test_commit_foreign_proposal_returns_404(auth_client, make_user) -> None:
     """A second user cannot commit user_1's proposal — 404."""
     from app.agent.tool_registry import dispatch
@@ -1262,6 +1555,82 @@ async def test_category_breakdown_comparison_reports_deltas(auth_client) -> None
     item = next(i for i in result["items"] if i["category"] == target["name"])
     assert item["previous_amount"] == 100
     assert item["delta"] == 150
+
+
+@pytest.mark.parametrize(
+    "start,end,expected",
+    [
+        # A week compares with the 7 days just before it.
+        ("2026-11-24", "2026-11-30", ("2026-11-17", "2026-11-23")),
+        # Whole calendar months compare with the months before them.
+        ("2026-06-01", "2026-06-30", ("2026-05-01", "2026-05-31")),
+        ("2026-05-01", "2026-06-30", ("2026-03-01", "2026-04-30")),
+        ("2027-01-01", "2027-01-31", ("2026-12-01", "2026-12-31")),
+        ("2028-03-01", "2028-03-31", ("2028-02-01", "2028-02-29")),
+        # Month to date is not a whole month: the same number of days before.
+        ("2026-11-01", "2026-11-20", ("2026-10-12", "2026-10-31")),
+        # A single day compares with the day before.
+        ("2026-11-30", "2026-11-30", ("2026-11-29", "2026-11-29")),
+    ],
+)
+def test_previous_window(start: str, end: str, expected: tuple[str, str]) -> None:
+    from datetime import date
+
+    from app.agent.tools.reads import _previous_window
+
+    prev = _previous_window(date.fromisoformat(start), date.fromisoformat(end))
+    assert tuple(d.isoformat() for d in prev) == expected
+
+
+@pytest.mark.asyncio
+async def test_this_week_vs_last_week(auth_client) -> None:
+    """The bug from the 8-turn session: "compare this week with last week"
+    said nothing was spent on 24-30 Nov, because the breakdown matched
+    transactions by month (1 Nov) and the comparison jumped to October.
+    Now each window counts exactly its days."""
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+
+    client, user_dict = auth_client
+    account_id = await _make_account(client)
+    target = (await client.get("/api/v1/categories")).json()[0]
+    for occurred, amount in (
+        ("2026-11-10", 999),  # neither week
+        ("2026-11-20", 300),  # last week
+        ("2026-11-26", 120),  # this week
+        ("2026-11-30", 80),  # this week, last day
+        ("2026-12-01", 555),  # after the window
+    ):
+        resp = await client.post(
+            "/api/v1/transactions",
+            json={
+                "account_id": account_id,
+                "category_id": target["id"],
+                "merchant_name": "Week Co",
+                "amount": amount,
+                "transaction_type": "expense",
+                "payment_method": "upi",
+                "occurred_at": f"{occurred}T10:00:00Z",
+            },
+        )
+        assert resp.status_code == 201, resp.text
+
+    async with async_session_factory() as db:
+        result = await dispatch(
+            "category_breakdown",
+            {"start_date": "2026-11-24", "end_date": "2026-11-30", "compare_to_previous": True},
+            session=db,
+            user_id=uuid.UUID(user_dict["id"]),
+        )
+    assert result["ok"] is True, result
+    assert result["total"] == 200
+    assert (result["previous_start_date"], result["previous_end_date"]) == (
+        "2026-11-17",
+        "2026-11-23",
+    )
+    assert result["previous_total"] == 300
+    assert result["total_delta"] == -100
+    assert "down 100.00" in result["summary"]
 
 
 # --- New write tools: edit / undo / budget ----------------------------------
@@ -1547,44 +1916,6 @@ async def test_propose_budget_unknown_category_is_actionable(auth_client) -> Non
 
 
 @pytest.mark.asyncio
-async def test_planner_native_tool_call_runs_as_tool_round(monkeypatch) -> None:
-    """gpt-oss sometimes answers JSON mode with a native tool call (Groq 400
-    tool_use_failed). The call is still what the planner meant, so it runs
-    as a one-tool round instead of failing the turn."""
-    from app.agent import groq_client
-    from app.services import agent_service
-
-    calls = iter(
-        [
-            groq_client.GroqToolCallError("400", "tool_list_transactions", {"month": "2026-10"}),
-            groq_client.GroqToolCallError("400", "tool:list_transactions", {}),
-            groq_client.GroqToolCallError("400", "no_such_tool", {}),
-            json.dumps({"thought": "", "tools": [], "step_summary": "", "final": True}),
-        ]
-    )
-
-    async def fake_complete_json(
-        _messages, *, system, model, temperature=0.0, fallback_model=None
-    ):
-        nxt = next(calls)
-        if isinstance(nxt, Exception):
-            raise nxt
-        return nxt
-
-    monkeypatch.setattr(groq_client, "complete_json", fake_complete_json)
-
-    first = await agent_service._planning_round("sys", [], [])
-    assert first.final is False
-    assert [(t.name, t.args) for t in first.tools] == [("list_transactions", {"month": "2026-10"})]
-    colon = await agent_service._planning_round("sys", [], [])
-    assert [t.name for t in colon.tools] == ["list_transactions"]
-
-    # An unknown native call re-prompts; the next valid envelope wins.
-    second = await agent_service._planning_round("sys", [], [])
-    assert second.final is True
-
-
-@pytest.mark.asyncio
 async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) -> None:
     """A rate-limited reply after the card was shown must not roll back
     the proposal: the turn finishes with a stock reply and Save works."""
@@ -1598,35 +1929,14 @@ async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) 
     account_id = await _make_account(client)
     txn_id = await _make_transaction(client, account_id, amount=60000)
 
-    async def fake_complete_json(messages, *, system, model, temperature=0.0, fallback_model=None):
-        last_msg = messages[-1]["content"] if messages else ""
-        if "tool_results" not in last_msg:
-            return json.dumps(
-                {
-                    "tools": [
-                        {
-                            "name": "propose_distribute_transaction",
-                            "args": {"transaction_id": txn_id, "months": 6},
-                        }
-                    ],
-                    "step_summary": "Drafting distribution",
-                    "final": False,
-                }
-            )
-        result = json.loads(last_msg)["tool_results"][0]["result"]
-        return json.dumps(
-            {
-                "proposal": {
-                    "kind": "distribute",
-                    "payload": {**result["payload"], "proposal_id": result["proposal_id"]},
-                },
-                "final": True,
-            }
-        )
-
     seen_while_streaming: list[int] = []
+    sent: list[str] = []
 
-    async def rate_limited_stream(*_args, **_kwargs):
+    async def fake_stream_round(messages, *, tools, model, tool_choice="auto", temperature=0.2):
+        sent.append(model)
+        if len(sent) == 1:
+            yield _call("propose_distribute_transaction", {"transaction_id": txn_id, "months": 6})
+            return
         # The card is on screen by now, so its Save must already find the
         # row from another connection.
         async with async_session_factory() as db:
@@ -1634,22 +1944,13 @@ async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) 
                 select(AgentProposal).where(AgentProposal.status == "proposed")
             )
             seen_while_streaming.append(len(rows.scalars().all()))
-        raise groq_client.GroqError("groq stream rate-limited (per-minute)")
-        yield ""  # pragma: no cover — makes this an async generator
+        raise groq_client.GroqRateLimitError("groq rate-limited (per-minute)")
+        yield ("text", "")  # pragma: no cover — makes this an async generator
 
-    monkeypatch.setattr(groq_client, "complete_json", fake_complete_json)
-    monkeypatch.setattr(groq_client, "stream_chat", rate_limited_stream)
+    monkeypatch.setattr(groq_client, "stream_round", fake_stream_round)
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "spread it over 6 months"})
-    events: dict[str, dict] = {}
-    for block in resp.text.split("\n\n"):
-        lines = block.splitlines()
-        name = next(
-            (ln.removeprefix("event:").strip() for ln in lines if ln.startswith("event:")), ""
-        )
-        data = "".join(ln.removeprefix("data:").strip() for ln in lines if ln.startswith("data:"))
-        if name and data:
-            events[name] = json.loads(data)
+    events = dict(_events(resp.text))
     assert "error" not in events
     assert "done" in events
     proposal_id = events["card.proposal"]["proposal_id"]

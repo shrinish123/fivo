@@ -2,21 +2,18 @@
 
 Pipeline:
   1. resolve session (create if missing) + persist the user message.
-  2. build planning + reply prompts with USER CONTEXT.
-  3. planning loop (up to 5 rounds):
-       - call Groq llama-3.3-70b with envelope JSON mode.
-       - validate envelope (pydantic). on ValidationError, re-prompt with
-         the error appended. up to 2 retries per round.
-       - if envelope.tools: dispatch via tool_registry, asyncio.gather,
-         append results to running tape, emit tool.start + tool.result
-         SSE events.
-       - if envelope.final: break.
-  4. reply pass: call Groq llama-3.1-8b streamed; emit text.delta events.
+  2. build one system prompt: rules, USER CONTEXT and a THIS MONTH snapshot
+     that answers the commonest questions without a tool call.
+  3. pick the tools to offer (tool_routing: the two most-used tools, the
+     groups the message points at, and ``search_tools`` to find any other
+     tool mid-turn).
+  4. tool loop (native tool calling, up to 5 rounds): stream a round; its
+     text goes straight out as text.delta, its tool calls run in parallel
+     with tool.start / tool.result events and feed the next round. A round
+     with no tool calls is the reply, so there is no separate reply pass.
+     A propose_* result surfaces its confirmation card at once.
   5. persist assistant message (content + tool_uses + tool_results),
      emit done.
-
-P1 has no proposals (P3 adds them). Any envelope that includes one is
-rejected as "proposals not enabled yet" so the planner self-corrects.
 """
 
 from __future__ import annotations
@@ -27,35 +24,65 @@ import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from pydantic import ValidationError
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import groq_client, tool_registry
-from app.agent.envelope import Envelope, ToolCall
-from app.agent.system_prompt import UserContext, planning_prompt, reply_prompt
+from app.agent import groq_client, tool_registry, tool_routing, write_guard
+from app.agent.system_prompt import UserContext, agent_prompt
+from app.agent.tool_schemas import tool_definitions
 from app.config import settings
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
+from app.services import analytics_service
 
 logger = logging.getLogger(__name__)
 
 # From settings so a provider retiring a model is a config change, not a
-# code change (Groq dropped the Llama 3.x models these used to pin).
-PLANNING_MODEL = settings.groq_chat_model
-REPLY_MODEL = settings.groq_reply_model
+# code change. The fallback has its own Groq token bucket.
+PRIMARY_MODEL = settings.groq_chat_model
+FALLBACK_MODEL = settings.groq_reply_model
 
-MAX_PLANNING_ROUNDS = 5
-MAX_ENVELOPE_RETRIES = 2
+MAX_TOOL_ROUNDS = 5
 MAX_HISTORY_TURNS = 12
 
 # Stands in for the reply when its stream fails after a card was proposed.
 PROPOSAL_FALLBACK_REPLY = "Here's the draft. Check it and save when it looks right."
+
+# Sent (not stored) before the last allowed round.
+ANSWER_NOW = {
+    "role": "user",
+    "content": "(Answer now from the results above. Don't call more tools.)",
+}
+ROUNDS_EXHAUSTED_REPLY = (
+    "I looked through a lot and couldn't pin that down. Could you ask it more specifically?"
+)
+
+# Added to a propose_* result before the model reads it.
+DRAFT_NOTE = (
+    "This is a draft on a confirmation card on screen, NOT saved yet: describe "
+    "it as a draft to review and save, not as done."
+)
+
+_STEP_LABELS = {
+    "list_transactions": "Looking up transactions",
+    "get_transaction": "Opening the transaction",
+    "monthly_summary": "Totting up the month",
+    "category_breakdown": "Breaking down by category",
+    "spending_trend": "Checking the trend",
+    "search_merchants": "Finding the merchant",
+    "list_categories": "Checking categories",
+    "list_budgets": "Checking budgets",
+    "budget_contributions": "Checking what's in the budget",
+    "list_recurring": "Checking recurring payments",
+    "list_accounts": "Checking accounts",
+    "list_insights": "Reading insights",
+    "prepare_export": "Preparing the export",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -171,185 +198,206 @@ async def run_turn(
     )
     await session.commit()
 
-    # Build prompts. UserContext is per-turn (today changes daily).
+    # Build the prompt. UserContext is per-turn (today changes daily).
     ctx = UserContext(
         first_name=user.first_name,
         preferred_currency=user.preferred_currency,
         today=datetime.now(UTC).date(),
     )
-    planning_sys = planning_prompt(ctx)
-    reply_sys = reply_prompt(ctx)
-
     history = await _load_history(session, chat.id)
+    snapshot = await _month_snapshot(session, user.id, ctx.today)
+    previous_user_text = next(
+        (m["content"] for m in reversed(history[:-1]) if m["role"] == "user"), ""
+    )
+    tool_names = tool_routing.select_tools(user_text, previous_user_text)
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": agent_prompt(ctx, snapshot)},
+        *history,
+    ]
 
-    # ---- Planning loop ----------------------------------------------------
-    turn_so_far: list[dict[str, str]] = []
     tool_uses: list[dict[str, Any]] = []
     tool_results: list[dict[str, Any]] = []
-
     final_proposal: dict[str, Any] | None = None
+    pieces: list[str] = []
+    model = PRIMARY_MODEL
+    # Write safety: on a turn that asks for a change, hold the reply back
+    # until it's checked against what was actually drafted.
+    guard_writes = write_guard.wants_change(user_text)
+    nudged = False
 
     try:
-        for _round_idx in range(MAX_PLANNING_ROUNDS):
-            envelope = await _planning_round(planning_sys, history, turn_so_far)
-
-            # P3+: proposals are allowed. The planner has already
-            # called a propose_* tool (which persisted an
-            # agent_proposals row in the prior round) — its envelope's
-            # `proposal` block carries the proposal_id + payload to
-            # surface as a confirmation card.
-            if envelope.proposal is not None:
-                if not _is_grounded_proposal(envelope.proposal, tool_results):
-                    # Hallucination guard: the planner emitted a proposal
-                    # whose proposal_id didn't come from any propose_*
-                    # tool we ran this turn. Re-prompt so it self-corrects.
-                    turn_so_far.append(
-                        {
-                            "role": "assistant",
-                            "content": envelope.model_dump_json(),
-                        }
-                    )
-                    turn_so_far.append(
-                        {
-                            "role": "user",
-                            "content": (
-                                "Your proposal.payload.proposal_id was not "
-                                "produced by any tool this turn. Call a "
-                                "propose_* tool first, then re-emit the "
-                                "envelope with the proposal_id from its "
-                                "result."
-                            ),
-                        }
-                    )
-                    continue
-
-                final_proposal = envelope.proposal.model_dump()
-                proposal_event = {
-                    "proposal_id": final_proposal["payload"].get("proposal_id"),
-                    "kind": final_proposal["kind"],
-                    "payload": final_proposal["payload"],
-                }
-                # The card's Save is live the moment it renders, while the
-                # reply may stream for a while yet (longer under Groq
-                # backoff). Commit first so the proposal row is visible to
-                # the commit request instead of 404ing.
-                await session.commit()
-                yield _sse("card.proposal", proposal_event)
-                # The Workspace pane on web is a read-only mirror of the
-                # active proposal. Emit the same shape under a separate
-                # event so a future side-pane on a non-chat surface can
-                # subscribe to just that channel.
-                yield _sse("workspace.update", proposal_event)
-
-            if not envelope.tools:
-                # No more tools → break and stream the reply.
-                break
-
-            # Emit tool.start for each, dispatch in parallel, emit results.
-            this_round_uses = []
-            this_round_results = []
-            tasks = []
-            for tc in envelope.tools:
-                tool_id = str(uuid.uuid4())
-                use_record = {
-                    "tool_use_id": tool_id,
-                    "name": tc.name,
-                    "args": tc.args,
-                    "step_summary": envelope.step_summary,
-                }
-                this_round_uses.append(use_record)
-                yield _sse(
-                    "tool.start",
-                    {
-                        "tool_id": tool_id,
-                        "name": tc.name,
-                        "args_preview": _preview(tc.args),
-                        "step_summary": envelope.step_summary,
-                    },
-                )
-                tasks.append(
-                    tool_registry.dispatch(
-                        tc.name,
-                        tc.args,
-                        session=session,
-                        user_id=user.id,
-                        session_id=chat.id,
-                    )
-                )
-
-            results = await asyncio.gather(*tasks, return_exceptions=False)
-            for use, result in zip(this_round_uses, results, strict=True):
-                rec = {
-                    "tool_use_id": use["tool_use_id"],
-                    "result": result,
-                    "ok": bool(result.get("ok")),
-                }
-                this_round_results.append(rec)
-                # Strip ok/summary from the data payload — they're top-level on
-                # the SSE event, so the frontend doesn't need them under `data`
-                # too. Errors carry the message in `summary` already.
-                data = {k: v for k, v in result.items() if k not in {"ok", "summary"}}
-                yield _sse(
-                    "tool.result",
-                    {
-                        "tool_id": use["tool_use_id"],
-                        "summary": result.get("summary") or result.get("error") or "Done",
-                        "ok": rec["ok"],
-                        "data": data,
-                    },
-                )
-
-            tool_uses.extend(this_round_uses)
-            tool_results.extend(this_round_results)
-
-            # Feed the envelope + tool results back to the planner for the
-            # next round. Compact JSON; the planner only needs the data.
-            turn_so_far.append(
-                {
-                    "role": "assistant",
-                    "content": envelope.model_dump_json(),
-                }
-            )
-            turn_so_far.append(
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {"tool_results": this_round_results},
-                        default=str,
-                    ),
-                }
-            )
-        else:
-            # Hit the 5-round cap. Fall through to reply with whatever we have.
-            logger.warning("planning loop hit MAX_PLANNING_ROUNDS")
-
-        # ---- Reply pass ------------------------------------------------
-        reply_history = (
-            history
-            + turn_so_far
-            + [
-                {
-                    "role": "user",
-                    "content": (
-                        f"Original question: {user_text.strip()}\n\nWrite the final reply now."
-                    ),
-                }
-            ]
-        )
-        pieces: list[str] = []
         try:
-            async for chunk in groq_client.stream_chat(
-                reply_history, system=reply_sys, model=REPLY_MODEL
-            ):
-                pieces.append(chunk)
-                yield _sse("text.delta", {"delta": chunk})
+            # Native tool calling: each round streams the model's text and
+            # returns any tool calls; a round without tool calls is the
+            # reply. The extra last round asks for an answer, so a turn
+            # that used up its rounds still ends with one. (Not via
+            # tool_choice "none": gpt-oss on Groq calls a tool anyway and
+            # the 400 still spends the tokens.)
+            for round_idx in range(MAX_TOOL_ROUNDS + 1):
+                last_round = round_idx == MAX_TOOL_ROUNDS
+                sent = [*messages, ANSWER_NOW] if last_round else messages
+                hold = guard_writes and final_proposal is None
+                round_text: list[str] = []
+                calls: list[dict[str, str]] = []
+                resampled = False
+                while True:
+                    if hold:
+                        round_text = []  # nothing was shown: a retry starts clean
+                    try:
+                        async for kind, value in groq_client.stream_round(
+                            sent, tools=_tools_for(tool_names), model=model
+                        ):
+                            if kind == "text":
+                                round_text.append(value)
+                                if not hold:
+                                    yield _sse("text.delta", {"delta": value})
+                            else:
+                                calls = value
+                        break
+                    except groq_client.GroqRateLimitError:
+                        # Each model has its own token bucket: finish the
+                        # turn on the other one rather than wait a minute.
+                        if (round_text and not hold) or model == FALLBACK_MODEL:
+                            raise
+                        logger.warning("groq limit on %s; switching to %s", model, FALLBACK_MODEL)
+                        model = FALLBACK_MODEL
+                    except groq_client.GroqToolUseError as exc:
+                        if round_text and not hold:
+                            raise
+                        if exc.call is not None:
+                            # Groq refused the call against its schema; the
+                            # tool's own args model decides instead.
+                            calls = [exc.call]
+                            break
+                        # Unreadable call: a fresh sample usually works.
+                        if resampled:
+                            raise
+                        resampled = True
+                        logger.warning("groq tool_use_failed; resampling the round")
+                text = "".join(round_text)
+                if hold and not calls and write_guard.claims_change(text):
+                    # Claimed a change with no draft behind it.
+                    logger.warning("agent claimed a change with no draft (model %s)", model)
+                    if not nudged and not last_round:
+                        nudged = True
+                        messages.append({"role": "assistant", "content": text})
+                        messages.append(write_guard.NUDGE)
+                        continue
+                    text = write_guard.SAFE_REPLY
+                if hold and text:
+                    yield _sse("text.delta", {"delta": text})
+                if text:
+                    pieces.append(text)
+                if not calls:
+                    break
+                if last_round:
+                    logger.warning("agent still calling tools after %d rounds", MAX_TOOL_ROUNDS)
+                    pieces.append(ROUNDS_EXHAUSTED_REPLY)
+                    yield _sse("text.delta", {"delta": ROUNDS_EXHAUSTED_REPLY})
+                    break
+
+                for i, call in enumerate(calls):
+                    call["id"] = call["id"] or f"call_{round_idx}_{i}"
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": "".join(round_text),
+                        "tool_calls": [
+                            {
+                                "id": c["id"],
+                                "type": "function",
+                                "function": {
+                                    "name": c["name"],
+                                    "arguments": c["arguments"] or "{}",
+                                },
+                            }
+                            for c in calls
+                        ],
+                    }
+                )
+
+                this_round_uses: list[dict[str, Any]] = []
+                tasks = []
+                for call in calls:
+                    name = _tool_name(call["name"])
+                    args = _parse_args(call["arguments"])
+                    label = _step_label(name)
+                    use: dict[str, Any] = {
+                        "tool_use_id": call["id"],
+                        "name": name,
+                        "args": args if args is not None else {},
+                        "step_summary": label,
+                    }
+                    this_round_uses.append(use)
+                    if name != tool_routing.SEARCH_TOOLS:
+                        yield _sse(
+                            "tool.start",
+                            {
+                                "tool_id": call["id"],
+                                "name": name,
+                                "args_preview": _preview(use["args"]),
+                                "step_summary": label,
+                            },
+                        )
+                    tasks.append(_run_tool(name, args, tool_names, session, user.id, chat.id))
+                results = await asyncio.gather(*tasks)
+
+                for use, result in zip(this_round_uses, results, strict=True):
+                    if use["name"] != tool_routing.SEARCH_TOOLS:
+                        tool_uses.append(use)
+                        tool_results.append(
+                            {
+                                "tool_use_id": use["tool_use_id"],
+                                "result": result,
+                                "ok": bool(result.get("ok")),
+                            }
+                        )
+                        data = {k: v for k, v in result.items() if k not in {"ok", "summary"}}
+                        yield _sse(
+                            "tool.result",
+                            {
+                                "tool_id": use["tool_use_id"],
+                                "summary": result.get("summary") or result.get("error") or "Done",
+                                "ok": bool(result.get("ok")),
+                                "data": data,
+                            },
+                        )
+                    model_view = result
+                    if result.get("ok") and result.get("proposal_id"):
+                        # The card comes straight from the tool result, so
+                        # its proposal_id can't be made up by the model.
+                        final_proposal = {
+                            "kind": result["kind"],
+                            "payload": {**result["payload"], "proposal_id": result["proposal_id"]},
+                        }
+                        proposal_event = {
+                            "proposal_id": result["proposal_id"],
+                            "kind": result["kind"],
+                            "payload": final_proposal["payload"],
+                        }
+                        # The card's Save is live the moment it renders,
+                        # while the reply may still be streaming. Commit
+                        # first so the commit request finds the row.
+                        await session.commit()
+                        yield _sse("card.proposal", proposal_event)
+                        # The Workspace pane on web mirrors the active
+                        # proposal under its own event.
+                        yield _sse("workspace.update", proposal_event)
+                        model_view = {**result, "note": DRAFT_NOTE}
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": use["tool_use_id"],
+                            "content": json.dumps(model_view, default=str, separators=(",", ":")),
+                        }
+                    )
         except groq_client.GroqError:
             # The card is already on screen; failing the turn here would
             # roll back its proposal row and its Save would 404. The card
             # says it all, so a stock line stands in for the reply.
             if final_proposal is None or pieces:
                 raise
-            logger.warning("reply stream failed after a proposal; using stock reply")
+            logger.warning("reply failed after a proposal; using stock reply")
             pieces.append(PROPOSAL_FALLBACK_REPLY)
             yield _sse("text.delta", {"delta": PROPOSAL_FALLBACK_REPLY})
 
@@ -364,6 +412,17 @@ async def run_turn(
                 "code": "groq_quota_daily",
                 "message": "The agent is at its daily limit. Please try again later.",
                 "retriable": False,
+            },
+        )
+        return
+    except groq_client.GroqRateLimitError:
+        logger.warning("agent turn hit groq per-minute limits on both models")
+        yield _sse(
+            "error",
+            {
+                "code": "groq_rate_limited",
+                "message": "The agent is busy right now. Please try again in a minute.",
+                "retriable": True,
             },
         )
         return
@@ -411,27 +470,6 @@ async def run_turn(
     await session.commit()
 
     yield _sse("done", {"message_id": str(assistant_msg_id)})
-
-
-def _is_grounded_proposal(proposal: Any, tool_results: list[dict[str, Any]]) -> bool:
-    """Hallucination guard: the proposal's proposal_id must have appeared
-    as the result of a propose_* tool earlier in this turn.
-
-    Without this, the planner could fabricate a proposal_id that points
-    nowhere, and the user's Save click would 404 confusingly. With it,
-    the only legal path is: call propose_* → take the proposal_id from
-    its result → echo it in the envelope's proposal block.
-    """
-    p_id = (proposal.payload or {}).get("proposal_id") if hasattr(proposal, "payload") else None
-    if not p_id and isinstance(proposal, dict):
-        p_id = proposal.get("payload", {}).get("proposal_id")
-    if not p_id:
-        return False
-    for r in tool_results:
-        result = r.get("result", {})
-        if result.get("proposal_id") == p_id:
-            return True
-    return False
 
 
 async def _attach_message_to_proposal(
@@ -935,66 +973,6 @@ def _serialize_proposal(p: Any) -> dict[str, Any]:
     }
 
 
-async def _planning_round(
-    planning_sys: str,
-    history: list[dict[str, str]],
-    turn_so_far: list[dict[str, str]],
-) -> Envelope:
-    """One planning call with envelope validation + re-prompt-on-error."""
-    messages = history + turn_so_far
-    last_error: str | None = None
-    for attempt in range(MAX_ENVELOPE_RETRIES + 1):
-        sys = planning_sys
-        if last_error is not None:
-            sys = (
-                f"{planning_sys}\n\n"
-                f"YOUR LAST RESPONSE WAS INVALID: {last_error}\n"
-                "Re-emit a valid envelope per the spec above."
-            )
-        try:
-            raw = await groq_client.complete_json(
-                messages,
-                system=sys,
-                model=PLANNING_MODEL,
-                # When the 70B's TPD is exhausted, fall back to the 8B for
-                # planning. The 8B has its own Groq daily bucket and is
-                # already trusted with the reply stream. Quality dip > total
-                # failure for the user.
-                fallback_model=REPLY_MODEL,
-            )
-        except groq_client.GroqToolCallError as exc:
-            # The model called a tool natively instead of writing the
-            # envelope. Same intent: run it as a one-tool round.
-            # Seen in the wild: "list_transactions", "tool_list_transactions",
-            # "functions.list_transactions", "tool:propose_create_transaction".
-            name = re.split(r"[.:]", exc.name)[-1].removeprefix("tool_")
-            if name in tool_registry.REGISTRY:
-                return Envelope(
-                    tools=[ToolCall(name=name, args=exc.arguments)],
-                    step_summary=f"Checking {name.replace('_', ' ')}",
-                    final=False,
-                )
-            last_error = (
-                f"you called '{exc.name}' as a native tool call. Do not call tools "
-                "directly; list them in the envelope's tools array."
-            )
-            logger.warning("planner made an unknown native tool call: %s", exc.name)
-            continue
-        try:
-            return Envelope.model_validate_json(raw)
-        except ValidationError as exc:
-            last_error = str(exc)[:400]
-            logger.warning("envelope validation failed (attempt %d): %s", attempt + 1, last_error)
-    # All retries exhausted — force a graceful exit.
-    return Envelope(
-        thought="planner gave invalid output after retries",
-        tools=[],
-        proposal=None,
-        step_summary="",
-        final=True,
-    )
-
-
 def _preview(args: dict[str, Any]) -> dict[str, Any]:
     """Strip large fields from args so the SSE preview stays small."""
     out: dict[str, Any] = {}
@@ -1010,3 +988,84 @@ def _derive_title(user_text: str) -> str:
     """First-line truncated to 80 chars — used as the session title."""
     first = user_text.strip().splitlines()[0] if user_text.strip() else "New chat"
     return first[:80]
+
+
+# ---------------------------------------------------------------------------
+# Tool-loop helpers
+# ---------------------------------------------------------------------------
+
+
+def _tools_for(names: list[str]) -> list[dict[str, Any]]:
+    return [*tool_definitions(names), tool_routing.SEARCH_TOOLS_DEFINITION]
+
+
+def _tool_name(raw: str) -> str:
+    """gpt-oss sometimes prefixes names: "functions.list_transactions",
+    "tool:propose_create_transaction", "tool_list_transactions"."""
+    return re.split(r"[.:]", raw)[-1].removeprefix("tool_")
+
+
+def _parse_args(raw: str) -> dict[str, Any] | None:
+    try:
+        args = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return None
+    return args if isinstance(args, dict) else None
+
+
+def _step_label(name: str) -> str:
+    if name.startswith("propose_"):
+        return "Drafting the change"
+    return _STEP_LABELS.get(name, f"Running {name.replace('_', ' ')}")
+
+
+async def _run_tool(
+    name: str,
+    args: dict[str, Any] | None,
+    tool_names: list[str],
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> dict[str, Any]:
+    if args is None:
+        return {"ok": False, "error": "Arguments were not a JSON object. Call the tool again."}
+    if name == tool_routing.SEARCH_TOOLS:
+        query = str(args.get("query", ""))
+        added = tool_routing.search_tools(query, tool_names)
+        logger.info("agent search_tools %r -> %s", query, added)
+        if not added:
+            return {"ok": False, "error": "No other tools match. Try different words."}
+        return {
+            "ok": True,
+            "added": [{"name": n, "summary": tool_registry.REGISTRY[n].summary} for n in added],
+        }
+    return await tool_registry.dispatch(
+        name, args, session=session, user_id=user_id, session_id=session_id
+    )
+
+
+async def _month_snapshot(session: AsyncSession, user_id: uuid.UUID, today: date) -> str:
+    """This month so far, for the system prompt: answers "how much did I
+    spend" and "what's my top category" without a tool round."""
+    try:
+        summary = await analytics_service.monthly_summary(
+            session, user_id, month=today.strftime("%Y-%m")
+        )
+        cats = await analytics_service.category_breakdown(
+            session,
+            user_id,
+            date_from=today.replace(day=1),
+            date_to=today,
+            transaction_type="expense",
+            limit=3,
+        )
+    except Exception:  # noqa: BLE001 — the snapshot is an optimisation, never a failure
+        logger.warning("month snapshot failed", exc_info=True)
+        return ""
+    top = ", ".join(f"{c.category_name} {c.amount:.0f}" for c in cats.items) or "none"
+    return (
+        f"THIS MONTH ({today:%B %Y}, day 1-{today.day}, in the user's currency)\n"
+        f"- Spent {summary.expense:.0f}, income {summary.income:.0f}, "
+        f"{summary.transaction_count} transactions\n"
+        f"- Top spending categories: {top}"
+    )
