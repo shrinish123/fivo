@@ -10,7 +10,8 @@ A case passes when:
   when an expected tool wasn't offered by routing, ``search_tools`` passes;
 - its args validate against the tool's pydantic model, and match the
   case's ``args`` checks (``key~`` contains, ``key^`` starts with,
-  case-insensitive);
+  case-insensitive; a list means any of its values; ``{yesterday}`` is
+  the day before the prompt's today);
 - it doesn't call a tool that needs an id it can't have yet (that's an
   invented id).
 
@@ -27,7 +28,7 @@ import json
 import re
 import sys
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -46,12 +47,23 @@ from tool_eval_trimmed import trim  # noqa: E402
 
 HERE = Path(__file__).parent
 MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
-TODAY = date(2026, 11, 30)
-SNAPSHOT = (
-    "THIS MONTH (November 2026, day 1-30, in the user's currency)\n"
-    "- Spent 23728, income 85000, 42 transactions\n"
-    "- Top spending categories: Housing 15000, Food & Dining 3241, Transport 1450"
-)
+# The real date, not a fixed one: gpt-oss hosts tell the model the actual
+# current date, and a made-up "today" in the prompt then disagrees with it.
+TODAY = date.today()
+
+
+def snapshot(today: date) -> str:
+    # Income is deliberately not 85000: the log_income case says "got my
+    # salary of 85000", and a summary already showing it reads as recorded.
+    return (
+        f"THIS MONTH ({today:%B %Y}, day 1-{today.day}, in the user's currency)\n"
+        "- Spent 23728, income 12000, 42 transactions\n"
+        "- Top spending categories: Housing 15000, Food & Dining 3241, Transport 1450"
+    )
+
+
+SNAPSHOT = snapshot(TODAY)
+PREVIOUS_REPLY = "Here's the draft. Review it and tap Save to add it."
 # Tools that act on a specific existing record: calling one first means the
 # model invented the id.
 NEEDS_ID = {
@@ -85,7 +97,9 @@ def first_call(case: dict[str, Any], variant: str, model: str) -> dict[str, Any]
     if case.get("previous"):
         messages += [
             {"role": "user", "content": case["previous"]},
-            {"role": "assistant", "content": "Done."},
+            # What the agent really says after drafting; a bare "Done." made
+            # Haiku (rightly) doubt that anything had been drafted.
+            {"role": "assistant", "content": case.get("previous_reply", PREVIOUS_REPLY)},
         ]
     messages.append({"role": "user", "content": case["prompt"]})
     payload = {
@@ -177,7 +191,11 @@ def score(case: dict[str, Any], res: dict[str, Any]) -> tuple[bool, str]:
     for key, want in case.get("args", {}).get(tool, {}).items():
         field = key.rstrip("~^")
         got = args.get(field)
-        if key.endswith("~"):
+        if isinstance(want, str):
+            want = want.replace("{yesterday}", (TODAY - timedelta(days=1)).isoformat())
+        if isinstance(want, list):  # any of these values is right
+            ok = got in want
+        elif key.endswith("~"):
             ok = isinstance(got, str) and want.lower() in got.lower()
         elif key.endswith("^"):
             ok = isinstance(got, str) and got.startswith(want)
@@ -197,7 +215,12 @@ def main() -> None:
     ap.add_argument("--only", default="", help="comma-separated case ids")
     ap.add_argument("--out", default="tool_eval_results.jsonl")
     ap.add_argument("--repeats", type=int, default=1, help="samples per case and variant")
+    ap.add_argument("--today", default="", help="YYYY-MM-DD given as today (default: real date)")
     a = ap.parse_args()
+    if a.today:
+        global TODAY, SNAPSHOT
+        TODAY = date.fromisoformat(a.today)
+        SNAPSHOT = snapshot(TODAY)
 
     cases = json.loads((HERE / "tool_eval_cases.json").read_text())
     if a.only:
