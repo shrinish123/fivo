@@ -15,10 +15,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml .
-RUN pip install --no-cache-dir -e .
+# Exact versions from requirements.lock, so a deploy installs what was
+# tested: on 1 Dec 2026 an unpinned sentry-sdk 3.0 broke startup. After
+# changing dependencies in pyproject.toml, regenerate it:
+#   uv pip compile pyproject.toml --universal --python-version 3.12 \
+#     --no-header -o requirements.lock
+COPY pyproject.toml requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock
 
 COPY . .
+RUN pip install --no-cache-dir --no-deps -e .
 
 EXPOSE 8000
 

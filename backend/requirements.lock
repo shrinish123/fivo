@@ -1,0 +1,371 @@
+aiohappyeyeballs==2.7.1
+    # via aiohttp
+aiohttp==3.14.5
+    # via voyageai
+aiolimiter==1.3.0
+    # via voyageai
+aiosignal==1.4.0
+    # via aiohttp
+alembic==1.20.1
+    # via fivo-backend (pyproject.toml)
+amqp==5.4.2
+    # via kombu
+annotated-doc==0.0.7
+    # via fastapi
+annotated-types==0.8.0
+    # via pydantic
+anthropic==2.15.0
+    # via fivo-backend (pyproject.toml)
+anyio==4.16.0
+    # via
+    #   anthropic
+    #   fastapi
+    #   httpx
+    #   httpx2
+    #   langsmith
+    #   starlette
+    #   watchfiles
+asyncpg==0.32.0
+    # via fivo-backend (pyproject.toml)
+attrs==26.1.0
+    # via aiohttp
+bcrypt==4.0.1
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   passlib
+billiard==4.3.2
+    # via celery
+boto3==1.44.16
+    # via fivo-backend (pyproject.toml)
+botocore==1.44.16
+    # via
+    #   boto3
+    #   s3transfer
+brotli==1.2.1 ; platform_python_implementation == 'CPython'
+    # via fonttools
+brotlicffi==1.2.1.0 ; platform_python_implementation != 'CPython'
+    # via fonttools
+celery==5.7.0
+    # via fivo-backend (pyproject.toml)
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+    #   langchain-core
+    #   requests
+    #   sentry-sdk
+cffi==2.1.1
+    # via
+    #   brotlicffi
+    #   cryptography
+    #   weasyprint
+charset-normalizer==3.5.3
+    # via requests
+click==8.5.1
+    # via
+    #   celery
+    #   click-didyoumean
+    #   click-plugins
+    #   click-repl
+    #   huggingface-hub
+    #   uvicorn
+click-didyoumean==0.3.1
+    # via celery
+click-plugins==1.1.1.2
+    # via celery
+click-repl==0.4.1
+    # via celery
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via tqdm
+cryptography==50.0.2
+    # via
+    #   google-auth
+    #   pyjwt
+cssselect2==0.10.1
+    # via weasyprint
+distro==1.9.0
+    # via langsmith
+dnspython==2.9.2
+    # via email-validator
+docstring-parser==0.18.0
+    # via anthropic
+email-validator==2.4.0
+    # via fivo-backend (pyproject.toml)
+et-xmlfile==2.0.0
+    # via openpyxl
+fastapi==0.165.0
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   sentry-sdk
+filelock==4.3.2
+    # via huggingface-hub
+fonttools==4.69.1
+    # via weasyprint
+frozenlist==1.8.0
+    # via
+    #   aiohttp
+    #   aiosignal
+fsspec==2026.9.0
+    # via huggingface-hub
+google-auth==2.63.1
+    # via fivo-backend (pyproject.toml)
+greenlet==3.5.6
+    # via sqlalchemy
+h11==0.16.0
+    # via
+    #   httpcore
+    #   httpcore2
+    #   uvicorn
+hf-xet==1.8.0 ; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
+    # via huggingface-hub
+httpcore==1.0.9
+    # via httpx
+httpcore2==2.17.0 ; sys_platform != 'emscripten'
+    # via httpx2
+httptools==0.9.0
+    # via uvicorn
+httpx==0.29.0
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   langchain-core
+httpx2==2.17.0
+    # via
+    #   anthropic
+    #   huggingface-hub
+    #   langsmith
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+    # via httpx2
+huggingface-hub==2.5.0
+    # via tokenizers
+idna==3.20
+    # via
+    #   anyio
+    #   email-validator
+    #   httpx
+    #   httpx2
+    #   requests
+    #   yarl
+jiter==0.19.0
+    # via anthropic
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
+jsonpatch==1.48
+    # via langchain-core
+jsonpointer==3.12
+    # via jsonpatch
+kombu==5.7.0
+    # via celery
+langchain-core==1.8.5
+    # via langchain-text-splitters
+langchain-protocol==0.0.22
+    # via langchain-core
+langchain-text-splitters==1.2.0
+    # via voyageai
+langsmith==0.16.3
+    # via langchain-core
+mako==1.4.3
+    # via alembic
+markupsafe==3.0.4
+    # via mako
+multidict==7.2.1
+    # via
+    #   aiohttp
+    #   yarl
+numpy==2.5.5 ; python_full_version < '3.15'
+    # via voyageai
+openpyxl==3.1.5
+    # via fivo-backend (pyproject.toml)
+opentelemetry-api==1.45.3
+    # via
+    #   anthropic
+    #   fastapi
+orjson==3.13.0 ; platform_python_implementation != 'PyPy'
+    # via langsmith
+packaging==26.3
+    # via
+    #   huggingface-hub
+    #   kombu
+    #   langchain-core
+    #   langsmith
+passlib==1.9.5
+    # via fivo-backend (pyproject.toml)
+pgvector==0.5.1
+    # via fivo-backend (pyproject.toml)
+pillow==13.0.0
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   voyageai
+    #   weasyprint
+prompt-toolkit==3.0.53
+    # via click-repl
+propcache==0.5.4
+    # via
+    #   aiohttp
+    #   yarl
+pyasn1==0.6.5
+    # via pyasn1-modules
+pyasn1-modules==0.4.2
+    # via google-auth
+pycparser==3.12 ; implementation_name != 'PyPy'
+    # via cffi
+pydantic==2.14.4
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   anthropic
+    #   fastapi
+    #   langchain-core
+    #   langsmith
+    #   pydantic-settings
+    #   voyageai
+pydantic-core==2.50.5
+    # via pydantic
+pydantic-settings==2.16.3
+    # via fivo-backend (pyproject.toml)
+pydyf==0.13.0
+    # via weasyprint
+pyjwt==2.15.1
+    # via fivo-backend (pyproject.toml)
+pypdf==7.2.0
+    # via fivo-backend (pyproject.toml)
+pypdfium2==5.15.2
+    # via fivo-backend (pyproject.toml)
+pyphen==0.19.0
+    # via weasyprint
+python-dateutil==2.9.0.post0
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   botocore
+    #   celery
+python-dotenv==1.2.4
+    # via
+    #   pydantic-settings
+    #   uvicorn
+python-multipart==0.0.34
+    # via fivo-backend (pyproject.toml)
+pyyaml==6.0.4
+    # via
+    #   huggingface-hub
+    #   langchain-core
+    #   uvicorn
+redis==8.2.0
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   kombu
+requests==2.34.2
+    # via
+    #   langsmith
+    #   requests-toolbelt
+    #   voyageai
+requests-toolbelt==1.0.0
+    # via langsmith
+s3transfer==0.19.3
+    # via boto3
+sentry-sdk==2.77.0
+    # via fivo-backend (pyproject.toml)
+six==1.17.0
+    # via python-dateutil
+sniffio==1.3.1
+    # via
+    #   anthropic
+    #   langsmith
+sqlalchemy==2.1.9
+    # via
+    #   fivo-backend (pyproject.toml)
+    #   alembic
+starlette==1.10.0
+    # via fastapi
+tenacity==9.2.1
+    # via
+    #   langchain-core
+    #   voyageai
+tinycss2==1.5.1
+    # via
+    #   cssselect2
+    #   weasyprint
+tinyhtml5==2.1.0
+    # via weasyprint
+tokenizers==0.23.3
+    # via voyageai
+tqdm==4.70.1
+    # via huggingface-hub
+truststore==0.10.5 ; sys_platform != 'emscripten'
+    # via
+    #   httpcore2
+    #   httpx2
+typing-extensions==4.16.0
+    # via
+    #   aiohttp
+    #   aiosignal
+    #   alembic
+    #   anthropic
+    #   anyio
+    #   click-repl
+    #   fastapi
+    #   httpx2
+    #   huggingface-hub
+    #   langchain-core
+    #   langchain-protocol
+    #   langsmith
+    #   opentelemetry-api
+    #   pydantic
+    #   pydantic-core
+    #   pydantic-settings
+    #   sqlalchemy
+    #   starlette
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via
+    #   fastapi
+    #   pydantic
+    #   pydantic-settings
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via
+    #   kombu
+    #   tzlocal
+tzlocal==5.4.5
+    # via celery
+urllib3==2.8.0
+    # via
+    #   botocore
+    #   requests
+    #   sentry-sdk
+uuid-utils==0.20.0
+    # via
+    #   langchain-core
+    #   langsmith
+uvicorn==0.55.0
+    # via fivo-backend (pyproject.toml)
+uvloop==0.23.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'
+    # via uvicorn
+vine==5.1.0
+    # via
+    #   amqp
+    #   celery
+    #   kombu
+voyageai==0.6.0
+    # via fivo-backend (pyproject.toml)
+watchfiles==1.3.0
+    # via uvicorn
+wcwidth==0.9.5
+    # via prompt-toolkit
+weasyprint==70.0
+    # via fivo-backend (pyproject.toml)
+webencodings==0.6.1
+    # via
+    #   cssselect2
+    #   tinycss2
+    #   tinyhtml5
+websockets==17.4
+    # via
+    #   langsmith
+    #   uvicorn
+xxhash==4.1.0
+    # via langsmith
+yarl==1.25.1
+    # via aiohttp
+zopfli==0.4.3
+    # via fonttools
+zstandard==0.25.0
+    # via langsmith
