@@ -60,7 +60,9 @@ dependencies = [
     # `[fastapi]` extra brings in starlette + asgi integration deps that
     # auto-instrument every route with span data and capture unhandled
     # exceptions. Same SDK auto-detects sqlalchemy + httpx outbound calls.
-    "sentry-sdk[fastapi]>=2.18",
+    # <3: sentry-sdk 3.0 (23 Nov 2026) rejects `send_default_pii`, which
+    # _init_sentry passes, and the app fails to start. Move up deliberately.
+    "sentry-sdk[fastapi]>=2.18,<3",
 ]
 
 [project.optional-dependencies]
