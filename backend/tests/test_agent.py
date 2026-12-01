@@ -1990,3 +1990,41 @@ async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) 
     commit = await client.post(f"/api/v1/agent/proposals/{proposal_id}/commit")
     assert commit.status_code == 200, commit.text
     assert seen_while_streaming and seen_while_streaming[0] >= 1
+
+
+# ---------------------------------------------------------------- dates
+
+
+def test_prompt_states_today_and_yesterday() -> None:
+    """gpt-oss on Cloudflare worked "yesterday" out from its host's clock
+    and got it wrong, so the prompt spells both dates out."""
+    from datetime import date
+
+    from app.agent.system_prompt import UserContext, agent_prompt
+
+    prompt = agent_prompt(
+        UserContext(first_name="Asha", preferred_currency="INR", today=date(2026, 12, 2))
+    )
+    assert "- Today: 2026-12-02 (Wednesday)" in prompt
+    assert "- Yesterday: 2026-12-01" in prompt
+
+
+@pytest.mark.asyncio
+async def test_today_is_the_users_own_date(auth_client, monkeypatch) -> None:
+    """In UTC, "today" is still yesterday for a user in India until 5:30 am.
+    The prompt has to carry the date where the user is."""
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    client, _ = auth_client
+    # Pick a zone whose date differs from UTC's right now, whatever the hour.
+    zone = "Pacific/Kiritimati" if datetime.now(UTC).hour >= 10 else "Pacific/Pago_Pago"
+    resp = await client.patch("/api/v1/users/me", json={"timezone": zone})
+    assert resp.status_code == 200
+    sent = _script_rounds(monkeypatch, [[("text", "Hello!")]])
+
+    await client.post("/api/v1/agent/messages", json={"content": "hi"})
+
+    local = datetime.now(ZoneInfo(zone)).date()
+    assert local != datetime.now(UTC).date()
+    assert f"- Today: {local.isoformat()}" in sent[0]["messages"][0]["content"]

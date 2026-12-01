@@ -200,10 +200,14 @@ async def run_turn(
     await session.commit()
 
     # Build the prompt. UserContext is per-turn (today changes daily).
+    # Today is the user's own date: in UTC, "today" is still yesterday for
+    # someone in India until 5:30 am.
+    from app.services.voice_call_service import local_now  # imports this module
+
     ctx = UserContext(
         first_name=user.first_name,
         preferred_currency=user.preferred_currency,
-        today=datetime.now(UTC).date(),
+        today=local_now(user).date(),
     )
     history = await _load_history(session, chat.id)
     snapshot = await _month_snapshot(session, user.id, ctx.today)

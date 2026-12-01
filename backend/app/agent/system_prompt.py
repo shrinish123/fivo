@@ -8,7 +8,7 @@ request's ``tools`` field, chosen per turn by :mod:`app.agent.tool_routing`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 _PERSONA = """\
 You are Fivo, a concise personal-finance assistant in the Fivo app. You
@@ -57,11 +57,15 @@ class UserContext:
 
 
 def build_user_context_block(ctx: UserContext) -> str:
+    # Yesterday is spelled out because gpt-oss on Cloudflare works relative
+    # dates out from its host's clock (UTC) instead of from "Today".
+    yesterday = ctx.today - timedelta(days=1)
     return (
         "USER CONTEXT\n"
         f"- Name: {ctx.first_name}\n"
         f"- Currency: {ctx.preferred_currency}\n"
-        f"- Today: {ctx.today.isoformat()}\n"
+        f"- Today: {ctx.today.isoformat()} ({ctx.today:%A}), the user's local date\n"
+        f"- Yesterday: {yesterday.isoformat()}\n"
     )
 
 

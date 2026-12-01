@@ -86,7 +86,9 @@ register(
         name="list_budgets",
         summary=(
             "Budgets with utilization: allocated, actual spent, remaining, "
-            "percentage_used, status. Defaults to the live current period; "
+            "percentage_used, status. Start here for any question about a "
+            "budget, including why one is nearly used up or over. "
+            "Defaults to the live current period; "
             "pass month='YYYY-MM' to see how a specific (including past) "
             "month landed."
         ),

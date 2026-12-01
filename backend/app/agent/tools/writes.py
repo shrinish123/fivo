@@ -398,9 +398,8 @@ class ProposeCreateTransactionArgs(BaseModel):
     occurred_at: datetime | None = Field(
         default=None,
         description=(
-            "When the transaction happened (ISO 8601). Defaults to now. "
-            "For past purchases that the user is logging after the fact, "
-            "the planner should pass an explicit ISO timestamp."
+            "When it happened (ISO 8601). Leave out for anything from today: "
+            "it defaults to now. Pass a date only for an earlier day."
         ),
     )
     description: str | None = Field(default=None, max_length=500)
@@ -823,9 +822,10 @@ class ProposeCreateBudgetArgs(BaseModel):
         ...,
         min_length=1,
         description=(
-            "Category name to budget for (case-insensitive). Required — "
-            "the cross-category overall budget is set during onboarding, "
-            "not by the agent."
+            "Category to budget for. Part of the name is enough ('food' "
+            "matches 'Food & Dining'), so don't look categories up first. "
+            "Required — the cross-category overall budget is set during "
+            "onboarding, not by the agent."
         ),
     )
     amount: float = Field(..., gt=0)
