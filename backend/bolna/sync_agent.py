@@ -45,6 +45,9 @@ PROD_HOST = "fivo.onrender.com"
 TRANSCRIBER_MODEL = "saaras:v3"
 VOICE = {"voice": "Suhani", "voice_id": "suhani", "model": "bulbul:v3"}
 LLM = {"provider": "openai", "model": "gpt-4.1-mini", "max_tokens": 200, "temperature": 0.2}
+# 500, not 250: at 250 ms 28% of caller lines arrived split in two (18 calls to
+# 1 Dec 2026); a test call at 500 had none and no dropped model requests.
+ENDPOINTING_MS = 500
 
 ID_PARAM = {"type": "string", "description": "The fivo call id. Always {fivo_call_id}."}
 
@@ -226,7 +229,15 @@ def _api_tools(public_url: str) -> dict[str, Any]:
     return {"tools": tools, "tools_params": params}
 
 
-def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, Any]:
+def build_agent(
+    public_url: str,
+    max_call_seconds: int,
+    name: str,
+    *,
+    endpointing: int = ENDPOINTING_MS,
+    linear_delay: int | None = None,
+    interrupt_words: int | None = None,
+) -> dict[str, Any]:
     prompt_en = (HERE / "prompt_en.md").read_text()
     prompt_hi = (HERE / "prompt_hi.md").read_text()
     lang_rule = (HERE / "prompt_lang.md").read_text()
@@ -249,7 +260,7 @@ def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, 
                 "stream": True,
                 "encoding": "linear16",
                 "sampling_rate": 16000,
-                "endpointing": 250,
+                "endpointing": endpointing,
             },
             "synthesizer": {
                 "provider": "sarvam",
@@ -304,6 +315,14 @@ def build_agent(public_url: str, max_call_seconds: int, name: str) -> dict[str, 
             "call_terminate": max_call_seconds,
             "hangup_after_silence": 15,
             "interruptible_hangup_message": True,
+            # Sent only when set, so an agent synced without the flags keeps
+            # Bolna's own values (calls so far ran with a 900 ms linear delay).
+            **({"incremental_delay": linear_delay} if linear_delay is not None else {}),
+            **(
+                {"number_of_words_for_interruption": interrupt_words}
+                if interrupt_words is not None
+                else {}
+            ),
         },
     }
     return {
@@ -333,6 +352,26 @@ def main() -> int:
         "--name",
         default="Fivo daily check-in",
         help='Agent name in the Bolna dashboard, e.g. "Fivo daily check-in (dev)"',
+    )
+    # Turn timing. Bolna decides when the caller has finished; these are its
+    # knobs. Try new values on the dev agent before changing the defaults.
+    parser.add_argument(
+        "--endpointing",
+        type=int,
+        default=ENDPOINTING_MS,
+        help=f"ms of silence before the caller's turn ends. Default {ENDPOINTING_MS}.",
+    )
+    parser.add_argument(
+        "--linear-delay",
+        type=int,
+        help="ms added before replying each time more speech arrives (Bolna's "
+        "incremental_delay). Unset keeps Bolna's value.",
+    )
+    parser.add_argument(
+        "--interrupt-words",
+        type=int,
+        help="Words the caller must say before the agent stops talking. Unset keeps "
+        "Bolna's value (2).",
     )
     parser.add_argument("--dry-run", action="store_true", help="Print the config, don't send")
     args = parser.parse_args()
@@ -365,7 +404,14 @@ def main() -> int:
         print(f"Set {', '.join(missing)} in backend/.env first.", file=sys.stderr)
         return 1
 
-    body = build_agent(args.public_url.rstrip("/"), args.max_call_seconds, args.name)
+    body = build_agent(
+        args.public_url.rstrip("/"),
+        args.max_call_seconds,
+        args.name,
+        endpointing=args.endpointing,
+        linear_delay=args.linear_delay,
+        interrupt_words=args.interrupt_words,
+    )
     if args.dry_run:
         redacted = json.dumps(body, indent=2, ensure_ascii=False).replace(
             settings.bolna_tool_token, "<BOLNA_TOOL_TOKEN>"

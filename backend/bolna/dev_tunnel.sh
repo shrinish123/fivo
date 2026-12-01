@@ -33,6 +33,8 @@ done
 [ -n "$URL" ] || { echo "Tunnel didn't come up:" >&2; cat "$LOG" >&2; exit 1; }
 echo "Tunnel: $URL"
 
-.venv/bin/python -m bolna.sync_agent --public-url "$URL" --name "Fivo daily check-in (dev)"
+# Extra arguments go to sync_agent, e.g. to try turn timing on the dev agent:
+#   bolna/dev_tunnel.sh --endpointing 500 --interrupt-words 3
+.venv/bin/python -m bolna.sync_agent --public-url "$URL" --name "Fivo daily check-in (dev)" "$@"
 echo "Dev agent now calls $URL. Ctrl+C to stop."
 wait "$TUNNEL_PID"
