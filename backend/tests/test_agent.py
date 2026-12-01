@@ -116,6 +116,39 @@ def test_tool_definition_is_compact() -> None:
     assert params["required"] == ["merchant", "amount", "frequency"]
 
 
+def test_usage_lines_are_actually_emitted() -> None:
+    """The first prod deploy logged nothing: the app configures no logging,
+    so INFO from a plain logger was dropped. The usage logger must write
+    its own lines."""
+    import logging
+
+    from app.core import llm_usage
+
+    assert llm_usage.logger.isEnabledFor(logging.INFO)
+    assert any(isinstance(h, logging.StreamHandler) for h in llm_usage.logger.handlers)
+
+    seen: list[str] = []
+
+    class _Catch(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+
+    catch = _Catch()
+    llm_usage.logger.addHandler(catch)
+    try:
+        llm_usage.record(
+            payload={"model": "m", "messages": [{"role": "user", "content": "hi"}]},
+            since=llm_usage.started(),
+            status=200,
+            usage={"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
+        )
+    finally:
+        llm_usage.logger.removeHandler(catch)
+    assert len(seen) == 1
+    assert seen[0].startswith("llm_usage {")
+    assert '"total_tokens":4' in seen[0]
+
+
 # --- Write safety ------------------------------------------------------------
 
 

@@ -35,6 +35,7 @@ from app.agent import groq_client, tool_registry, tool_routing, write_guard
 from app.agent.system_prompt import UserContext, agent_prompt
 from app.agent.tool_schemas import tool_definitions
 from app.config import settings
+from app.core import llm_usage
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
@@ -1032,7 +1033,7 @@ async def _run_tool(
     if name == tool_routing.SEARCH_TOOLS:
         query = str(args.get("query", ""))
         added = tool_routing.search_tools(query, tool_names)
-        logger.info("agent search_tools %r -> %s", query, added)
+        llm_usage.logger.info("agent search_tools %r -> %s", query, added)
         if not added:
             return {"ok": False, "error": "No other tools match. Try different words."}
         return {

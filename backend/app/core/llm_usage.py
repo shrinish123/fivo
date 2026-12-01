@@ -30,6 +30,15 @@ from types import FrameType
 from typing import Any
 
 logger = logging.getLogger("fivo.llm_usage")
+# The app doesn't configure logging, so INFO from an ordinary logger is
+# dropped (the root logger stops at WARNING). These lines are the whole
+# point of this module, so the logger writes them itself.
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
 
 _ctx: ContextVar[dict[str, str] | None] = ContextVar("llm_usage_ctx", default=None)
 
