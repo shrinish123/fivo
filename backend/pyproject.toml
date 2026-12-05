@@ -108,6 +108,10 @@ ignore = ["B008"]  # Depends() in function defaults is standard FastAPI pattern
 "app/services/export_service.py" = ["E501"]
 "app/services/insight_service.py" = ["E501"]
 "app/services/voice_command_service.py" = ["E501"]
+# The gateway's error names come from its design (D1 on the design board):
+# RateLimited, Unavailable, BadRequest... read better without "Error".
+"app/gateway/core/errors.py" = ["N818"]
+"app/gateway/core/router.py" = ["N818"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]

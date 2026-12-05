@@ -43,7 +43,12 @@ if not logger.handlers:
 _ctx: ContextVar[dict[str, str] | None] = ContextVar("llm_usage_ctx", default=None)
 
 _ID_SEGMENT = re.compile(r"/[0-9a-fA-F-]{16,}(?=/|$)")
-_CLIENT_MODULES = ("app.core.llm_usage", "app.agent.groq_client", "app.services.ai_service")
+_CLIENT_MODULES = (
+    "app.core.llm_usage",
+    "app.agent.groq_client",
+    "app.services.ai_service",
+    "app.gateway",
+)
 
 
 class LLMUsageContextMiddleware:
@@ -64,6 +69,11 @@ class LLMUsageContextMiddleware:
             _ctx.reset(token)
 
 
+def context() -> dict[str, str]:
+    """Route and request id of the request being served, if any."""
+    return _ctx.get() or {"route": "background", "request_id": "-"}
+
+
 def started() -> float:
     return time.monotonic()
 
@@ -72,7 +82,7 @@ def _caller() -> str:
     frame: FrameType | None = sys._getframe(1)
     while frame is not None:
         module = frame.f_globals.get("__name__", "")
-        if module not in _CLIENT_MODULES and not module.startswith(("asyncio", "contextlib")):
+        if not module.startswith((*_CLIENT_MODULES, "asyncio", "contextlib")):
             return f"{module.removeprefix('app.')}.{frame.f_code.co_name}"
         frame = frame.f_back
     return "unknown"

@@ -68,6 +68,23 @@ class Settings(BaseSettings):
     xai_base_url: str = "https://api.x.ai/v1"
     voyage_api_key: str = ""
     voyage_model: str = "voyage-finance-2"
+    # More model providers, used through the model gateway (app/gateway).
+    gemini_api_key: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_account_id: str = ""
+
+    # Model gateway. Off: every call site uses its old direct Groq client.
+    # On: calls go through the gateway's routes, with failover between
+    # providers and one llm_calls row per attempt.
+    gateway_enabled: bool = False
+    # "redis" (shared across processes, falls back to memory) or "memory".
+    gateway_state: str = "redis"
+    gateway_ledger_enabled: bool = True
+    # True once real customers are on: skips providers whose free tier
+    # may log or train on inputs (catalogue data_use != customer_safe).
+    gateway_customer_safe_only: bool = False
+    # Admin endpoints (/admin/gateway). Empty -> they answer 404.
+    admin_token: str = ""
 
     # Bolna (voice-call agent). Empty api key/agent id → dialing is disabled
     # and the scheduler no-ops; the tool endpoints still work for testing.

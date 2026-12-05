@@ -8,6 +8,7 @@ from app.api.budgets import router as budgets_router
 from app.api.categories import router as categories_router
 from app.api.chat import router as chat_router
 from app.api.exports import router as exports_router
+from app.api.gateway_admin import router as gateway_admin_router
 from app.api.insights import router as insights_router
 from app.api.lender import router as lender_router
 from app.api.loans import router as loans_router
@@ -43,3 +44,4 @@ api_router.include_router(recurring_router)
 api_router.include_router(loans_router)
 api_router.include_router(lender_router)
 api_router.include_router(onboarding_router)
+api_router.include_router(gateway_admin_router)

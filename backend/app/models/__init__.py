@@ -5,6 +5,7 @@ from app.models.chat import ChatMessage, ChatSession
 from app.models.embedding import TransactionEmbedding
 from app.models.insight import Insight
 from app.models.lender import BorrowerLink, Lender
+from app.models.llm_call import LLMCall
 from app.models.loan import Loan, LoanPayment, LoanPromise
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
@@ -16,6 +17,7 @@ from app.models.weekly_goal import WeeklyGoal
 
 __all__ = [
     "User",
+    "LLMCall",
     "Account",
     "Category",
     "Transaction",
