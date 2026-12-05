@@ -122,10 +122,10 @@ async def test_command_uses_category_hint_when_llm_returns_null_merchant(auth_cl
     category hint (or the heuristic re-parse) as the merchant label."""
     from app.services import ai_service, voice_service
 
-    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": "1500 of dinner", "language": "en"}
 
-    async def fake_complete_json(messages, *, system, model=None, temperature=0.4):
+    async def fake_complete_json(messages, *, system, model=None, temperature=0.4, **_):
         return {
             "intent": "add_transaction",
             "amount": 1500,
@@ -155,7 +155,7 @@ async def test_command_creates_transaction_from_voice(auth_client, monkeypatch):
     from app.services import ai_service, voice_service
 
     # Force Whisper stub to return a deterministic transcript we know how to parse
-    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {
             "text": "add 432 rupees for Dominos",
             "language": "en",
@@ -203,10 +203,10 @@ async def test_command_quantizes_high_precision_amount(auth_client, monkeypatch)
     blew up with a 500. The service should round to 2 decimals."""
     from app.services import ai_service, voice_service
 
-    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": "235439 in salary", "language": "en"}
 
-    async def fake_complete_json(messages, *, system, model=None, temperature=0.4):
+    async def fake_complete_json(messages, *, system, model=None, temperature=0.4, **_):
         return {
             "intent": "add_transaction",
             "amount": 235439.4391,
@@ -230,7 +230,7 @@ async def test_command_quantizes_high_precision_amount(auth_client, monkeypatch)
 async def test_command_unknown_intent_does_not_create_transaction(auth_client, monkeypatch):
     from app.services import ai_service, voice_service
 
-    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": "hello fivo how are you", "language": "en"}
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
@@ -260,7 +260,7 @@ async def test_command_without_active_account_returns_error(auth_client, monkeyp
     from app.models.account import Account
     from app.services import ai_service, voice_service
 
-    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": "spent 50 dollars at Starbucks", "language": "en"}
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
@@ -296,10 +296,10 @@ async def test_parse_then_commit_with_recurrence_produces_exactly_one_txn(
     """
     from app.services import ai_service, voice_service
 
-    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": "monthly Netflix 199", "language": "en"}
 
-    async def fake_complete_json(messages, *, system, model=None, temperature=0.4):
+    async def fake_complete_json(messages, *, system, model=None, temperature=0.4, **_):
         return {
             "intent": "add_transaction",
             "amount": 199,

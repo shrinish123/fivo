@@ -260,7 +260,7 @@ async def test_chat_stream_includes_rag_block_in_system_prompt(seeded, monkeypat
 
     captured: dict[str, str] = {}
 
-    async def fake_stream(messages, *, system=ai_service.SYSTEM_PROMPT, model=None):
+    async def fake_stream(messages, *, system=ai_service.SYSTEM_PROMPT, model=None, **_):
         captured["system"] = system
         yield "ok"
 

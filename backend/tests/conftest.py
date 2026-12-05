@@ -25,8 +25,12 @@ TEST_DATABASE_URL = (
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-only-for-pytest")
-# Force ai_service stub mode unless a test explicitly opts in.
-os.environ["GROQ_API_KEY"] = ""
+# Force ai_service stub mode unless a test explicitly opts in. Every
+# provider key is blanked, so no test reaches a real model, whether the
+# call goes through the old Groq client or the model gateway.
+for _key in ("GROQ_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "CLOUDFLARE_API_TOKEN"):
+    os.environ[_key] = ""
+os.environ["GATEWAY_STATE"] = "memory"
 os.environ.setdefault("XAI_API_KEY", "")
 
 

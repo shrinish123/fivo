@@ -6,6 +6,8 @@ import io
 
 import pytest
 
+from app.config import settings
+
 
 def _fake_wav() -> bytes:
     """Minimal RIFF/WAVE header + a couple of silent PCM samples. Enough for
@@ -31,6 +33,10 @@ def _stub_storage(monkeypatch):
     monkeypatch.setattr(storage, "ensure_bucket", fake_ensure)
 
 
+@pytest.mark.skipif(
+    settings.gateway_enabled,
+    reason="Old Groq client only; the gateway's retry is in test_gateway.py",
+)
 async def test_transcribe_retries_once_on_connect_error_then_succeeds(auth_client, monkeypatch):
     """The real DNS hiccup we hit: Groq Whisper failed with httpx.ConnectError
     on the first attempt. The service should retry once and succeed."""

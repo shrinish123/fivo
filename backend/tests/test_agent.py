@@ -20,6 +20,7 @@ import pytest
 
 from app.agent import tool_routing
 from app.agent.tool_schemas import tool_definition
+from app.config import settings
 
 
 def _script_rounds(monkeypatch: Any, rounds: list[Any]) -> list[dict[str, Any]]:
@@ -40,6 +41,21 @@ def _script_rounds(monkeypatch: Any, rounds: list[Any]) -> list[dict[str, Any]]:
             yield event
 
     monkeypatch.setattr(groq_client, "stream_round", fake_stream_round)
+
+    # The same script when the turn runs through the model gateway
+    # (GATEWAY_ENABLED): one gateway stream per round.
+    from app import gateway
+
+    async def fake_gateway_stream(req, *, stub_text=None):
+        sent.append({"messages": list(req.messages), "tools": req.tools, "model": req.route})
+        step = next(steps)
+        if isinstance(step, Exception):
+            raise step
+        for event in step:
+            yield event
+        yield ("done", gateway.Result(target="scripted"))
+
+    monkeypatch.setattr(gateway, "stream", fake_gateway_stream)
     return sent
 
 
@@ -852,6 +868,10 @@ async def test_search_tools_adds_tools_for_the_next_round(auth_client, monkeypat
     assert found["added"][0]["name"] == "list_accounts"
 
 
+@pytest.mark.skipif(
+    settings.gateway_enabled,
+    reason="Old Groq client only; the gateway's own failover is in test_gateway.py",
+)
 @pytest.mark.asyncio
 async def test_rate_limit_switches_to_the_fallback_model(auth_client, monkeypatch) -> None:
     from app.agent import groq_client
@@ -1981,6 +2001,15 @@ async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) 
         yield ("text", "")  # pragma: no cover — makes this an async generator
 
     monkeypatch.setattr(groq_client, "stream_round", fake_stream_round)
+
+    from app import gateway
+
+    async def fake_gateway_stream(req, *, stub_text=None):
+        async for event in fake_stream_round(req.messages, tools=req.tools, model=req.route):
+            yield event
+        yield ("done", gateway.Result(target="scripted"))
+
+    monkeypatch.setattr(gateway, "stream", fake_gateway_stream)
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "spread it over 6 months"})
     events = dict(_events(resp.text))

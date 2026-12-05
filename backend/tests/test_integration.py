@@ -61,7 +61,7 @@ async def _mock_voice_transcript(monkeypatch, text: str) -> None:
     """Force the next voice command call to see `text` as the transcript."""
     from app.services import ai_service, voice_service
 
-    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None):
+    async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": text, "language": "en", "duration": 1}
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
@@ -236,7 +236,7 @@ async def test_voice_command_makes_chat_assistant_aware(auth_client, monkeypatch
     # Intercept what the chat actually sends to the LLM
     captured: dict[str, str] = {}
 
-    async def fake_stream(messages, *, system=ai_service.SYSTEM_PROMPT, model=None):
+    async def fake_stream(messages, *, system=ai_service.SYSTEM_PROMPT, model=None, **_):
         captured["system"] = system
         yield "Confirmed."
 
