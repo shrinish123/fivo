@@ -73,6 +73,7 @@ async def transcribe_and_persist(
             filename=f"audio.{_ext_from_mime(content_type)}",
             content_type=content_type,
             language=language,
+            user_id=user_id,
         )
     except ai_service.AIServiceError as exc:
         record.status = "error"

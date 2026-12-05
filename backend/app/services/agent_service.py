@@ -31,6 +31,7 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import gateway
 from app.agent import groq_client, tool_registry, tool_routing, write_guard
 from app.agent.system_prompt import UserContext, agent_prompt
 from app.agent.tool_schemas import tool_definitions
@@ -225,6 +226,10 @@ async def run_turn(
     final_proposal: dict[str, Any] | None = None
     pieces: list[str] = []
     model = PRIMARY_MODEL
+    # Gateway path: the target that answered first is tried first for the
+    # rest of the turn, so one turn tends to stay on one model.
+    turn_id = uuid.uuid4().hex
+    prefer: str | None = None
     # Write safety: on a turn that asks for a change, hold the reply back
     # until it's checked against what was actually drafted.
     guard_writes = write_guard.wants_change(user_text)
@@ -249,24 +254,53 @@ async def run_turn(
                     if hold:
                         round_text = []  # nothing was shown: a retry starts clean
                     try:
-                        async for kind, value in groq_client.stream_round(
-                            sent, tools=_tools_for(tool_names), model=model
-                        ):
+                        if settings.gateway_enabled:
+                            last_user = next(
+                                (m["content"] for m in reversed(sent) if m.get("role") == "user"),
+                                "",
+                            )
+                            req = gateway.Request(
+                                route="chat.agent",
+                                messages=sent,
+                                tools=_tools_for(tool_names),
+                                stream=True,
+                                temperature=0.2,
+                                user_id=str(user.id),
+                                surface="chat",
+                                turn_id=turn_id,
+                                prefer=prefer,
+                                failover_after_text=hold,
+                            )
+                            events = gateway.stream(req, stub_text=f"[dev-stub] {last_user}")
+                        else:
+                            events = groq_client.stream_round(
+                                sent, tools=_tools_for(tool_names), model=model
+                            )
+                        async for kind, value in events:
                             if kind == "text":
                                 round_text.append(value)
                                 if not hold:
                                     yield _sse("text.delta", {"delta": value})
-                            else:
+                            elif kind == "reset":
+                                round_text = []  # held text from a target that failed
+                            elif kind == "tool_calls":
                                 calls = value
+                            elif kind == "done" and value.target != "stub":
+                                prefer = value.target
                         break
-                    except groq_client.GroqRateLimitError:
-                        # Each model has its own token bucket: finish the
-                        # turn on the other one rather than wait a minute.
-                        if (round_text and not hold) or model == FALLBACK_MODEL:
+                    except gateway.RateLimited:
+                        # Legacy path: each Groq model has its own token
+                        # bucket, so finish the turn on the other one. The
+                        # gateway has already tried every target.
+                        if (
+                            settings.gateway_enabled
+                            or (round_text and not hold)
+                            or model == FALLBACK_MODEL
+                        ):
                             raise
                         logger.warning("groq limit on %s; switching to %s", model, FALLBACK_MODEL)
                         model = FALLBACK_MODEL
-                    except groq_client.GroqToolUseError as exc:
+                    except gateway.ToolUseRejected as exc:
                         if round_text and not hold:
                             raise
                         if exc.call is not None:
@@ -396,7 +430,7 @@ async def run_turn(
                             "content": json.dumps(model_view, default=str, separators=(",", ":")),
                         }
                     )
-        except groq_client.GroqError:
+        except gateway.GatewayError:
             # The card is already on screen; failing the turn here would
             # roll back its proposal row and its Save would 404. The card
             # says it all, so a stock line stands in for the reply.
@@ -407,7 +441,7 @@ async def run_turn(
             yield _sse("text.delta", {"delta": PROPOSAL_FALLBACK_REPLY})
 
         final_text = "".join(pieces).strip() or "(no response)"
-    except groq_client.GroqQuotaError:
+    except gateway.QuotaExhausted:
         # User-safe message only. Raw upstream body (org ids, billing
         # URLs, etc.) stays in server logs.
         logger.warning("agent turn hit groq daily quota", exc_info=True)
@@ -420,8 +454,8 @@ async def run_turn(
             },
         )
         return
-    except groq_client.GroqRateLimitError:
-        logger.warning("agent turn hit groq per-minute limits on both models")
+    except gateway.RateLimited:
+        logger.warning("agent turn hit per-minute limits on every model")
         yield _sse(
             "error",
             {
@@ -431,8 +465,8 @@ async def run_turn(
             },
         )
         return
-    except groq_client.GroqError:
-        logger.exception("agent turn groq failure")
+    except gateway.GatewayError:
+        logger.exception("agent turn model failure")
         yield _sse(
             "error",
             {

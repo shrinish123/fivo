@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 
+from app import gateway
 from app.config import settings
 from app.core import llm_usage
 
@@ -24,6 +25,7 @@ async def stream_chat(
     *,
     system: str = SYSTEM_PROMPT,
     model: str | None = None,
+    user_id: object = None,
 ) -> AsyncIterator[str]:
     """Stream assistant text deltas from Groq (OpenAI-compatible) chat completions.
 
@@ -31,6 +33,25 @@ async def stream_chat(
     Yields plain text chunks. When `groq_api_key` is unset, yields a deterministic
     stub so local dev and tests work without network access.
     """
+    if settings.gateway_enabled:
+        last = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+        req = gateway.Request(
+            route="chat.agent",
+            messages=[{"role": "system", "content": system}, *messages],
+            stream=True,
+            user_id=_uid(user_id),
+            surface="chat_legacy",
+        )
+        try:
+            async for kind, value in gateway.stream(
+                req, stub_text=f"[dev-stub] You asked: {last}"
+            ):
+                if kind == "text":
+                    yield value
+        except gateway.GatewayError as exc:
+            raise AIServiceError(f"model gateway: {exc}") from exc
+        return
+
     if not settings.groq_api_key:
         last_user = next(
             (m["content"] for m in reversed(messages) if m.get("role") == "user"),
@@ -105,6 +126,23 @@ def _chunk(s: str, *, size: int) -> list[str]:
     return [s[i : i + size] for i in range(0, len(s), size)] or [""]
 
 
+def _uid(user_id: object) -> str | None:
+    return str(user_id) if user_id else None
+
+
+async def _gateway_json(req: gateway.Request, stub: object) -> object:
+    try:
+        result = await gateway.complete(
+            req, stub=gateway.Result(text=json.dumps(stub), target="stub")
+        )
+    except gateway.GatewayError as exc:
+        raise AIServiceError(f"model gateway: {exc}") from exc
+    try:
+        return json.loads(result.text)
+    except json.JSONDecodeError as exc:
+        raise AIServiceError(f"model returned non-JSON content: {result.text[:200]}") from exc
+
+
 def _record(payload: dict[str, Any], since: float, resp: httpx.Response) -> None:
     ok = resp.status_code < 400
     llm_usage.record(
@@ -123,12 +161,28 @@ async def complete_json(
     system: str,
     model: str | None = None,
     temperature: float = 0.4,
+    user_id: object = None,
+    surface: str | None = None,
 ) -> dict[str, Any] | list[Any]:
     """Run a non-streaming Groq completion and parse the response as JSON.
 
     Caller is responsible for crafting prompts that ask the model to return
     valid JSON. When `groq_api_key` is unset, returns an empty dict.
     """
+    if settings.gateway_enabled:
+        req = gateway.Request(
+            route="json.extract",
+            messages=[{"role": "system", "content": system}, *messages],
+            temperature=temperature,
+            json_mode=True,
+            user_id=_uid(user_id),
+            surface=surface,
+        )
+        out = await _gateway_json(req, {})
+        if not isinstance(out, (dict, list)):
+            raise AIServiceError("model returned JSON that is not an object or list")
+        return out
+
     if not settings.groq_api_key:
         return {}
 
@@ -188,6 +242,7 @@ async def parse_receipt_image(
     *,
     content_type: str = "image/jpeg",
     model: str | None = None,
+    user_id: object = None,
 ) -> dict[str, object]:
     """Send a receipt/bill image to a vision model and return structured fields.
 
@@ -195,6 +250,37 @@ async def parse_receipt_image(
     have an `error` key the caller can surface to the user. When `groq_api_key`
     is unset, returns a deterministic stub so local dev / tests work offline.
     """
+    stub_receipt: dict[str, object] = {
+        "merchant_name": "[dev-stub] Sample Cafe",
+        "amount": 12.50,
+        "transaction_type": "expense",
+        "confidence": "high",
+        "description": "Stub receipt because groq_api_key is unset",
+    }
+    if settings.gateway_enabled:
+        data_uri = f"data:{content_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+        req = gateway.Request(
+            route="vision.receipt",
+            messages=[
+                {"role": "system", "content": RECEIPT_VISION_SYSTEM},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Extract the transaction from this receipt."},
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                    ],
+                },
+            ],
+            temperature=0.1,
+            json_mode=True,
+            user_id=_uid(user_id),
+            surface="receipt",
+        )
+        receipt = await _gateway_json(req, stub_receipt)
+        if not isinstance(receipt, dict):
+            raise AIServiceError("receipt model returned JSON that is not an object")
+        return receipt
+
     if not settings.groq_api_key:
         return {
             "merchant_name": "[dev-stub] Sample Cafe",
@@ -265,12 +351,37 @@ async def transcribe_audio(
     content_type: str = "audio/webm",
     language: str | None = None,
     model: str | None = None,
+    user_id: object = None,
 ) -> dict[str, object]:
     """Transcribe audio via Groq Whisper (OpenAI-compatible).
 
     Returns a dict with at least `text`. When `groq_api_key` is empty, returns a
     deterministic stub so local dev and tests work offline.
     """
+    if settings.gateway_enabled:
+        req = gateway.Request(
+            route="audio.transcribe",
+            messages=[],
+            audio=(filename, audio_bytes, content_type),
+            language=language,
+            user_id=_uid(user_id),
+            surface="voice_note",
+        )
+        stub = gateway.Result(
+            text=f"[dev-stub] transcribed {len(audio_bytes)} bytes",
+            extra={"language": language or "en", "duration": None},
+            target="stub",
+        )
+        try:
+            result = await gateway.complete(req, stub=stub)
+        except gateway.GatewayError as exc:
+            raise AIServiceError(f"model gateway: {exc}") from exc
+        return {
+            "text": result.text,
+            "language": result.extra.get("language"),
+            "duration": result.extra.get("duration"),
+        }
+
     if not settings.groq_api_key:
         return {
             "text": f"[dev-stub] transcribed {len(audio_bytes)} bytes",

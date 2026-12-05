@@ -121,7 +121,7 @@ async def stream_assistant_reply(
         system_prompt = system_prompt + "\n\n" + rag_block
 
     pieces: list[str] = []
-    async for chunk in ai_service.stream_chat(history, system=system_prompt):
+    async for chunk in ai_service.stream_chat(history, system=system_prompt, user_id=user_id):
         pieces.append(chunk)
         yield ("delta", chunk)
 

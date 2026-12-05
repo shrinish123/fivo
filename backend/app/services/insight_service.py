@@ -190,6 +190,8 @@ async def generate_for_user(
             [{"role": "user", "content": json.dumps(ctx)}],
             system=INSIGHT_SYSTEM_PROMPT,
             temperature=0.3,
+            user_id=user_id,
+            surface="insights",
         )
         if isinstance(response, dict) and isinstance(response.get("insights"), list):
             raw_items = response["insights"]

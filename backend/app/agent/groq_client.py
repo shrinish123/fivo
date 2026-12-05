@@ -23,25 +23,28 @@ import httpx
 
 from app.config import settings
 from app.core import llm_usage
+from app.gateway.core.errors import GatewayError, QuotaExhausted, RateLimited, ToolUseRejected
 
 logger = logging.getLogger(__name__)
 
 
-class GroqError(Exception):
+# These subclass the gateway's errors, so callers can catch one set of
+# errors whichever path (this client or the gateway) made the call.
+class GroqError(GatewayError):
     """Any non-recoverable Groq failure."""
 
 
-class GroqRateLimitError(GroqError):
+class GroqRateLimitError(GroqError, RateLimited):
     """Per-minute 429. Each Groq model has its own bucket, so another
     model may still have room."""
 
 
-class GroqQuotaError(GroqRateLimitError):
+class GroqQuotaError(GroqRateLimitError, QuotaExhausted):
     """429 for the *daily* (TPD) quota: this model is done until the daily
     window rolls over."""
 
 
-class GroqToolUseError(GroqError):
+class GroqToolUseError(GroqError, ToolUseRejected):
     """Groq 400 ``tool_use_failed``: Groq rejected the model's tool call
     (schema mismatch, or a tool not offered). ``call`` holds the rejected
     call when Groq returned it, so the caller can still run it: the tool's
@@ -49,7 +52,7 @@ class GroqToolUseError(GroqError):
     works."""
 
     def __init__(self, message: str, call: dict[str, str] | None = None) -> None:
-        super().__init__(message)
+        Exception.__init__(self, message)
         self.call = call
 
 

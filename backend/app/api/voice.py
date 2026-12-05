@@ -189,7 +189,9 @@ async def _ingest_file(session: AsyncSession, user_id: uuid.UUID, file: UploadFi
 
     try:
         if mime in _IMAGE_MIMES:
-            vision_payload = await ai_service.parse_receipt_image(data, content_type=mime)
+            vision_payload = await ai_service.parse_receipt_image(
+                data, content_type=mime, user_id=user_id
+            )
         elif mime in _PDF_MIMES:
             extracted = pdf_service.extract_text(data)
             if extracted:
@@ -198,7 +200,7 @@ async def _ingest_file(session: AsyncSession, user_id: uuid.UUID, file: UploadFi
                 # Scanned PDF — rasterize page 1 and send to vision.
                 png_bytes = pdf_service.rasterize_first_page_png(data)
                 vision_payload = await ai_service.parse_receipt_image(
-                    png_bytes, content_type="image/png"
+                    png_bytes, content_type="image/png", user_id=user_id
                 )
         else:
             raise ValidationError(

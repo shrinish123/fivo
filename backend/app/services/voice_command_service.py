@@ -262,6 +262,7 @@ async def parse_intent(
     transcript: str,
     *,
     allowed_categories: list[str] | None = None,
+    user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Try the LLM first, fall back to a regex heuristic.
 
@@ -287,6 +288,8 @@ async def parse_intent(
             [{"role": "user", "content": transcript.strip()}],
             system=system_prompt,
             temperature=0.0,
+            user_id=user_id,
+            surface="voice_note",
         )
         if isinstance(result, dict) and result.get("intent"):
             # Coerce numeric amount
@@ -363,7 +366,9 @@ async def parse_voice_command(
     )
     allowed_category_names = list(cat_name_rows.scalars().all())
 
-    slots = await parse_intent(transcript, allowed_categories=allowed_category_names)
+    slots = await parse_intent(
+        transcript, allowed_categories=allowed_category_names, user_id=user_id
+    )
     intent = slots.get("intent") or "unknown"
 
     account = await _pick_account(session, user_id)
