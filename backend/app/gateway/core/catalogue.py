@@ -28,6 +28,9 @@ class Provider:
     data_use: str = TO_CONFIRM
     # Extra request fields every target of this provider gets.
     extra: dict[str, Any] = field(default_factory=dict)
+    # Gemini 3+: every tool call in the current turn must carry the
+    # model's thought signature (extra_content.google.thought_signature).
+    thought_signatures: bool = False
 
 
 @dataclass(frozen=True)

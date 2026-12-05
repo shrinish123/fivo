@@ -28,14 +28,47 @@ from . import AdapterEnd
 logger = logging.getLogger(__name__)
 
 _DAILY = ("per day", "(tpd)", "(rpd)", "perday", "daily")
+# Google's documented placeholder for a tool call Gemini didn't make (a
+# turn that started on another provider): it skips signature validation.
+# https://ai.google.dev/gemini-api/docs/thought-signatures (FAQ)
+FOREIGN_SIGNATURE = "skip_thought_signature_validator"
 
 
 def _base(provider: Provider, creds: dict[str, str]) -> str:
     return provider.base_url.format(**creds)
 
 
+def _messages(provider: Provider, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Thought signatures ride on tool calls as ``extra_content``. Gemini
+    needs one on the first tool call of every assistant message (the
+    placeholder when another model made the call); other providers get the
+    field stripped."""
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls")
+        if not calls:
+            out.append(m)
+            continue
+        if provider.thought_signatures:
+            first = calls[0]
+            if not (first.get("extra_content") or {}).get("google", {}).get("thought_signature"):
+                first = {
+                    **first,
+                    "extra_content": {"google": {"thought_signature": FOREIGN_SIGNATURE}},
+                }
+            calls = [first, *calls[1:]]
+        else:
+            calls = [{k: v for k, v in c.items() if k != "extra_content"} for c in calls]
+        out.append({**m, "tool_calls": calls})
+    return out
+
+
 def _payload(provider: Provider, target: Target, req: Request, stream: bool) -> dict[str, Any]:
-    p: dict[str, Any] = {"model": target.model, "messages": req.messages, "stream": stream}
+    p: dict[str, Any] = {
+        "model": target.model,
+        "messages": _messages(provider, req.messages),
+        "stream": stream,
+    }
     if req.temperature is not None and not target.no_temperature:
         p["temperature"] = req.temperature
     if req.tools:
@@ -93,12 +126,25 @@ def _error(resp: httpx.Response, body: str) -> Exception:
         return RateLimited("rate limited", retry_at)
     if status == 400 and "tool_use_failed" in low:
         return ToolUseRejected("tool call refused", _rejected_call(body))
+    if status == 400:
+        return BadRequest(f"upstream 400: {_message(body)}")
     if status in (401, 403, 404, 413):
         # Bad key, model gone, or a request too large for this tier.
         return TargetBroken(f"upstream {status}")
     if status in (408, 409) or status >= 500:
         return Unavailable(f"upstream {status}")
     return BadRequest(f"upstream {status}")
+
+
+def _message(body: str) -> str:
+    """The provider's own error message, short, for logs and the ledger."""
+    try:
+        data = json.loads(body)
+        data = data[0] if isinstance(data, list) else data
+        msg = str(data["error"]["message"])
+    except (ValueError, KeyError, TypeError, IndexError):
+        msg = body
+    return re.sub(r"\s+", " ", msg)[:140]
 
 
 def _rejected_call(body: str) -> dict[str, str] | None:
@@ -125,10 +171,12 @@ def _usage(obj: dict[str, Any] | None) -> Usage | None:
     )
 
 
-def _merge_tool_call(calls: dict[int, dict[str, str]], tc: dict[str, Any]) -> None:
+def _merge_tool_call(calls: dict[int, dict[str, Any]], tc: dict[str, Any]) -> None:
     slot = calls.setdefault(tc.get("index", len(calls)), {"id": "", "name": "", "arguments": ""})
     if tc.get("id"):
         slot["id"] = tc["id"]
+    if tc.get("extra_content"):
+        slot["extra_content"] = tc["extra_content"]  # Gemini's thought signature
     fn = tc.get("function") or {}
     if fn.get("name"):
         slot["name"] += fn["name"]
@@ -151,7 +199,7 @@ async def stream(
     provider: Provider, target: Target, creds: dict[str, str], req: Request, timeout: float
 ) -> AsyncIterator[tuple[str, Any]]:
     payload = _payload(provider, target, req, stream=True)
-    calls: dict[int, dict[str, str]] = {}
+    calls: dict[int, dict[str, Any]] = {}
     usage: Usage | None = None
     finish = "stop"
     text: list[str] = []
@@ -249,7 +297,7 @@ async def complete(
         msg = choice.get("message") or {}
     except (ValueError, KeyError, IndexError) as exc:
         raise Unavailable("unreadable response") from exc
-    calls: dict[int, dict[str, str]] = {}
+    calls: dict[int, dict[str, Any]] = {}
     for i, tc in enumerate(msg.get("tool_calls") or []):
         _merge_tool_call(calls, {**tc, "index": i})
     text = msg.get("content") or ""

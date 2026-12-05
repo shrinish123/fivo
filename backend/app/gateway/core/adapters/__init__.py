@@ -17,7 +17,7 @@ from ..types import Usage
 @dataclass
 class AdapterEnd:
     text: str = ""
-    tool_calls: list[dict[str, str]] = field(default_factory=list)
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     finish: str = "stop"
     headers: dict[str, str] = field(default_factory=dict)

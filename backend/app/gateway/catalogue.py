@@ -40,6 +40,7 @@ PROVIDERS = {
             "https://generativelanguage.googleapis.com/v1beta/openai",
             data_use=TEST_ONLY,  # free tier: Google may use inputs to improve products
             extra={"stream_options": {"include_usage": True}},
+            thought_signatures=True,
         ),
         Provider(
             "cloudflare",
