@@ -5,9 +5,9 @@ Strategy:
   - Tool registry dispatch — call ``tool_registry.dispatch`` with a known
     args shape and assert ``{ok: True, ...}``.
   - End-to-end SSE — call ``POST /agent/messages`` with
-    ``groq_client.stream_round`` scripted round by round (see
-    :func:`_script_rounds`), or with GROQ_API_KEY unset, where the first
-    round yields the dev-stub reply.
+    the model gateway scripted round by round (see :func:`_script_rounds`),
+    or with no provider key set, where the gateway yields the dev-stub
+    reply.
 """
 
 from __future__ import annotations
@@ -20,34 +20,19 @@ import pytest
 
 from app.agent import tool_routing
 from app.agent.tool_schemas import tool_definition
-from app.config import settings
 
 
 def _script_rounds(monkeypatch: Any, rounds: list[Any]) -> list[dict[str, Any]]:
-    """Replace the model with a script: one item per round, each a list of
-    ``(kind, value)`` events or an exception to raise. Returns what each
-    round was sent."""
-    from app.agent import groq_client
+    """Replace the model gateway with a script: one item per round, each a
+    list of ``(kind, value)`` events or an exception to raise. Returns what
+    each round was sent."""
+    from app import gateway
 
     sent: list[dict[str, Any]] = []
     steps = iter(rounds)
 
-    async def fake_stream_round(messages, *, tools, model, tool_choice="auto", temperature=0.2):
-        sent.append({"messages": list(messages), "tools": tools, "model": model})
-        step = next(steps)
-        if isinstance(step, Exception):
-            raise step
-        for event in step:
-            yield event
-
-    monkeypatch.setattr(groq_client, "stream_round", fake_stream_round)
-
-    # The same script when the turn runs through the model gateway
-    # (GATEWAY_ENABLED): one gateway stream per round.
-    from app import gateway
-
-    async def fake_gateway_stream(req, *, stub_text=None):
-        sent.append({"messages": list(req.messages), "tools": req.tools, "model": req.route})
+    async def fake_stream(req, *, stub_text=None):
+        sent.append({"messages": list(req.messages), "tools": req.tools, "route": req.route})
         step = next(steps)
         if isinstance(step, Exception):
             raise step
@@ -55,7 +40,7 @@ def _script_rounds(monkeypatch: Any, rounds: list[Any]) -> list[dict[str, Any]]:
             yield event
         yield ("done", gateway.Result(target="scripted"))
 
-    monkeypatch.setattr(gateway, "stream", fake_gateway_stream)
+    monkeypatch.setattr(gateway, "stream", fake_stream)
     return sent
 
 
@@ -132,13 +117,15 @@ def test_tool_definition_is_compact() -> None:
     assert params["required"] == ["merchant", "amount", "frequency"]
 
 
-def test_usage_lines_are_actually_emitted() -> None:
+async def test_usage_lines_are_actually_emitted() -> None:
     """The first prod deploy logged nothing: the app configures no logging,
-    so INFO from a plain logger was dropped. The usage logger must write
-    its own lines."""
+    so INFO from a plain logger was dropped. The gateway's per-attempt
+    llm_usage line must reach the log."""
     import logging
 
+    from app import gateway
     from app.core import llm_usage
+    from app.gateway.core.types import Attempt, Usage
 
     assert llm_usage.logger.isEnabledFor(logging.INFO)
     assert any(isinstance(h, logging.StreamHandler) for h in llm_usage.logger.handlers)
@@ -151,18 +138,25 @@ def test_usage_lines_are_actually_emitted() -> None:
 
     catch = _Catch()
     llm_usage.logger.addHandler(catch)
+    req = gateway.Request(route="chat.agent", messages=[{"role": "user", "content": "hi"}])
+    att = Attempt(
+        target="t",
+        provider="p",
+        model="m",
+        attempt=1,
+        outcome="ok",
+        latency_ms=5,
+        usage=Usage(3, 1),
+    )
     try:
-        llm_usage.record(
-            payload={"model": "m", "messages": [{"role": "user", "content": "hi"}]},
-            since=llm_usage.started(),
-            status=200,
-            usage={"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
-        )
+        gateway._sink(req, att)
+        await gateway.flush()  # the ledger row it also writes
     finally:
         llm_usage.logger.removeHandler(catch)
     assert len(seen) == 1
     assert seen[0].startswith("llm_usage {")
-    assert '"total_tokens":4' in seen[0]
+    assert '"prompt_tokens":3' in seen[0]
+    assert '"chars":{"user_text":2}' in seen[0]
 
 
 # --- Write safety ------------------------------------------------------------
@@ -868,88 +862,42 @@ async def test_search_tools_adds_tools_for_the_next_round(auth_client, monkeypat
     assert found["added"][0]["name"] == "list_accounts"
 
 
-@pytest.mark.skipif(
-    settings.gateway_enabled,
-    reason="Old Groq client only; the gateway's own failover is in test_gateway.py",
-)
 @pytest.mark.asyncio
-async def test_rate_limit_switches_to_the_fallback_model(auth_client, monkeypatch) -> None:
-    from app.agent import groq_client
-    from app.services import agent_service
-
+async def test_a_tool_calls_thought_signature_goes_back_with_it(auth_client, monkeypatch) -> None:
+    """Gemini rejects its own tool call in the next round unless the call
+    keeps the thought signature it came with."""
     client, _ = auth_client
-    sent = _script_rounds(
-        monkeypatch,
-        [groq_client.GroqRateLimitError("429"), [("text", "Hi there.")]],
-    )
+    sig = {"google": {"thought_signature": "sig-A"}}
+    call = {"id": "c1", "name": "list_budgets", "arguments": "{}", "extra_content": sig}
+    sent = _script_rounds(monkeypatch, [[("tool_calls", [call])], [("text", "No budgets yet.")]])
 
-    resp = await client.post("/api/v1/agent/messages", json={"content": "hello"})
-    assert "Hi there." in resp.text
-    assert [s["model"] for s in sent] == [
-        agent_service.PRIMARY_MODEL,
-        agent_service.FALLBACK_MODEL,
-    ]
+    await client.post("/api/v1/agent/messages", json={"content": "Am I over budget?"})
+    replayed = next(m for m in sent[1]["messages"] if m.get("tool_calls"))
+    assert replayed["tool_calls"][0]["extra_content"] == sig
 
 
 @pytest.mark.asyncio
-async def test_both_models_limited_tells_the_user_to_wait(auth_client, monkeypatch) -> None:
-    from app.agent import groq_client
+async def test_every_model_limited_tells_the_user_to_wait(auth_client, monkeypatch) -> None:
+    from app import gateway
 
     client, _ = auth_client
-    _script_rounds(
-        monkeypatch,
-        [groq_client.GroqRateLimitError("429"), groq_client.GroqRateLimitError("429")],
-    )
+    _script_rounds(monkeypatch, [gateway.RateLimited("every target is busy")])
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "hello"})
     error = next(d for n, d in _events(resp.text) if n == "error")
-    assert error["code"] == "groq_rate_limited"
+    assert error["code"] == "model_rate_limited"
 
 
 @pytest.mark.asyncio
-async def test_malformed_tool_call_is_resampled(auth_client, monkeypatch) -> None:
-    from app.agent import groq_client
-
-    client, _ = auth_client
-    sent = _script_rounds(
-        monkeypatch,
-        [groq_client.GroqToolUseError("400"), [("text", "All good.")]],
-    )
-
-    resp = await client.post("/api/v1/agent/messages", json={"content": "hello"})
-    assert "All good." in resp.text
-    assert len(sent) == 2
-
-
-def test_rejected_tool_call_is_read_from_groqs_error() -> None:
-    from app.agent import groq_client
-
-    body = json.dumps(
-        {
-            "error": {
-                "message": "parameters for tool list_budgets did not match schema",
-                "code": "tool_use_failed",
-                "failed_generation": '{"name": "list_budgets", "arguments": {"month": null}}',
-            }
-        }
-    )
-    err = groq_client._error_for(400, body)
-    assert isinstance(err, groq_client.GroqToolUseError)
-    assert err.call == {"id": "", "name": "list_budgets", "arguments": '{"month": null}'}
-    assert groq_client._error_for(400, '{"error": {"code": "tool_use_failed"}}').call is None
-
-
-@pytest.mark.asyncio
-async def test_call_groq_rejected_still_runs(auth_client, monkeypatch) -> None:
-    """Groq refused `"month": null` against the schema; the args model
-    accepts it as "not given", so the call runs instead of failing the turn."""
-    from app.agent import groq_client
-
+async def test_call_the_provider_refused_still_runs(auth_client, monkeypatch) -> None:
+    """Groq refused `"month": null` against the schema and the gateway hands
+    back the refused call; the args model accepts it as "not given", so the
+    call runs instead of failing the turn."""
     client, _ = auth_client
     rejected = {"id": "", "name": "list_budgets", "arguments": '{"month": null}'}
     sent = _script_rounds(
         monkeypatch,
-        [groq_client.GroqToolUseError("400", rejected), [("text", "No budgets yet.")]],
+        [[("tool_calls", [rejected])], [("text", "No budgets yet.")]],
     )
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "Am I over budget?"})
@@ -1974,7 +1922,7 @@ async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) 
     the proposal: the turn finishes with a stock reply and Save works."""
     from sqlalchemy import select
 
-    from app.agent import groq_client
+    from app import gateway
     from app.core.database import async_session_factory
     from app.models.agent_proposal import AgentProposal
 
@@ -1985,10 +1933,11 @@ async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) 
     seen_while_streaming: list[int] = []
     sent: list[str] = []
 
-    async def fake_stream_round(messages, *, tools, model, tool_choice="auto", temperature=0.2):
-        sent.append(model)
+    async def fake_stream(req, *, stub_text=None):
+        sent.append(req.route)
         if len(sent) == 1:
             yield _call("propose_distribute_transaction", {"transaction_id": txn_id, "months": 6})
+            yield ("done", gateway.Result(target="scripted"))
             return
         # The card is on screen by now, so its Save must already find the
         # row from another connection.
@@ -1997,19 +1946,10 @@ async def test_proposal_survives_reply_stream_failure(auth_client, monkeypatch) 
                 select(AgentProposal).where(AgentProposal.status == "proposed")
             )
             seen_while_streaming.append(len(rows.scalars().all()))
-        raise groq_client.GroqRateLimitError("groq rate-limited (per-minute)")
+        raise gateway.RateLimited("every target is busy")
         yield ("text", "")  # pragma: no cover — makes this an async generator
 
-    monkeypatch.setattr(groq_client, "stream_round", fake_stream_round)
-
-    from app import gateway
-
-    async def fake_gateway_stream(req, *, stub_text=None):
-        async for event in fake_stream_round(req.messages, tools=req.tools, model=req.route):
-            yield event
-        yield ("done", gateway.Result(target="scripted"))
-
-    monkeypatch.setattr(gateway, "stream", fake_gateway_stream)
+    monkeypatch.setattr(gateway, "stream", fake_stream)
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "spread it over 6 months"})
     events = dict(_events(resp.text))

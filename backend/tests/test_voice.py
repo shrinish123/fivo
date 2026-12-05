@@ -7,6 +7,7 @@ import io
 import pytest
 
 from app.config import settings
+from app.gateway.core.adapters import openai_compat
 
 
 def _fake_wav() -> bytes:
@@ -33,24 +34,22 @@ def _stub_storage(monkeypatch):
     monkeypatch.setattr(storage, "ensure_bucket", fake_ensure)
 
 
-@pytest.mark.skipif(
-    settings.gateway_enabled,
-    reason="Old Groq client only; the gateway's retry is in test_gateway.py",
-)
 async def test_transcribe_retries_once_on_connect_error_then_succeeds(auth_client, monkeypatch):
     """The real DNS hiccup we hit: Groq Whisper failed with httpx.ConnectError
-    on the first attempt. The service should retry once and succeed."""
+    on the first attempt. The gateway retries once on the same target."""
     import httpx
 
-    from app.services import ai_service
+    from app import gateway
 
-    # Force the live API path (not the stub) so the retry logic runs
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key")
+    # A key, so the gateway calls the (faked) provider instead of the stub.
+    monkeypatch.setattr(settings, "groq_api_key", "fake-key")
+    gateway.set_for_tests(None)  # fresh health state
 
     calls = {"n": 0}
 
     class FakeResponse:
         status_code = 200
+        headers = httpx.Headers()
 
         def json(self):
             return {"text": "hello", "language": "en", "duration": 1}
@@ -71,7 +70,7 @@ async def test_transcribe_retries_once_on_connect_error_then_succeeds(auth_clien
                 raise httpx.ConnectError("transient DNS hiccup")
             return FakeResponse()
 
-    monkeypatch.setattr(ai_service.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(openai_compat.httpx, "AsyncClient", FakeClient)
 
     client, _ = auth_client
     files = {"audio": ("a.wav", io.BytesIO(_fake_wav()), "audio/wav")}
@@ -86,9 +85,7 @@ async def test_transcribe_returns_503_when_groq_unreachable(auth_client, monkeyp
     raw 500 from an uncaught httpx exception."""
     import httpx
 
-    from app.services import ai_service
-
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key")
+    monkeypatch.setattr(settings, "groq_api_key", "fake-key")
 
     class FakeClient:
         def __init__(self, *a, **kw):
@@ -103,7 +100,7 @@ async def test_transcribe_returns_503_when_groq_unreachable(auth_client, monkeyp
         async def post(self, *_a, **_kw):
             raise httpx.ConnectError("no address associated with hostname")
 
-    monkeypatch.setattr(ai_service.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(openai_compat.httpx, "AsyncClient", FakeClient)
 
     client, _ = auth_client
     files = {"audio": ("a.wav", io.BytesIO(_fake_wav()), "audio/wav")}
@@ -119,9 +116,7 @@ async def test_command_parse_returns_503_when_transcription_fails(auth_client, m
     surface as 503, not 500."""
     import httpx
 
-    from app.services import ai_service
-
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key")
+    monkeypatch.setattr(settings, "groq_api_key", "fake-key")
 
     class FakeClient:
         def __init__(self, *a, **kw):
@@ -136,7 +131,7 @@ async def test_command_parse_returns_503_when_transcription_fails(auth_client, m
         async def post(self, *_a, **_kw):
             raise httpx.ConnectError("unreachable")
 
-    monkeypatch.setattr(ai_service.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(openai_compat.httpx, "AsyncClient", FakeClient)
 
     client, _ = auth_client
     files = {"audio": ("a.wav", io.BytesIO(_fake_wav()), "audio/wav")}

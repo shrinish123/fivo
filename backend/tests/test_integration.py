@@ -18,6 +18,8 @@ import uuid
 
 import pytest
 
+from app.config import settings
+
 # ----- helpers -------------------------------------------------------------
 
 
@@ -59,14 +61,14 @@ async def _create_primary_account(client, currency: str = "INR") -> dict:
 
 async def _mock_voice_transcript(monkeypatch, text: str) -> None:
     """Force the next voice command call to see `text` as the transcript."""
-    from app.services import ai_service, voice_service
+    from app.services import voice_service
 
     async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": text, "language": "en", "duration": 1}
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
     # Force heuristic intent parse (deterministic, no LLM dependency)
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
 
 
 async def _voice_command(client, *, audio: bytes | None = None, text: str | None = None) -> dict:

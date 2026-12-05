@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from tool_eval_trimmed import trim  # noqa: E402
 
 HERE = Path(__file__).parent
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 # The real date, not a fixed one: gpt-oss hosts tell the model the actual
 # current date, and a made-up "today" in the prompt then disagrees with it.
@@ -113,7 +114,7 @@ def first_call(case: dict[str, Any], variant: str, model: str) -> dict[str, Any]
     }
     while True:
         r = httpx.post(
-            f"{settings.groq_base_url}/chat/completions",
+            f"{GROQ_BASE_URL}/chat/completions",
             json=payload,
             headers={"Authorization": f"Bearer {settings.groq_api_key}"},
             timeout=90,

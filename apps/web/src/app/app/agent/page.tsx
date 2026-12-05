@@ -545,8 +545,10 @@ function ExportChip({
 // log-grade strings that should never reach end users.
 function friendlyErrorMessage(code: string): string {
   switch (code) {
-    case "groq_quota_daily":
+    case "model_quota_daily":
       return "The agent is at its daily limit. Please try again later.";
+    case "model_rate_limited":
+      return "The agent is busy right now. Please try again in a minute.";
     case "agent_unavailable":
       return "The agent had trouble responding. Please try again.";
     case "stream_error":

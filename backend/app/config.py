@@ -53,16 +53,9 @@ class Settings(BaseSettings):
 
     # AI
     anthropic_api_key: str = ""
-    # Groq (free tier — used for chat completions + whisper STT, OpenAI-compatible API)
+    # Groq (free tier). Models and every other provider's settings are in
+    # the gateway catalogue (app/gateway/catalogue.py).
     groq_api_key: str = ""
-    groq_base_url: str = "https://api.groq.com/openai/v1"
-    groq_chat_model: str = "openai/gpt-oss-120b"
-    # Short user-facing replies after the planning round — speed over depth.
-    groq_reply_model: str = "openai/gpt-oss-20b"
-    groq_whisper_model: str = "whisper-large-v3-turbo"
-    # Multimodal model used for receipt / bill image parsing. Llama 4 Scout
-    # is the cheapest Groq vision option as of 2026 (~$0.11/M input tokens).
-    groq_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
     # xAI Grok (reserved for voice transcription path)
     xai_api_key: str = ""
     xai_base_url: str = "https://api.x.ai/v1"
@@ -73,13 +66,9 @@ class Settings(BaseSettings):
     cloudflare_api_token: str = ""
     cloudflare_account_id: str = ""
 
-    # Model gateway. Off: every call site uses its old direct Groq client.
-    # On: calls go through the gateway's routes, with failover between
-    # providers and one llm_calls row per attempt.
-    gateway_enabled: bool = False
-    # "redis" (shared across processes, falls back to memory) or "memory".
+    # Model gateway (app/gateway). Where target health lives: "redis"
+    # (shared by every process) or "memory" (tests).
     gateway_state: str = "redis"
-    gateway_ledger_enabled: bool = True
     # True once real customers are on: skips providers whose free tier
     # may log or train on inputs (catalogue data_use != customer_safe).
     gateway_customer_safe_only: bool = False

@@ -1,5 +1,4 @@
-"""Fivo's model gateway: every model call goes through here when
-``settings.gateway_enabled`` is on.
+"""Fivo's model gateway: every model call goes through here.
 
 The provider-neutral core is in ``app/gateway/core`` and imports nothing
 from the app. This module plugs Fivo in: the catalogue, keys from
@@ -101,6 +100,7 @@ def _sink(req: Request, att: Attempt) -> None:
                 "ms": att.latency_ms,
                 "first_token_ms": att.first_token_ms,
                 "n_messages": len(req.messages),
+                "chars": llm_usage.composition(req.messages, req.tools),
                 "prompt_tokens": att.usage.tokens_in,
                 "completion_tokens": att.usage.tokens_out,
                 "reasoning_tokens": att.usage.tokens_reasoning,
@@ -110,8 +110,6 @@ def _sink(req: Request, att: Attempt) -> None:
             separators=(",", ":"),
         ),
     )
-    if not settings.gateway_ledger_enabled:
-        return
     task = asyncio.get_running_loop().create_task(_write(req, att, ctx.get("request_id")))
     _pending.add(task)
     task.add_done_callback(_pending.discard)

@@ -32,10 +32,9 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import gateway
-from app.agent import groq_client, tool_registry, tool_routing, write_guard
+from app.agent import tool_registry, tool_routing, write_guard
 from app.agent.system_prompt import UserContext, agent_prompt
 from app.agent.tool_schemas import tool_definitions
-from app.config import settings
 from app.core import llm_usage
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
@@ -43,11 +42,6 @@ from app.models.user import User
 from app.services import analytics_service
 
 logger = logging.getLogger(__name__)
-
-# From settings so a provider retiring a model is a config change, not a
-# code change. The fallback has its own Groq token bucket.
-PRIMARY_MODEL = settings.groq_chat_model
-FALLBACK_MODEL = settings.groq_reply_model
 
 MAX_TOOL_ROUNDS = 5
 MAX_HISTORY_TURNS = 12
@@ -225,9 +219,8 @@ async def run_turn(
     tool_results: list[dict[str, Any]] = []
     final_proposal: dict[str, Any] | None = None
     pieces: list[str] = []
-    model = PRIMARY_MODEL
-    # Gateway path: the target that answered first is tried first for the
-    # rest of the turn, so one turn tends to stay on one model.
+    # The target that answered first is tried first for the rest of the
+    # turn, so one turn tends to stay on one model.
     turn_id = uuid.uuid4().hex
     prefer: str | None = None
     # Write safety: on a turn that asks for a change, hold the reply back
@@ -237,86 +230,51 @@ async def run_turn(
 
     try:
         try:
-            # Native tool calling: each round streams the model's text and
-            # returns any tool calls; a round without tool calls is the
-            # reply. The extra last round asks for an answer, so a turn
-            # that used up its rounds still ends with one. (Not via
-            # tool_choice "none": gpt-oss on Groq calls a tool anyway and
-            # the 400 still spends the tokens.)
+            # Native tool calling through the model gateway: each round
+            # streams the model's text and returns any tool calls; a round
+            # without tool calls is the reply. The extra last round asks for
+            # an answer, so a turn that used up its rounds still ends with
+            # one. (Not via tool_choice "none": gpt-oss calls a tool anyway
+            # and the 400 still spends the tokens.) The gateway handles
+            # rate limits, failover and refused tool calls.
             for round_idx in range(MAX_TOOL_ROUNDS + 1):
                 last_round = round_idx == MAX_TOOL_ROUNDS
                 sent = [*messages, ANSWER_NOW] if last_round else messages
                 hold = guard_writes and final_proposal is None
                 round_text: list[str] = []
-                calls: list[dict[str, str]] = []
-                resampled = False
-                while True:
-                    if hold:
-                        round_text = []  # nothing was shown: a retry starts clean
-                    try:
-                        if settings.gateway_enabled:
-                            last_user = next(
-                                (m["content"] for m in reversed(sent) if m.get("role") == "user"),
-                                "",
-                            )
-                            req = gateway.Request(
-                                route="chat.agent",
-                                messages=sent,
-                                tools=_tools_for(tool_names),
-                                stream=True,
-                                temperature=0.2,
-                                user_id=str(user.id),
-                                surface="chat",
-                                turn_id=turn_id,
-                                prefer=prefer,
-                                failover_after_text=hold,
-                            )
-                            events = gateway.stream(req, stub_text=f"[dev-stub] {last_user}")
-                        else:
-                            events = groq_client.stream_round(
-                                sent, tools=_tools_for(tool_names), model=model
-                            )
-                        async for kind, value in events:
-                            if kind == "text":
-                                round_text.append(value)
-                                if not hold:
-                                    yield _sse("text.delta", {"delta": value})
-                            elif kind == "reset":
-                                round_text = []  # held text from a target that failed
-                            elif kind == "tool_calls":
-                                calls = value
-                            elif kind == "done" and value.target != "stub":
-                                prefer = value.target
-                        break
-                    except gateway.RateLimited:
-                        # Legacy path: each Groq model has its own token
-                        # bucket, so finish the turn on the other one. The
-                        # gateway has already tried every target.
-                        if (
-                            settings.gateway_enabled
-                            or (round_text and not hold)
-                            or model == FALLBACK_MODEL
-                        ):
-                            raise
-                        logger.warning("groq limit on %s; switching to %s", model, FALLBACK_MODEL)
-                        model = FALLBACK_MODEL
-                    except gateway.ToolUseRejected as exc:
-                        if round_text and not hold:
-                            raise
-                        if exc.call is not None:
-                            # Groq refused the call against its schema; the
-                            # tool's own args model decides instead.
-                            calls = [exc.call]
-                            break
-                        # Unreadable call: a fresh sample usually works.
-                        if resampled:
-                            raise
-                        resampled = True
-                        logger.warning("groq tool_use_failed; resampling the round")
+                calls: list[dict[str, Any]] = []
+                last_user = next(
+                    (m["content"] for m in reversed(sent) if m.get("role") == "user"), ""
+                )
+                req = gateway.Request(
+                    route="chat.agent",
+                    messages=sent,
+                    tools=_tools_for(tool_names),
+                    stream=True,
+                    temperature=0.2,
+                    user_id=str(user.id),
+                    surface="chat",
+                    turn_id=turn_id,
+                    prefer=prefer,
+                    # Held text isn't on screen yet, so a failure mid-reply
+                    # may still move to another target.
+                    failover_after_text=hold,
+                )
+                async for kind, value in gateway.stream(req, stub_text=f"[dev-stub] {last_user}"):
+                    if kind == "text":
+                        round_text.append(value)
+                        if not hold:
+                            yield _sse("text.delta", {"delta": value})
+                    elif kind == "reset":
+                        round_text = []  # held text from a target that failed
+                    elif kind == "tool_calls":
+                        calls = value
+                    elif kind == "done" and value.target != "stub":
+                        prefer = value.target
                 text = "".join(round_text)
                 if hold and not calls and write_guard.claims_change(text):
                     # Claimed a change with no draft behind it.
-                    logger.warning("agent claimed a change with no draft (model %s)", model)
+                    logger.warning("agent claimed a change with no draft (target %s)", prefer)
                     if not nudged and not last_round:
                         nudged = True
                         messages.append({"role": "assistant", "content": text})
@@ -349,6 +307,12 @@ async def run_turn(
                                     "name": c["name"],
                                     "arguments": c["arguments"] or "{}",
                                 },
+                                # Gemini's thought signature, sent back as received.
+                                **(
+                                    {"extra_content": c["extra_content"]}
+                                    if c.get("extra_content")
+                                    else {}
+                                ),
                             }
                             for c in calls
                         ],
@@ -444,11 +408,11 @@ async def run_turn(
     except gateway.QuotaExhausted:
         # User-safe message only. Raw upstream body (org ids, billing
         # URLs, etc.) stays in server logs.
-        logger.warning("agent turn hit groq daily quota", exc_info=True)
+        logger.warning("agent turn hit the daily limit on every model", exc_info=True)
         yield _sse(
             "error",
             {
-                "code": "groq_quota_daily",
+                "code": "model_quota_daily",
                 "message": "The agent is at its daily limit. Please try again later.",
                 "retriable": False,
             },
@@ -459,7 +423,7 @@ async def run_turn(
         yield _sse(
             "error",
             {
-                "code": "groq_rate_limited",
+                "code": "model_rate_limited",
                 "message": "The agent is busy right now. Please try again in a minute.",
                 "retriable": True,
             },

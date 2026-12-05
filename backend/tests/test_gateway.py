@@ -526,11 +526,8 @@ async def test_agent_turn_runs_through_the_gateway_and_fails_over(
     auth_client, monkeypatch
 ) -> None:
     from app import gateway
-    from app.config import settings
 
     client, _ = auth_client
-    monkeypatch.setattr(settings, "gateway_enabled", True)
-    monkeypatch.setattr(settings, "gateway_ledger_enabled", False)
     script = Script({"a": [RateLimited("busy", _later())], "b": [[("text", "Hello from b.")]]})
     gateway.set_for_tests(_gw(script, _catalogue("a", "b")))
     try:
@@ -556,32 +553,96 @@ async def test_agent_turn_reports_busy_when_every_target_is_limited(
     auth_client, monkeypatch
 ) -> None:
     from app import gateway
-    from app.config import settings
 
     client, _ = auth_client
-    monkeypatch.setattr(settings, "gateway_enabled", True)
-    monkeypatch.setattr(settings, "gateway_ledger_enabled", False)
     script = Script({"a": [RateLimited("busy", _later())], "b": [RateLimited("busy", _later())]})
     gateway.set_for_tests(_gw(script, _catalogue("a", "b")))
     try:
         resp = await client.post("/api/v1/agent/messages", json={"content": "hi"})
     finally:
         gateway.set_for_tests(None)
-    assert '"code": "groq_rate_limited"' in resp.text or '"code":"groq_rate_limited"' in resp.text
+    assert '"code": "model_rate_limited"' in resp.text
 
 
 async def test_agent_with_gateway_on_and_no_keys_uses_the_dev_stub(
     auth_client, monkeypatch
 ) -> None:
     from app import gateway
-    from app.config import settings
     from app.gateway.catalogue import CATALOGUE
 
     client, _ = auth_client
-    monkeypatch.setattr(settings, "gateway_enabled", True)
     gateway.set_for_tests(Gateway(CATALOGUE, Health(MemoryStore()), {}, keys=lambda p, r: None))
     try:
         resp = await client.post("/api/v1/agent/messages", json={"content": "say hi please"})
     finally:
         gateway.set_for_tests(None)
     assert "[dev-stub]" in resp.text
+
+
+# --- Gemini thought signatures ------------------------------------------------------
+
+_GEMINI = Provider("gemini", "openai_compat", thought_signatures=True)
+_GROQ = Provider("groq", "openai_compat")
+
+
+def _assistant(*calls: dict[str, Any]) -> dict[str, Any]:
+    return {"role": "assistant", "content": "", "tool_calls": list(calls)}
+
+
+def _tc(i: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    call: dict[str, Any] = {
+        "id": i,
+        "type": "function",
+        "function": {"name": "t", "arguments": "{}"},
+    }
+    if extra:
+        call["extra_content"] = extra
+    return call
+
+
+def test_gemini_gets_a_placeholder_signature_on_another_models_call() -> None:
+    out = openai_compat._messages(_GEMINI, [_assistant(_tc("a"), _tc("b"))])
+    calls = out[0]["tool_calls"]
+    assert calls[0]["extra_content"] == {
+        "google": {"thought_signature": openai_compat.FOREIGN_SIGNATURE}
+    }
+    assert "extra_content" not in calls[1]  # only the first call carries one
+
+
+def test_gemini_keeps_its_own_signature() -> None:
+    own = {"google": {"thought_signature": "sig-A"}}
+    out = openai_compat._messages(_GEMINI, [_assistant(_tc("a", own))])
+    assert out[0]["tool_calls"][0]["extra_content"] == own
+
+
+def test_other_providers_never_see_the_signature_field() -> None:
+    msgs = [
+        {"role": "user", "content": "hi"},
+        _assistant(_tc("a", {"google": {"thought_signature": "sig"}})),
+    ]
+    out = openai_compat._messages(_GROQ, msgs)
+    assert out[0] == msgs[0]
+    assert "extra_content" not in out[1]["tool_calls"][0]
+    assert "extra_content" in msgs[1]["tool_calls"][0]  # the caller's list is untouched
+
+
+def test_streamed_tool_calls_keep_the_signature() -> None:
+    calls: dict[int, dict[str, Any]] = {}
+    openai_compat._merge_tool_call(
+        calls,
+        {
+            "index": 0,
+            "id": "c1",
+            "extra_content": {"google": {"thought_signature": "s"}},
+            "function": {"name": "t", "arguments": "{}"},
+        },
+    )
+    assert calls[0]["extra_content"] == {"google": {"thought_signature": "s"}}
+
+
+def test_a_400_keeps_the_providers_message() -> None:
+    msg = "Function call is missing a thought_signature in functionCall parts."
+    body = json.dumps([{"error": {"code": 400, "message": msg}}])
+    e = openai_compat._error(_resp(400, body), body)
+    assert isinstance(e, BadRequest)
+    assert "missing a thought_signature" in str(e)

@@ -7,6 +7,8 @@ import uuid
 
 import pytest
 
+from app.config import settings
+
 
 def _wav() -> bytes:
     riff = b"RIFF$\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00"
@@ -137,7 +139,7 @@ async def test_command_uses_category_hint_when_llm_returns_null_merchant(auth_cl
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
     monkeypatch.setattr(ai_service, "complete_json", fake_complete_json)
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key")
+    monkeypatch.setattr(settings, "groq_api_key", "fake-key")
 
     client, _ = auth_client
     body = await _voice_command(client, audio=_wav())
@@ -152,7 +154,7 @@ async def test_command_uses_category_hint_when_llm_returns_null_merchant(auth_cl
 async def test_command_creates_transaction_from_voice(auth_client, monkeypatch):
     """Round-trip: post audio → transcript injected → command parsed →
     transaction persisted and visible in /transactions."""
-    from app.services import ai_service, voice_service
+    from app.services import voice_service
 
     # Force Whisper stub to return a deterministic transcript we know how to parse
     async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
@@ -165,7 +167,7 @@ async def test_command_creates_transaction_from_voice(auth_client, monkeypatch):
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
 
     # Empty Groq key → LLM intent path bypassed → heuristic parser used
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
 
     client, _ = auth_client
     # Seed a primary account, otherwise the command can't find one to attach to
@@ -218,7 +220,7 @@ async def test_command_quantizes_high_precision_amount(auth_client, monkeypatch)
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
     monkeypatch.setattr(ai_service, "complete_json", fake_complete_json)
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key-to-skip-stub")
+    monkeypatch.setattr(settings, "groq_api_key", "fake-key-to-skip-stub")
 
     client, _ = auth_client
     body = await _voice_command(client, audio=_wav())
@@ -228,13 +230,13 @@ async def test_command_quantizes_high_precision_amount(auth_client, monkeypatch)
 
 
 async def test_command_unknown_intent_does_not_create_transaction(auth_client, monkeypatch):
-    from app.services import ai_service, voice_service
+    from app.services import voice_service
 
     async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": "hello fivo how are you", "language": "en"}
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
 
     client, _ = auth_client
     body = await _voice_command(client, audio=_wav())
@@ -258,13 +260,13 @@ async def test_command_without_active_account_returns_error(auth_client, monkeyp
 
     from app.core.database import async_session_factory
     from app.models.account import Account
-    from app.services import ai_service, voice_service
+    from app.services import voice_service
 
     async def fake_transcribe(audio_bytes, *, filename, content_type, language=None, **_):
         return {"text": "spent 50 dollars at Starbucks", "language": "en"}
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
 
     client, user = auth_client
     async with async_session_factory() as session:
@@ -312,7 +314,7 @@ async def test_parse_then_commit_with_recurrence_produces_exactly_one_txn(
 
     monkeypatch.setattr(voice_service.ai_service, "transcribe_audio", fake_transcribe)
     monkeypatch.setattr(ai_service, "complete_json", fake_complete_json)
-    monkeypatch.setattr(ai_service.settings, "groq_api_key", "fake-key")
+    monkeypatch.setattr(settings, "groq_api_key", "fake-key")
 
     client, _ = auth_client
     await client.post(

@@ -101,7 +101,6 @@ async def overview(session: AsyncSession = Depends(get_session)) -> dict[str, ob
         for r in cat.routes.values()
     }
     return {
-        "enabled": settings.gateway_enabled,
         "customer_safe_only": settings.gateway_customer_safe_only,
         "routes": routes,
         "targets": targets,

@@ -48,10 +48,6 @@ services:
         value: production
       - key: APP_DEBUG
         value: "false"
-      # Model gateway: off until it has been checked on prod. Flip in the
-      # dashboard to turn it on without a deploy.
-      - key: GATEWAY_ENABLED
-        value: "false"
       - key: APP_HOST
         value: 0.0.0.0
       - key: APP_PORT
@@ -62,18 +58,7 @@ services:
         value: "15"
       - key: JWT_REFRESH_TOKEN_EXPIRE_DAYS
         value: "30"
-      - key: GROQ_BASE_URL
-        value: https://api.groq.com/openai/v1
-      # Groq retired the Llama 3.x models; gpt-oss plans, a smaller one replies.
-      - key: GROQ_CHAT_MODEL
-        value: openai/gpt-oss-120b
-      - key: GROQ_REPLY_MODEL
-        value: openai/gpt-oss-20b
-      - key: GROQ_WHISPER_MODEL
-        value: whisper-large-v3-turbo
-      # Receipt / bill image parsing.
-      - key: GROQ_VISION_MODEL
-        value: meta-llama/llama-4-scout-17b-16e-instruct
+      # Model names live in the gateway catalogue (backend/app/gateway/catalogue.py).
       - key: XAI_BASE_URL
         value: https://api.x.ai/v1
       - key: VOYAGE_MODEL

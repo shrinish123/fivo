@@ -51,6 +51,17 @@ async def _ensure_database() -> None:
         await conn.close()
 
 
+@pytest_asyncio.fixture(autouse=True)
+async def _fresh_gateway() -> AsyncIterator[None]:
+    """Each test starts with a fresh model gateway (empty health state), so
+    one test's failures can't pause a target for the next."""
+    from app import gateway
+
+    gateway.set_for_tests(None)
+    yield
+    gateway.set_for_tests(None)
+
+
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def _initialize_schema() -> AsyncIterator[None]:
     """Per-session: ensure DB exists, recreate schema, seed defaults."""
