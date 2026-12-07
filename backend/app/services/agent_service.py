@@ -13,7 +13,8 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import asdict
+from contextlib import aclosing
+from dataclasses import fields
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -150,25 +151,35 @@ async def run_turn(
         session_id=chat.id,
     )
     record: core.TurnRecord | None = None
-    async for event in core.run_turn(session, surfaces.CHAT, turn):
-        match event:
-            case core.TextDelta(delta=delta):
-                yield _sse("text.delta", {"delta": delta})
-            case core.ToolStart():
-                yield _sse("tool.start", asdict(event))
-            case core.ToolResult():
-                yield _sse("tool.result", asdict(event))
-            case core.ProposalMade():
-                yield _sse("card.proposal", asdict(event))
-                # The Workspace pane on web mirrors the active proposal
-                # under its own event.
-                yield _sse("workspace.update", asdict(event))
-            case core.TurnError():
-                yield _sse("error", asdict(event))
-                return
-            case core.TurnDone(record=done):
-                record = done
-    assert record is not None
+    # Whatever goes wrong turning events into SSE, the stream still ends
+    # with an error event rather than being cut off.
+    async with aclosing(core.run_turn(session, surfaces.CHAT, turn)) as events:
+        try:
+            async for event in events:
+                match event:
+                    case core.TextDelta(delta=delta):
+                        yield _sse("text.delta", {"delta": delta})
+                    case core.ToolStart():
+                        yield _sse("tool.start", _fields(event))
+                    case core.ToolResult():
+                        yield _sse("tool.result", _fields(event))
+                    case core.ProposalMade():
+                        data = _fields(event)
+                        yield _sse("card.proposal", data)
+                        # The Workspace pane on web mirrors the active
+                        # proposal under its own event.
+                        yield _sse("workspace.update", data)
+                    case core.TurnError():
+                        yield _sse("error", _fields(event))
+                        return
+                    case core.TurnDone(record=done):
+                        record = done
+        except Exception:  # noqa: BLE001 — never cut the stream off without a word
+            logger.exception("agent turn: event could not be sent")
+            record = None
+    if record is None:
+        yield _sse("error", _INTERNAL_ERROR)
+        return
 
     # Persist assistant message with the tool trace.
     assistant_msg = ChatMessage(
@@ -182,11 +193,9 @@ async def run_turn(
     session.add(assistant_msg)
     await session.flush()
 
-    # Back-fill message_id on any proposal created mid-turn.
-    if record.proposal is not None:
-        proposal_id = record.proposal["payload"].get("proposal_id")
-        if proposal_id:
-            await _attach_message_to_proposal(session, uuid.UUID(proposal_id), assistant_msg_id)
+    # Back-fill message_id on every proposal created mid-turn.
+    for proposal_id in record.proposal_ids:
+        await _attach_message_to_proposal(session, uuid.UUID(proposal_id), assistant_msg_id)
 
     await session.commit()
 
@@ -692,6 +701,18 @@ def _serialize_proposal(p: Any) -> dict[str, Any]:
         "expires_at": p.expires_at.isoformat(),
         "created_at": p.created_at.isoformat(),
     }
+
+
+_INTERNAL_ERROR = {
+    "code": "internal",
+    "message": "Something went wrong. Please try again.",
+    "retriable": True,
+}
+
+
+def _fields(event: Any) -> dict[str, Any]:
+    """An event's fields as a dict, without copying the data inside."""
+    return {f.name: getattr(event, f.name) for f in fields(event)}
 
 
 def _derive_title(user_text: str) -> str:

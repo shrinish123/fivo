@@ -101,3 +101,38 @@ async def test_no_model_left_ends_the_turn_with_an_error_event(auth_client, monk
     error = events[0]
     assert isinstance(error, core.TurnError)
     assert (error.code, error.retriable) == ("model_rate_limited", True)
+
+
+@pytest.mark.asyncio
+async def test_a_failing_prompt_ends_the_turn_with_an_error_event(auth_client, monkeypatch):
+    """Everything inside a turn ends in an event, the surface's prompt
+    included, so a surface never sees a raw exception."""
+
+    async def broken_prompt(db, turn) -> str:
+        raise RuntimeError("bad timezone")
+
+    surface = core.Surface(
+        name="test_surface",
+        route="chat.light",
+        max_rounds=1,
+        temperature=0.0,
+        prompt=broken_prompt,
+        tools=lambda turn: [],
+    )
+    _, user_dict = auth_client
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+    from app.models.user import User
+
+    async with async_session_factory() as db:
+        user = await db.get(User, uuid.UUID(user_dict["id"]))
+        chat = ChatSession(user_id=user.id, kind="agent")
+        db.add(chat)
+        await db.flush()
+        turn = core.Turn(user=user, text="hi", history=[], session_id=chat.id)
+        events = [e async for e in core.run_turn(db, surface, turn)]
+
+    assert len(events) == 1
+    error = events[0]
+    assert isinstance(error, core.TurnError)
+    assert error.code == "internal"

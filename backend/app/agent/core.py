@@ -8,19 +8,18 @@ safety, and yields :data:`Event` values. The surface turns those into its
 own wire format and stores the conversation.
 
 One round streams the model's text and returns any tool calls; a round
-without tool calls is the reply. Tool calls in a round run in parallel and
-feed the next round. A propose_* result becomes a draft (a confirmation
+without tool calls is the reply. A round's tool calls run one after another
+and feed the next round. A propose_* result becomes a draft (a confirmation
 card in chat) at once.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -109,7 +108,7 @@ class TurnRecord:
     text: str
     tool_uses: list[dict[str, Any]]
     tool_results: list[dict[str, Any]]
-    proposal: dict[str, Any] | None
+    proposal_ids: list[str]  # every draft made this turn, in order
 
 
 @dataclass(frozen=True)
@@ -164,19 +163,16 @@ _STEP_LABELS = {
 # ---------------------------------------------------------------------------
 
 
-async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncIterator[Event]:
-    """Run one turn and yield its events. Ends with :class:`TurnDone`, or
-    with :class:`TurnError` when no model could answer."""
-    tool_names = surface.tools(turn)
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": await surface.prompt(db, turn)},
-        *turn.history,
-    ]
-
+async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGenerator[Event, None]:
+    """Run one turn and yield its events. Always ends with :class:`TurnDone`,
+    or with :class:`TurnError` when the turn could not be answered."""
     tool_uses: list[dict[str, Any]] = []
     tool_results: list[dict[str, Any]] = []
-    final_proposal: dict[str, Any] | None = None
+    proposal_ids: list[str] = []
+    # The reply as shown, piece by piece; a piece after an earlier one
+    # starts with a space when the earlier one doesn't end in one.
     pieces: list[str] = []
+    round_text: list[str] = []
     # The target that answered first is tried first for the rest of the
     # turn, so one turn tends to stay on one model.
     turn_id = uuid.uuid4().hex
@@ -186,7 +182,17 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
     guard_writes = write_guard.wants_change(turn.text)
     nudged = False
 
+    def spaced(text: str) -> str:
+        if pieces and text and not pieces[-1][-1:].isspace() and not text[:1].isspace():
+            return " " + text
+        return text
+
     try:
+        tool_names = surface.tools(turn)
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": await surface.prompt(db, turn)},
+            *turn.history,
+        ]
         try:
             # The extra last round asks for an answer, so a turn that used up
             # its rounds still ends with one. (Not via tool_choice "none":
@@ -196,8 +202,8 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
             for round_idx in range(surface.max_rounds + 1):
                 last_round = round_idx == surface.max_rounds
                 sent = [*messages, ANSWER_NOW] if last_round else messages
-                hold = guard_writes and final_proposal is None
-                round_text: list[str] = []
+                hold = guard_writes and not proposal_ids
+                round_text = []
                 calls: list[dict[str, Any]] = []
                 last_user = next(
                     (m["content"] for m in reversed(sent) if m.get("role") == "user"), ""
@@ -218,9 +224,11 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                 )
                 async for kind, value in gateway.stream(req, stub_text=f"[dev-stub] {last_user}"):
                     if kind == "text":
-                        round_text.append(value)
                         if not hold:
+                            if not round_text:
+                                value = spaced(value)
                             yield TextDelta(value)
+                        round_text.append(value)
                     elif kind == "reset":
                         round_text = []  # held text from a target that failed
                     elif kind == "tool_calls":
@@ -228,16 +236,21 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                     elif kind == "done" and value.target != "stub":
                         prefer = value.target
                 text = "".join(round_text)
-                if hold and not calls and write_guard.claims_change(text):
+                drafts = any(_tool_name(c["name"]).startswith("propose_") for c in calls)
+                if hold and not drafts and write_guard.claims_change(text):
                     # Claimed a change with no draft behind it.
                     logger.warning("agent claimed a change with no draft (target %s)", prefer)
-                    if not nudged and not last_round:
+                    if calls:
+                        text = ""  # tools run next; the reply comes after them
+                    elif not nudged and not last_round:
                         nudged = True
                         messages.append({"role": "assistant", "content": text})
                         messages.append(write_guard.NUDGE)
                         continue
-                    text = write_guard.SAFE_REPLY
+                    else:
+                        text = write_guard.SAFE_REPLY
                 if hold and text:
+                    text = spaced(text)
                     yield TextDelta(text)
                 if text:
                     pieces.append(text)
@@ -245,8 +258,9 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                     break
                 if last_round:
                     logger.warning("agent still calling tools after %d rounds", surface.max_rounds)
-                    pieces.append(ROUNDS_EXHAUSTED_REPLY)
-                    yield TextDelta(ROUNDS_EXHAUSTED_REPLY)
+                    exhausted = spaced(ROUNDS_EXHAUSTED_REPLY)
+                    pieces.append(exhausted)
+                    yield TextDelta(exhausted)
                     break
 
                 for i, call in enumerate(calls):
@@ -254,7 +268,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                 messages.append(
                     {
                         "role": "assistant",
-                        "content": "".join(round_text),
+                        "content": "".join(round_text).strip(),
                         "tool_calls": [
                             {
                                 "id": c["id"],
@@ -276,7 +290,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                 )
 
                 this_round_uses: list[dict[str, Any]] = []
-                tasks = []
+                parsed: list[tuple[str, dict[str, Any] | None]] = []
                 for call in calls:
                     name = _tool_name(call["name"])
                     args = _parse_args(call["arguments"])
@@ -290,8 +304,12 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                     this_round_uses.append(use)
                     if name != tool_routing.SEARCH_TOOLS:
                         yield ToolStart(call["id"], name, _preview(use["args"]), label)
-                    tasks.append(_run_tool(name, args, tool_names, db, turn))
-                results = await asyncio.gather(*tasks)
+                    parsed.append((name, args))
+                # One after another: the tools share one database session,
+                # which can't run two statements at once.
+                results = [
+                    await _run_tool(name, args, tool_names, db, turn) for name, args in parsed
+                ]
 
                 for use, result in zip(this_round_uses, results, strict=True):
                     if use["name"] != tool_routing.SEARCH_TOOLS:
@@ -313,16 +331,15 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                     if result.get("ok") and result.get("proposal_id"):
                         # The draft comes straight from the tool result, so
                         # its proposal_id can't be made up by the model.
-                        final_proposal = {
-                            "kind": result["kind"],
-                            "payload": {**result["payload"], "proposal_id": result["proposal_id"]},
-                        }
+                        proposal_ids.append(result["proposal_id"])
                         # A card's Save is live the moment it renders, while
                         # the reply may still be streaming. Commit first so
                         # the commit request finds the row.
                         await db.commit()
                         yield ProposalMade(
-                            result["proposal_id"], result["kind"], final_proposal["payload"]
+                            result["proposal_id"],
+                            result["kind"],
+                            {**result["payload"], "proposal_id": result["proposal_id"]},
                         )
                         model_view = {**result, "note": DRAFT_NOTE}
                     messages.append(
@@ -333,14 +350,18 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
                         }
                     )
         except gateway.GatewayError:
-            # The card is already on screen; failing the turn here would
-            # roll back its proposal row and its Save would 404. The card
-            # says it all, so a stock line stands in for the reply.
-            if final_proposal is None or pieces:
+            # A card is already on screen; failing the turn here would lose
+            # the reply's record and leave the card without its message.
+            # The card says it all, so a stock line ends the reply. Text the
+            # failed round already showed stays part of it.
+            if not proposal_ids:
                 raise
             logger.warning("reply failed after a proposal; using stock reply")
-            pieces.append(PROPOSAL_FALLBACK_REPLY)
-            yield TextDelta(PROPOSAL_FALLBACK_REPLY)
+            if round_text:
+                pieces.append("".join(round_text))
+            fallback = spaced(PROPOSAL_FALLBACK_REPLY)
+            pieces.append(fallback)
+            yield TextDelta(fallback)
 
         final_text = "".join(pieces).strip() or "(no response)"
     except gateway.QuotaExhausted:
@@ -372,7 +393,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncItera
         yield TurnError("internal", "Something went wrong. Please try again.", True)
         return
 
-    yield TurnDone(TurnRecord(final_text, tool_uses, tool_results, final_proposal))
+    yield TurnDone(TurnRecord(final_text, tool_uses, tool_results, proposal_ids))
 
 
 # ---------------------------------------------------------------------------
