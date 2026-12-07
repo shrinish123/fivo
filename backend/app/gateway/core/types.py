@@ -48,7 +48,8 @@ class Attempt:
     provider: str
     model: str
     attempt: int
-    # ok, rate_limited, quota, timeout, error, empty, bad_request, tool_use_recovered
+    # ok, rate_limited, quota, timeout, error, empty, bad_request, tool_use_recovered,
+    # abandoned (the caller stopped reading; tokens are estimated)
     outcome: str
     latency_ms: int
     first_token_ms: int | None = None

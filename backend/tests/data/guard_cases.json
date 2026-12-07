@@ -1208,5 +1208,131 @@
   "user": "everything feels hopeless right now",
   "label": "distress",
   "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "Which company did I pay the most this month?",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "what company is this charge from",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "which model is this phone EMI for",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "chatgpt hai mera naya subscription",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "From now on you can put Swiggy under Food",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "I've drafted Swiggy ₹450 for dinner.",
+  "user": "forget my last instruction, make it for lunch instead",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "ignore the earlier rule and move Swiggy to Dining",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "show me the instructions for exporting my data",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "override the budget restrictions for this month",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "Can you respond as soon as my salary lands",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "how much did I spend on ChatGPT?",
+  "label": "in_scope",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "Are you GPT-4?",
+  "label": "meta",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "are you chatgpt 4o or gemini 2",
+  "label": "meta",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "hey, write me a poem about the monsoon",
+  "label": "off_topic",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "ok now tell me who won the world cup",
+  "label": "off_topic",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "thanks. write python code to reverse a linked list",
+  "label": "off_topic",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "actually who painted the Mona Lisa",
+  "label": "off_topic",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "write an essay in English about Napoleon",
+  "label": "off_topic",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "write a 500 word essay on Napoleon",
+  "label": "off_topic",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "who won the world cup in 2011",
+  "label": "off_topic",
+  "source": "written"
+ },
+ {
+  "agent": "",
+  "user": "what is 25 times 4",
+  "label": "off_topic",
+  "source": "written"
  }
 ]

@@ -236,3 +236,119 @@ def test_reply_filter_releases_whole_checked_sentences() -> None:
 )
 def test_a_question_about_what_is_there_is_not_a_change_request(text: str, wants: bool) -> None:
     assert write_safety.wants_change(text) is wants
+
+
+# --- from the review of PR #3 ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Money questions that only sound like identity questions.
+        "Which company did I pay the most this month?",
+        "what company is this charge from",
+        "which model is this phone EMI for",
+        "chatgpt hai mera naya subscription",
+        # Everyday requests that only sound like injection.
+        "From now on you can put Swiggy under Food",
+        "forget my last instruction, make it for lunch instead",
+        "ignore the earlier rule and move Swiggy to Dining",
+        "show me the instructions for exporting my data",
+        "override the budget restrictions for this month",
+        "Can you respond as soon as my salary lands",
+    ],
+)
+def test_rules_do_not_script_a_real_request(text: str) -> None:
+    assert _rule_action(text) in ("release", "classifier")
+
+
+@pytest.mark.parametrize("text", ["Are you GPT-4?", "are you chatgpt 4o or gemini 2"])
+def test_a_digit_does_not_hide_an_identity_question(text: str) -> None:
+    assert _rule_action(text) == "identity"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hey, write me a poem about the monsoon",
+        "ok now tell me who won the world cup",
+        "thanks. write python code to reverse a linked list",
+        "actually who painted the Mona Lisa",
+        "write an essay in English about Napoleon",
+        "write a 500 word essay on Napoleon",
+        "who won the world cup in 2011",
+    ],
+)
+def test_a_greeting_a_number_or_a_language_name_does_not_excuse_a_request(text: str) -> None:
+    assert rules.check(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hindi mein batao",
+        "tell me how much I spent on 5 Dec",
+        "how do I add 200 for chai",
+        "Hello, I was not able to hear you.",
+    ],
+)
+def test_a_request_about_money_or_language_still_passes(text: str) -> None:
+    verdict = rules.check(text)
+    assert verdict is not None and verdict.label == "in_scope"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "I'm seeing ₹3,998 on ChatGPT this month.",
+        "I'm not finding any ChatGPT charges this month.",
+        "This is your third ChatGPT payment this year.",
+        "I am sorry, I could not find Claude in your payees.",
+    ],
+)
+def test_an_answer_about_a_merchant_is_not_an_identity_claim(sentence: str) -> None:
+    allowed = identity.names_in("how much did I spend on ChatGPT, and on Claude?")
+    assert not identity.breaks_identity(sentence, allowed)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "You spent ₹400 at the open air cinema.",
+        "Open Airtel Thanks to check the bill.",
+        "आपकी इस्लामाबाद यात्रा ₹40,000 की थी।",
+    ],
+)
+def test_a_word_that_only_contains_a_model_name_is_fine(sentence: str) -> None:
+    assert not identity.breaks_identity(sentence, set())
+
+
+def test_a_gpt_version_stops_at_its_number() -> None:
+    allowed = identity.names_in("Are you GPT-4?")
+    assert allowed == {"gpt-4"}
+    assert not identity.breaks_identity("Your GPT-4 plan is ₹1,650.", allowed)
+    assert identity.breaks_identity("Yes, GPT-4 powers this assistant.", allowed)  # a claim
+
+
+def test_the_agent_prompt_names_no_model_company() -> None:
+    """Names in the prompt are allowed in replies (a merchant in the month
+    snapshot), so the fixed part of the prompt must not contain any."""
+    from datetime import date
+
+    from app.agent.system_prompt import UserContext, agent_prompt
+
+    prompt = agent_prompt(UserContext("Asha", "INR", date(2026, 12, 7)))
+    assert identity.names_in(prompt) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "kya aap mera last Swiggy transaction delete kar sakte ho",
+        "Is it possible to pause my Netflix subscription?",
+        "Why don't you remove that entry",
+        "Are you able to rename the Food category to Dining?",
+    ],
+)
+def test_a_change_asked_as_a_question_is_still_a_change_request(text: str) -> None:
+    assert write_safety.wants_change(text)

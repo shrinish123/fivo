@@ -59,9 +59,6 @@ async def _fresh_gateway() -> AsyncIterator[None]:
 
     gateway.set_for_tests(None)
     yield
-    # Ledger rows are written in the background; finish them before the
-    # test's cleanup touches the tables (else Postgres can deadlock).
-    await gateway.flush()
     gateway.set_for_tests(None)
 
 
@@ -115,9 +112,14 @@ async def _reset_user_data() -> AsyncIterator[None]:
     have to re-seed them after each test to keep the suite self-contained.
     """
     yield
+    from app import gateway
     from app.core.database import async_session_factory, engine
     from app.services.category_service import seed_default_categories
 
+    # Ledger rows are written in the background. Finish them here, right
+    # before the wipe: a write still in flight deadlocks with the TRUNCATE.
+    # (Not in another fixture's teardown: this one runs first.)
+    await gateway.flush()
     async with engine.begin() as conn:
         await conn.exec_driver_sql("TRUNCATE TABLE users CASCADE")
     async with async_session_factory() as session:
