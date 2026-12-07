@@ -8,7 +8,7 @@ import {
   type VoiceCommandDraft,
   type VoiceParseResponse,
 } from "@fivo/api";
-import { useRefreshStore } from "@fivo/store";
+import { useAgentStore, useRefreshStore } from "@fivo/store";
 import {
   AudioModule,
   RecordingPresets,
@@ -192,6 +192,7 @@ export default function VoiceModal() {
     setPhase("uploading");
     try {
       const parsed = await parseVoiceCommand({ transcript: text });
+      if (handoffToAgent(parsed)) return;
       setState({ transcript: parsed.transcript, parsed });
       setDraft(buildDraft(parsed));
       // No bumpRefresh here — parse writes nothing. Refresh happens
@@ -218,6 +219,7 @@ export default function VoiceModal() {
     setPhase("uploading");
     try {
       const parsed = await uploadFileCommand(file);
+      if (handoffToAgent(parsed)) return;
       setState({ transcript: parsed.transcript, parsed });
       setDraft(buildDraft(parsed));
       setPhase("done");
@@ -251,6 +253,7 @@ export default function VoiceModal() {
       const finalUri = await waitForRecordingBytes(uri);
       console.log("[voice] uploading", { uri: finalUri });
       const parsed = await uploadVoiceCommand(finalUri);
+      if (handoffToAgent(parsed)) return;
       setState({ transcript: parsed.transcript, parsed });
       setDraft(buildDraft(parsed));
       // No bumpRefresh here — parse writes nothing. Refresh happens
@@ -345,6 +348,21 @@ export default function VoiceModal() {
 
   function close() {
     router.back();
+  }
+
+  // A note the parser couldn't settle (a question, or a command it wasn't
+  // sure of) goes to the agent: open the Assistant tab on the session the
+  // server made for it and send the transcript there.
+  function handoffToAgent(parsed: VoiceParseResponse): boolean {
+    if (parsed.intent !== "agent_handoff") return false;
+    const agent = useAgentStore.getState();
+    agent.newSession();
+    if (parsed.agent_session_id) {
+      useAgentStore.setState({ sessionId: parsed.agent_session_id });
+    }
+    void agent.startTurn(parsed.transcript);
+    router.replace("/(tabs)/assistant");
+    return true;
   }
 
   const kbHeight = useKeyboardHeight();

@@ -1,13 +1,11 @@
+import { ApiError } from "@fivo/api";
 import {
-  ApiError,
-  createChatSession,
-  listChatMessages,
-  listChatSessions,
-  postChatMessage,
-  streamAssistantReply,
-  type ChatMessageResponse,
-} from "@fivo/api";
-import { useRefreshStore } from "@fivo/store";
+  useAgentStore,
+  useRefreshStore,
+  type AgentMessage,
+  type ProposalCard,
+  type ToolStep,
+} from "@fivo/store";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -24,7 +22,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ScreenHeader from "@/components/ScreenHeader";
-import { Label, Meta } from "@/components/ui";
+import { Button, Chip, Label, Meta, Panel } from "@/components/ui";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { ColorPalette, TextStyles } from "@/lib/theme";
 
@@ -36,131 +34,74 @@ import type { ColorPalette, TextStyles } from "@/lib/theme";
 // that double-counts and produces a big empty gap.
 const FAB_CLEARANCE = 44;
 
-// Local shape for the streaming-in-progress assistant message. We keep
-// it separate from the server-side ChatMessageResponse so partial deltas
-// don't try to satisfy the full schema (e.g. no id yet).
-interface DraftAssistant {
-  content: string;
-}
-
+/**
+ * The Assistant tab: a chat with the Fivo agent (the same one as the web
+ * app's Agent page, through the shared agent store). It answers from the
+ * user's own data with tools, and drafts changes as cards that are saved
+ * only when the user taps Save.
+ */
 export default function AssistantScreen() {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
-  const [draft, setDraft] = useState<DraftAssistant | null>(null);
+  const messages = useAgentStore((s) => s.messages);
+  const turn = useAgentStore((s) => s.currentTurn);
+  const startTurn = useAgentStore((s) => s.startTurn);
+  const newSession = useAgentStore((s) => s.newSession);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
   // Composer focus only drives the border colour.
   const [focused, setFocused] = useState(false);
-  const refreshTick = useRefreshStore((s) => s.tick);
 
   const scrollRef = useRef<ScrollView | null>(null);
-  // AbortController for the in-flight stream so we can cancel cleanly if
-  // the user navigates away mid-stream.
-  const streamAbortRef = useRef<AbortController | null>(null);
   const insets = useSafeAreaInsets();
 
+  // Open on the latest conversation, unless one is already in the store
+  // (a voice note handed over to the agent just before this tab opened).
   useEffect(() => {
-    bootstrap()
+    const store = useAgentStore.getState();
+    if (store.sessionId || store.currentTurn || store.messages.length > 0) {
+      setLoading(false);
+      return;
+    }
+    store
+      .loadSessions()
+      .then(() => {
+        const latest = useAgentStore.getState().sessions[0];
+        // A handoff may have started while the list was loading.
+        if (latest && !useAgentStore.getState().currentTurn) {
+          return useAgentStore.getState().loadSession(latest.id);
+        }
+      })
       .catch((e) =>
         setError(e instanceof ApiError ? e.message : "Couldn't load chat"),
       )
       .finally(() => setLoading(false));
-    return () => {
-      streamAbortRef.current?.abort();
-    };
-    // refreshTick re-runs bootstrap if other screens hint at server-side
-    // data changes (e.g. a transaction created via voice could be relevant
-    // context for the assistant — we re-fetch session list).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshTick]);
+  }, []);
 
-  async function bootstrap() {
-    const sessions = await listChatSessions();
-    let sid: string;
-    if (sessions.length === 0) {
-      const created = await createChatSession(null);
-      sid = created.id;
-    } else {
-      // Sessions come back ordered by updated_at desc; use the freshest one.
-      sid = sessions[0].id;
-    }
-    setSessionId(sid);
-    const list = await listChatMessages(sid);
-    setMessages(list.messages);
-    requestAnimationFrame(() =>
-      scrollRef.current?.scrollToEnd({ animated: false }),
-    );
-  }
+  // A turn stays in the store after an error (it never got `done`), so
+  // "busy" is a turn with no error yet.
+  const busy = turn !== null && turn.error === null;
+  const canSend = !!input.trim() && !busy && !loading;
 
-  async function onSend() {
-    const text = input.trim();
-    if (!text || !sessionId || sending) return;
+  function onSend() {
+    const value = input.trim();
+    if (!value || busy || loading) return;
     setInput("");
     setError(null);
-    setSending(true);
-
-    // Optimistic user bubble — server will mirror this back when we re-fetch.
-    const optimisticUser: ChatMessageResponse = {
-      id: `local-${Date.now()}`,
-      session_id: sessionId,
-      role: "user",
-      content: text,
-      visualization_data: null,
-      created_at: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, optimisticUser]);
-    setDraft({ content: "" });
+    void startTurn(value);
     requestAnimationFrame(() =>
       scrollRef.current?.scrollToEnd({ animated: true }),
     );
-
-    try {
-      await postChatMessage(sessionId, text);
-
-      // Now stream the assistant reply. Deltas accumulate into `draft`;
-      // when the stream completes we refetch the server's authoritative
-      // message list (which will include the persisted assistant row).
-      const controller = new AbortController();
-      streamAbortRef.current = controller;
-      await streamAssistantReply(sessionId, {
-        signal: controller.signal,
-        onDelta: (chunk) => {
-          setDraft((d) => ({ content: (d?.content ?? "") + chunk }));
-          scrollRef.current?.scrollToEnd({ animated: false });
-        },
-        onDone: async () => {
-          setDraft(null);
-          const list = await listChatMessages(sessionId);
-          setMessages(list.messages);
-          requestAnimationFrame(() =>
-            scrollRef.current?.scrollToEnd({ animated: true }),
-          );
-        },
-        onError: (msg) => setError(msg),
-      });
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Couldn't send");
-      setDraft(null);
-    } finally {
-      setSending(false);
-      streamAbortRef.current = null;
-    }
   }
 
-  // On iOS the input row is lifted with explicit padding from the
-  // KeyboardAvoidingView. On Android the system already resizes the
-  // window when the soft keyboard appears, so we set behavior to
-  // "height" — without it the input snaps in place but the chat
-  // doesn't scroll up. The tab bar exclusion already gives us margin
-  // off the bottom; FAB_CLEARANCE is all we need on top of that to
-  // sit above where the FAB protrudes into the content area.
-  const bottomClearance = FAB_CLEARANCE;
+  function onNewChat() {
+    if (busy) return;
+    setError(null);
+    newSession();
+  }
 
-  const canSend = !!input.trim() && !sending && !!sessionId;
+  const empty = messages.length === 0 && !turn;
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
@@ -175,12 +116,24 @@ export default function AssistantScreen() {
         keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 52 : 0}
       >
         <View style={styles.titleRow}>
-          <Text style={text.sectionTitle} numberOfLines={1}>
-            Assistant
-          </Text>
-          <Meta numberOfLines={1} style={{ flexShrink: 1 }}>
-            Ask anything about your money.
-          </Meta>
+          <View style={styles.titleText}>
+            <Text style={text.sectionTitle} numberOfLines={1}>
+              Assistant
+            </Text>
+            <Meta numberOfLines={1} style={{ flexShrink: 1 }}>
+              Nothing is saved until you confirm.
+            </Meta>
+          </View>
+          {empty ? null : (
+            <Button
+              title="New chat"
+              size="sm"
+              variant="ghost"
+              onPress={onNewChat}
+              disabled={busy}
+              testID="assistant-new-chat"
+            />
+          )}
         </View>
 
         <ScrollView
@@ -197,20 +150,24 @@ export default function AssistantScreen() {
               color={colors.onSurfaceVariant}
               style={{ marginTop: 80 }}
             />
-          ) : messages.length === 0 && !draft ? (
+          ) : empty ? (
             <EmptyState onPick={setInput} />
           ) : (
             <>
               {messages.map((m) => (
-                <MessageBubble key={m.id} message={m} />
+                <MessageView key={m.id} message={m} />
               ))}
-              {draft ? (
+              {turn ? (
                 <AssistantMessage>
-                  {draft.content ? (
-                    <Text style={styles.assistantText}>{draft.content}</Text>
-                  ) : (
-                    <TypingDots />
-                  )}
+                  <TurnBody
+                    steps={turn.toolSteps}
+                    proposals={turn.proposals}
+                    content={turn.text}
+                    waiting={busy}
+                  />
+                  {turn.error ? (
+                    <Text style={styles.turnError}>{turn.error.message}</Text>
+                  ) : null}
                 </AssistantMessage>
               ) : null}
             </>
@@ -222,16 +179,15 @@ export default function AssistantScreen() {
           style={[
             styles.inputRow,
             // Lift the input row above the voice FAB + tab bar so the
-            // FAB doesn't sit on top of it. The FAB protrudes ~32px
-            // upward from the tab bar, so we add ~56px of breathing room.
-            { paddingBottom: bottomClearance },
+            // FAB doesn't sit on top of it.
+            { paddingBottom: FAB_CLEARANCE },
           ]}
         >
           <View style={[styles.composer, focused && styles.composerFocused]}>
             <TextInput
               value={input}
               onChangeText={setInput}
-              placeholder="Ask about your money…"
+              placeholder="Ask about your money, or tell me what to change…"
               placeholderTextColor={colors.onSurfaceMuted}
               style={styles.input}
               multiline
@@ -240,6 +196,7 @@ export default function AssistantScreen() {
               onSubmitEditing={onSend}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
+              testID="assistant-input"
             />
             <Pressable
               onPress={onSend}
@@ -249,9 +206,11 @@ export default function AssistantScreen() {
                 !canSend && { opacity: 0.4 },
                 pressed && { opacity: 0.8 },
               ]}
+              accessibilityRole="button"
               accessibilityLabel="Send"
+              testID="assistant-send"
             >
-              {sending ? (
+              {busy ? (
                 <ActivityIndicator color={colors.surface} size="small" />
               ) : (
                 <SymbolView
@@ -273,8 +232,9 @@ export default function AssistantScreen() {
 }
 
 const SUGGESTIONS = [
-  "How much did I spend on coffee last month?",
+  "How much did I spend this month?",
   "What's my biggest expense category?",
+  "Log 250 for lunch at Subway",
 ];
 
 function EmptyState({ onPick }: { onPick: (prompt: string) => void }) {
@@ -338,22 +298,273 @@ function AssistantMessage({ children }: { children: ReactNode }) {
   );
 }
 
-function MessageBubble({ message }: { message: ChatMessageResponse }) {
+function MessageView({ message }: { message: AgentMessage }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  if (message.role !== "user") {
+  if (message.role === "user") {
     return (
-      <AssistantMessage>
-        <Text style={styles.assistantText}>{message.content}</Text>
-      </AssistantMessage>
+      <View style={styles.userRow}>
+        <View style={styles.userBubble}>
+          <Text style={styles.userText}>{message.content}</Text>
+        </View>
+      </View>
     );
   }
   return (
-    <View style={styles.userRow}>
-      <View style={styles.userBubble}>
-        <Text style={styles.userText}>{message.content}</Text>
-      </View>
+    <AssistantMessage>
+      <TurnBody
+        steps={message.toolSteps}
+        proposals={message.proposals}
+        content={message.content}
+        waiting={false}
+      />
+    </AssistantMessage>
+  );
+}
+
+// One assistant turn, finished or still streaming: what it looked up,
+// the drafts it made, then its reply.
+function TurnBody({
+  steps,
+  proposals,
+  content,
+  waiting,
+}: {
+  steps: ToolStep[];
+  proposals: ProposalCard[];
+  content: string;
+  waiting: boolean;
+}) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  // A draft's own card says what was drafted, so its step isn't listed.
+  const lookups = steps.filter((s) => !s.name.startsWith("propose_"));
+  return (
+    <View style={styles.turnBody}>
+      {lookups.map((step) => (
+        <StepLine key={step.toolId} step={step} />
+      ))}
+      {proposals.map((p) => (
+        <DraftCard key={p.proposalId} proposal={p} steps={steps} />
+      ))}
+      {content ? <ReplyText content={content} /> : waiting ? <TypingDots /> : null}
     </View>
+  );
+}
+
+function StepLine({ step }: { step: ToolStep }) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  return (
+    <View style={styles.stepRow}>
+      {step.status === "running" ? (
+        <ActivityIndicator size="small" color={colors.onSurfaceVariant} />
+      ) : (
+        <SymbolView
+          name={
+            step.status === "ok"
+              ? { ios: "checkmark", android: "check", web: "check" }
+              : {
+                  ios: "exclamationmark.triangle",
+                  android: "warning",
+                  web: "warning",
+                }
+          }
+          tintColor={
+            step.status === "ok" ? colors.onSurfaceVariant : colors.error
+          }
+          size={12}
+        />
+      )}
+      <Meta numberOfLines={2} style={{ flex: 1 }}>
+        {step.status === "error"
+          ? (step.resultSummary ?? step.stepSummary)
+          : step.stepSummary}
+      </Meta>
+    </View>
+  );
+}
+
+const KIND_TITLES: Record<string, string> = {
+  transaction: "Transaction",
+  recurring: "Recurring payment",
+  budget: "Budget",
+  distribute: "Spread over months",
+  audit: "Review",
+};
+
+const PAYMENT_LABELS: Record<string, string> = {
+  upi: "UPI",
+  card: "Card",
+  cash: "Cash",
+  bank_transfer: "Bank transfer",
+  wallet: "Wallet",
+};
+
+/** What a draft will do, in the tool's own words: "Drafted transaction:
+ * Cafe · expense · 200.00" becomes "Transaction: Cafe · expense · 200.00". */
+function draftSummary(proposal: ProposalCard, steps: ToolStep[]): string | null {
+  const step = steps.find(
+    (s) => s.resultData?.proposal_id === proposal.proposalId,
+  );
+  const summary = step?.resultSummary?.replace(/^Drafted\s+/i, "");
+  return summary ? summary.charAt(0).toUpperCase() + summary.slice(1) : null;
+}
+
+/** The fields worth checking before Save, for the kinds that have them. */
+function draftRows(proposal: ProposalCard): Array<[string, string]> {
+  const p = proposal.payload as Record<string, unknown>;
+  const rows: Array<[string, string]> = [];
+  const add = (label: string, value: unknown) => {
+    if (typeof value === "string" && value.trim()) rows.push([label, value]);
+  };
+  const amount = (value: unknown) => {
+    const n = Number(value);
+    return value != null && value !== "" && Number.isFinite(n)
+      ? n.toLocaleString()
+      : null;
+  };
+  if (proposal.kind === "transaction") {
+    add("Merchant", p.merchant_name);
+    add("Amount", amount(p.amount));
+    add("Type", p.transaction_type);
+    add("Date", typeof p.occurred_at === "string" ? p.occurred_at.slice(0, 10) : null);
+    add(
+      "Paid by",
+      typeof p.payment_method === "string"
+        ? (PAYMENT_LABELS[p.payment_method] ?? p.payment_method)
+        : null,
+    );
+    add("Category", p.category_name);
+  }
+  return rows;
+}
+
+// A drafted change. Nothing is saved until the user taps Save here.
+function DraftCard({
+  proposal,
+  steps,
+}: {
+  proposal: ProposalCard;
+  steps: ToolStep[];
+}) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const confirm = useAgentStore((s) => s.confirmProposal);
+  const cancel = useAgentStore((s) => s.cancelProposal);
+  const bump = useRefreshStore((s) => s.bump);
+
+  const summary = draftSummary(proposal, steps);
+  const rows = draftRows(proposal);
+  const removes = (proposal.payload as { op?: string }).op === "delete";
+  const open =
+    proposal.status === "proposed" ||
+    proposal.status === "committing" ||
+    proposal.status === "cancelling";
+
+  async function onSave() {
+    await confirm(proposal.proposalId);
+    // Other tabs show the saved change the next time they're opened.
+    bump();
+  }
+
+  return (
+    <Panel style={styles.card} testID="assistant-draft-card">
+      <View style={styles.cardHeader}>
+        <Text style={text.bodySemibold} numberOfLines={1}>
+          {KIND_TITLES[proposal.kind] ?? "Draft"}
+        </Text>
+        {proposal.status === "committed" ? (
+          <Chip>{removes ? "Deleted" : "Saved"}</Chip>
+        ) : proposal.status === "cancelled" ? (
+          <Chip>Cancelled</Chip>
+        ) : proposal.status === "expired" ? (
+          <Chip>Expired</Chip>
+        ) : (
+          <Chip>Draft</Chip>
+        )}
+      </View>
+      {summary ? <Text style={styles.cardSummary}>{summary}</Text> : null}
+      {rows.map(([label, value]) => (
+        <View key={label} style={styles.cardRow}>
+          <Meta>{label}</Meta>
+          <Text style={styles.cardValue} numberOfLines={1}>
+            {value}
+          </Text>
+        </View>
+      ))}
+      {proposal.error ? (
+        <Text style={styles.turnError}>{proposal.error}</Text>
+      ) : null}
+      {open ? (
+        <View style={styles.cardActions}>
+          <Button
+            title="Cancel"
+            size="sm"
+            onPress={() => void cancel(proposal.proposalId)}
+            loading={proposal.status === "cancelling"}
+            disabled={proposal.status !== "proposed"}
+            style={{ flex: 1 }}
+            testID="assistant-draft-cancel"
+          />
+          <Button
+            title={removes ? "Delete" : "Save"}
+            size="sm"
+            variant={removes ? "danger" : "primary"}
+            onPress={() => void onSave()}
+            loading={proposal.status === "committing"}
+            disabled={proposal.status !== "proposed"}
+            style={{ flex: 1 }}
+            testID="assistant-draft-save"
+          />
+        </View>
+      ) : null}
+    </Panel>
+  );
+}
+
+// The reply as paragraphs and bullet lists, with **bold** runs.
+function ReplyText({ content }: { content: string }) {
+  const { colors, text } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
+  const lines = content.split("\n").filter((l) => l.trim() !== "");
+  return (
+    <View style={styles.reply}>
+      {lines.map((line, i) => {
+        const bullet = /^\s*[-•*]\s+(.*)$/.exec(line);
+        if (!bullet) {
+          return (
+            <Text key={i} style={styles.assistantText}>
+              <Inline value={line.trimEnd()} />
+            </Text>
+          );
+        }
+        return (
+          <View key={i} style={styles.bulletRow}>
+            <View style={styles.bulletDot} />
+            <Text style={[styles.assistantText, { flex: 1 }]}>
+              <Inline value={bullet[1]} />
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Inline({ value }: { value: string }) {
+  return (
+    <>
+      {value.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+        part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
+          <Text key={i} style={{ fontWeight: "600" }}>
+            {part.slice(2, -2)}
+          </Text>
+        ) : (
+          part
+        ),
+      )}
+    </>
   );
 }
 
@@ -374,12 +585,19 @@ const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   container: { flex: 1, backgroundColor: colors.background },
   titleRow: {
     flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "center",
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
     borderBottomColor: colors.outlineVariant,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  titleText: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.sm,
   },
   scroll: {
     paddingHorizontal: spacing.lg,
@@ -423,6 +641,42 @@ const makeStyles = (colors: ColorPalette, text: TextStyles) =>
   },
   assistantBody: { flex: 1, minWidth: 0, justifyContent: "center", minHeight: 21 },
   assistantText: { fontSize: 15, lineHeight: 21, color: colors.onSurface },
+
+  turnBody: { gap: spacing.sm },
+  reply: { gap: 6 },
+  bulletRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  bulletDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 9,
+    backgroundColor: colors.onSurfaceVariant,
+  },
+  stepRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 21 },
+  turnError: { color: colors.error, fontSize: 13, lineHeight: 18 },
+
+  card: { padding: spacing.md, gap: spacing.sm },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  cardSummary: { ...text.body, fontSize: 14 },
+  cardRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  cardValue: {
+    ...text.body,
+    fontSize: 14,
+    flexShrink: 1,
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
+  },
+  cardActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs },
 
   dotsRow: { flexDirection: "row", gap: 4, alignItems: "center" },
   dot: {

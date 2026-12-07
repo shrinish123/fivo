@@ -362,7 +362,9 @@ function MessageRow({ message }: { message: AgentMessage }) {
         ) : null}
         <ChartSteps steps={message.toolSteps} />
         <ExportSteps steps={message.toolSteps} />
-        {message.proposal ? <ProposalCardView proposal={message.proposal} /> : null}
+        {message.proposals.map((p) => (
+          <ProposalCardView key={p.proposalId} proposal={p} />
+        ))}
         {message.content ? (
           <ReplyText text={message.content} />
         ) : null}
@@ -385,7 +387,9 @@ function InflightTurn({
         ) : null}
         <ChartSteps steps={turn.toolSteps} />
         <ExportSteps steps={turn.toolSteps} />
-        {turn.proposal ? <ProposalCardView proposal={turn.proposal} /> : null}
+        {turn.proposals.map((p) => (
+          <ProposalCardView key={p.proposalId} proposal={p} />
+        ))}
         {turn.text ? (
           <ReplyText text={turn.text} streaming />
         ) : turn.toolSteps.length === 0 && !turn.error ? (

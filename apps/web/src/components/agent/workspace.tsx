@@ -23,7 +23,7 @@ export function Workspace() {
   // The workspace mirrors whichever proposal is "active": the in-flight
   // one if there is one, otherwise the most recent finalized proposal.
   const active: ProposalCard | null =
-    currentTurn?.proposal ?? findMostRecentProposal(messages);
+    currentTurn?.proposals.at(-1) ?? findMostRecentProposal(messages);
 
   if (!active) {
     return <EmptyState />;
@@ -51,7 +51,8 @@ export function Workspace() {
 
 function findMostRecentProposal(messages: AgentMessage[]): ProposalCard | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i].proposal) return messages[i].proposal;
+    const last = messages[i].proposals.at(-1);
+    if (last) return last;
   }
   return null;
 }
