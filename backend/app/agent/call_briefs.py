@@ -1,7 +1,7 @@
 """The prompt a voice call's model gets (design D2.5: the voice_call
 surface's prompt).
 
-Three parts, rendered fresh for every turn:
+Three parts, put together for every turn:
 
 - the base prompt for the call's language (./call_prompts): who Fivo is on
   a call, the tools and the rules. English and Hindi have their own; the
@@ -13,18 +13,24 @@ Three parts, rendered fresh for every turn:
 - what Fivo knows right now: today's context, and what this call has
   drafted and saved so far. A call's history holds only what was said, so
   this is how the model knows what a "yes" would save.
+
+The first two are read from files once. The third is kept between a
+call's turns and worked out again only when something it was built from
+has changed (see ``_fingerprint``): add a new fact to it, and add what it
+is read from to the fingerprint.
 """
 
 from __future__ import annotations
 
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import timedelta
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import languages
@@ -149,27 +155,91 @@ async def claim_cannot_be_true(session: AsyncSession, call: VoiceCall) -> bool:
 
 
 # What a call knows (today's context and its own record), kept between its
-# turns. Working it out takes two dozen queries, and a caller waits in
-# silence for each of them on every turn; it only changes when a tool on
-# the call changes something, and then it is forgotten (``forget``). The
-# time limit covers what changes elsewhere, like an expense added in the
-# app mid-call. One process serves the calls, so a plain dict will do.
-KNOWN_FOR_S = 600.0
-_known: dict[uuid.UUID, tuple[float, str, str]] = {}
+# turns: working it out takes two dozen queries, and a caller waits in
+# silence for each of them. It is kept with a fingerprint of everything it
+# was built from (one query, ``_fingerprint``), and worked out again only
+# when that changes: a tool on the call drafted or saved something, an
+# expense was added in the app, the day turned over.
+KEPT_FOR_S = 3600.0  # only so that finished calls don't pile up
 
 
-async def remember(session: AsyncSession, call: VoiceCall, summary: str) -> None:
+@dataclass(frozen=True)
+class _Known:
+    fingerprint: str
+    today_context: str
+    call_state: str
+    at: float
+
+
+_known: dict[uuid.UUID, _Known] = {}
+
+
+async def _fingerprint(session: AsyncSession, call: VoiceCall, user: User) -> str:
+    """Changes whenever anything the call's context or record is built
+    from does: a row added, changed or removed in the user's transactions,
+    budgets, loans, promises, goals or recurring payments, a draft on this
+    call, the user's settings, or the date."""
+    from app.models.budget import Budget
+    from app.models.loan import Loan, LoanPayment, LoanPromise
+    from app.models.recurring import RecurringTransaction
+    from app.models.transaction import Transaction
+    from app.models.weekly_goal import WeeklyGoal
+    from app.services import voice_call_service
+
+    def stamp(model: Any, mine: Any) -> Any:
+        return (
+            select(
+                func.concat(
+                    func.count(), ":", func.coalesce(cast(func.max(model.updated_at), String), "")
+                )
+            )
+            .where(mine)
+            .scalar_subquery()
+        )
+
+    of_user = (
+        Transaction,
+        Budget,
+        Loan,
+        LoanPayment,
+        LoanPromise,
+        WeeklyGoal,
+        RecurringTransaction,
+    )
+    row = (
+        await session.execute(
+            select(
+                stamp(AgentProposal, AgentProposal.session_id == call.session_id),
+                *(stamp(model, model.user_id == user.id) for model in of_user),
+            )
+        )
+    ).one()
+    today = voice_call_service.local_now(user).date().isoformat()
+    return "|".join([today, call.kind, str(user.updated_at), *row])
+
+
+async def _work_out(
+    session: AsyncSession, call: VoiceCall, user: User, summary: str | None = None
+) -> _Known:
+    from app.services import voice_call_service  # imports the agent's tools
+
+    now = time.monotonic()
+    for call_id in [k for k, v in _known.items() if now - v.at > KEPT_FOR_S]:
+        del _known[call_id]
+    # The fingerprint first: a change made while the rest is read is then
+    # caught on the next turn, not missed.
+    fingerprint = await _fingerprint(session, call, user)
+    if summary is None:
+        summary, _opener = await voice_call_service.call_context(session, call, user)
+    known = _Known(fingerprint, summary, await _call_state(session, call), now)
+    _known[call.id] = known
+    return known
+
+
+async def remember(session: AsyncSession, call: VoiceCall, user: User, summary: str) -> None:
     """Keep what the call knows, given its context summary. Called when the
     call is set up, so its first turn doesn't wait for it."""
-    now = time.monotonic()
-    for call_id in [k for k, (at, _, _) in _known.items() if now - at > KNOWN_FOR_S]:
-        del _known[call_id]
-    _known[call.id] = (now, summary, await _call_state(session, call))
-
-
-def forget(call_id: uuid.UUID) -> None:
-    """A tool changed something on the call: what it knows is out of date."""
-    _known.pop(call_id, None)
+    await _work_out(session, call, user, summary)
 
 
 async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
@@ -177,11 +247,9 @@ async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
     from app.services import voice_call_service  # imports the agent's tools
 
     known = _known.get(call.id)
-    if known is None or time.monotonic() - known[0] > KNOWN_FOR_S:
-        summary, _opener = await voice_call_service.call_context(session, call, user)
-        await remember(session, call, summary)
-        known = _known[call.id]
-    _at, summary, call_state = known
+    if known is None or known.fingerprint != await _fingerprint(session, call, user):
+        known = await _work_out(session, call, user)
+    summary, call_state = known.today_context, known.call_state
     now = voice_call_service.local_now(user)
     values = {
         "user_name": user.first_name,

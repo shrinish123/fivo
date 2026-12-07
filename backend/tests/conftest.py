@@ -120,6 +120,10 @@ async def _reset_user_data() -> AsyncIterator[None]:
     # before the wipe: a write still in flight deadlocks with the TRUNCATE.
     # (Not in another fixture's teardown: this one runs first.)
     await gateway.flush()
+    # ...and so does a call's next prompt, prepared in the background.
+    from app.services import voice_llm_service
+
+    await voice_llm_service.settle()
     async with engine.begin() as conn:
         await conn.exec_driver_sql("TRUNCATE TABLE users CASCADE")
     async with async_session_factory() as session:

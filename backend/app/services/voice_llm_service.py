@@ -111,6 +111,31 @@ _NO_CALL = "Sorry, something went wrong on my side. Please try again from the Fi
 # expense twice.
 _turn_locks: weakref.WeakValueDictionary[uuid.UUID, asyncio.Lock] = weakref.WeakValueDictionary()
 
+# Prompts being worked out for calls' next turns.
+_preparing: set[asyncio.Task[None]] = set()
+
+
+def _prepare_later(call_id: uuid.UUID) -> None:
+    task = asyncio.create_task(_prepare(call_id))
+    _preparing.add(task)
+    task.add_done_callback(_preparing.discard)
+
+
+async def _prepare(call_id: uuid.UUID) -> None:
+    try:
+        async with async_session_factory() as db:
+            call, user = await voice_call_service.resolve_call(db, str(call_id))
+            await call_briefs.render(db, call, user)
+    except Exception:  # noqa: BLE001 — the next turn works it out itself
+        logger.warning("voice_llm: could not prepare the next prompt", exc_info=True)
+
+
+async def settle() -> None:
+    """Wait for prompts still being prepared (tests, shutdown)."""
+    while _preparing:
+        await asyncio.gather(*list(_preparing), return_exceptions=True)
+
+
 # Text meant for the eye that a voice would read out.
 _UNSPEAKABLE = re.compile(r"[*_#`]+|^\s*[-•]\s+", re.MULTILINE)
 
@@ -302,9 +327,10 @@ async def _turn(db: AsyncSession, asked: Asked) -> AsyncGenerator[str, None]:
         raise
     finally:
         if tools:
-            # Something on the call may have changed, even if the reply was
-            # cut off: the next turn's prompt is worked out afresh.
-            call_briefs.forget(call.id)
+            # Something on the call changed (even if the reply was cut
+            # off): work the next turn's prompt out now, while the caller
+            # listens, not when they have just spoken.
+            _prepare_later(call.id)
         logger.info(
             "voice_turn %s",
             json.dumps(

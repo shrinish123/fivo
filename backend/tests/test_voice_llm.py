@@ -646,14 +646,14 @@ def test_a_reply_that_only_asks_or_reports(reply: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_turn_without_tools_does_not_work_the_context_out_again(
+async def test_the_context_is_worked_out_only_when_something_changed(
     auth_client, monkeypatch
 ) -> None:
     """Working out what a call knows takes two dozen queries, and the
-    caller waits for them. It is done when the call is set up, kept until
-    a tool on the call changes something, and done again after that."""
-    from app.agent import call_briefs
-
+    caller waits for them. It is done when the call is set up, and again
+    only when something it was built from changed: a tool on the call
+    (done in the background, while the caller listens), or anything else,
+    like an expense added in the app."""
     client, user = auth_client
     await _make_account(client)
     call_id = await _new_call(user["id"])
@@ -686,20 +686,37 @@ async def test_a_turn_without_tools_does_not_work_the_context_out_again(
             ],
             [("text", "Auto 240. Save it?")],
             [("text", "Shall I save the auto?")],
+            [("text", "Lunch is in. Shall I save the auto?")],
             [("text", "Still there?")],
         ],
     )
     said = ["hello"]
     said += [await _say(client, call_id, said), "auto 240"]
     assert worked_out == 1  # the first turn used what was ready
-    said += [await _say(client, call_id, said), "hmm"]
-    assert worked_out == 1  # ...and so did the turn that drafted
-    said += [await _say(client, call_id, said), "one second"]
-    assert worked_out == 2  # the draft changed things: worked out afresh
-    assert "Drafted, NOT saved yet" in sent[3]["messages"][0]["content"]
+    reply = await _say(client, call_id, said)
+    await voice_llm_service.settle()
+    assert worked_out == 2  # the draft changed things: prepared for the next turn
+
+    said += [reply, "hmm"]
+    said += [await _say(client, call_id, said), "I added lunch in the app"]
+    assert worked_out == 2  # ...which used it
     assert "1. Auto 240" in sent[3]["messages"][0]["content"]
 
-    # Nothing changed since, but what is known is only kept for so long.
-    monkeypatch.setattr(call_briefs, "KNOWN_FOR_S", 0.0)
+    # Something changes outside the call: the next turn sees it.
+    account_id = (await client.get("/api/v1/accounts")).json()[0]["id"]
+    resp = await client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": account_id,
+            "amount": 250,
+            "transaction_type": "expense",
+            "merchant_name": "Lunch",
+            "occurred_at": "2026-12-07T08:00:00Z",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    said += [await _say(client, call_id, said), "you there?"]
+    assert worked_out == 3
+    # Nothing changed since: the same again costs nothing.
     await _say(client, call_id, said)
     assert worked_out == 3
