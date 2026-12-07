@@ -33,7 +33,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import gateway
-from app.agent import core, languages, surfaces
+from app.agent import call_briefs, core, languages, surfaces
 from app.agent.tools.errors import ToolError
 from app.core.database import async_session_factory
 from app.guardrails import policy
@@ -301,6 +301,10 @@ async def _turn(db: AsyncSession, asked: Asked) -> AsyncGenerator[str, None]:
         outcome = "cut_off"  # the caller spoke over the reply
         raise
     finally:
+        if tools:
+            # Something on the call may have changed, even if the reply was
+            # cut off: the next turn's prompt is worked out afresh.
+            call_briefs.forget(call.id)
         logger.info(
             "voice_turn %s",
             json.dumps(

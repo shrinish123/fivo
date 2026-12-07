@@ -640,3 +640,66 @@ def test_a_reply_that_says_it_saved(reply: str) -> None:
 )
 def test_a_reply_that_only_asks_or_reports(reply: str) -> None:
     assert not write_safety.claims_saved(reply)
+
+
+# --- what a call knows is kept between its turns ------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_turn_without_tools_does_not_work_the_context_out_again(
+    auth_client, monkeypatch
+) -> None:
+    """Working out what a call knows takes two dozen queries, and the
+    caller waits for them. It is done when the call is set up, kept until
+    a tool on the call changes something, and done again after that."""
+    from app.agent import call_briefs
+
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+
+    worked_out = 0
+    real = voice_call_service.call_context
+
+    async def counting(session, call, row):
+        nonlocal worked_out
+        worked_out += 1
+        return await real(session, call, row)
+
+    monkeypatch.setattr(voice_call_service, "call_context", counting)
+    # Setting the call up (what dialling does) has the first turn's prompt ready.
+    async with async_session_factory() as db:
+        call = await db.get(VoiceCall, uuid.UUID(call_id))
+        row = await db.get(User, uuid.UUID(user["id"]))
+        assert call is not None and row is not None
+        await voice_call_service._call_user_data(db, call, row)  # noqa: SLF001
+    assert worked_out == 1
+
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [("text", "What did you spend on?")],
+            [
+                _tool(
+                    "propose_create_transaction", {"items": [{"merchant": "Auto", "amount": 240}]}
+                )
+            ],
+            [("text", "Auto 240. Save it?")],
+            [("text", "Shall I save the auto?")],
+            [("text", "Still there?")],
+        ],
+    )
+    said = ["hello"]
+    said += [await _say(client, call_id, said), "auto 240"]
+    assert worked_out == 1  # the first turn used what was ready
+    said += [await _say(client, call_id, said), "hmm"]
+    assert worked_out == 1  # ...and so did the turn that drafted
+    said += [await _say(client, call_id, said), "one second"]
+    assert worked_out == 2  # the draft changed things: worked out afresh
+    assert "Drafted, NOT saved yet" in sent[3]["messages"][0]["content"]
+    assert "1. Auto 240" in sent[3]["messages"][0]["content"]
+
+    # Nothing changed since, but what is known is only kept for so long.
+    monkeypatch.setattr(call_briefs, "KNOWN_FOR_S", 0.0)
+    await _say(client, call_id, said)
+    assert worked_out == 3

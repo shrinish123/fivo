@@ -185,6 +185,8 @@ async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) ->
     turn (app/services/voice_llm_service.py). The rest are prompt
     variables for a Bolna agent that still runs the model itself."""
     summary, opener = await call_context(session, call, user)
+    # The call's first turn arrives seconds from now: have its prompt ready.
+    await call_briefs.remember(session, call, summary)
     return {
         "fivo_call_id": str(call.id),
         "user_name": user.first_name,
