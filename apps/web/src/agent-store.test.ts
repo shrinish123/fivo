@@ -176,8 +176,9 @@ describe("agent store reducer", () => {
     });
 
     const assistantMsg = useAgentStore.getState().messages[1];
-    expect(assistantMsg.proposal?.status).toBe("proposed");
-    expect(assistantMsg.proposal?.proposalId).toBe(
+    expect(assistantMsg.proposals).toHaveLength(1);
+    expect(assistantMsg.proposals[0].status).toBe("proposed");
+    expect(assistantMsg.proposals[0].proposalId).toBe(
       "00000000-0000-0000-0000-000000000ccc",
     );
 
@@ -210,7 +211,52 @@ describe("agent store reducer", () => {
       { amount: "229" },
     );
     const updated = useAgentStore.getState().messages[1];
-    expect(updated.proposal?.status).toBe("committed");
+    expect(updated.proposals[0].status).toBe("committed");
+  });
+
+  it("keeps every draft of a turn, and a draft sent under both events once", async () => {
+    const card = (id: string, merchant: string) => {
+      const draft = {
+        proposal_id: id,
+        kind: "transaction" as const,
+        payload: { merchant_name: merchant },
+      };
+      return [
+        { type: "card.proposal" as const, ...draft },
+        { type: "workspace.update" as const, ...draft },
+      ];
+    };
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000aaa",
+        session_id: "00000000-0000-0000-0000-000000000bbb",
+      },
+      ...card("00000000-0000-0000-0000-0000000000c1", "Chaayos"),
+      ...card("00000000-0000-0000-0000-0000000000c2", "Social"),
+      { type: "text.delta", delta: "Both drafts are ready." },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000aaa" },
+    ]);
+
+    await act(async () => {
+      await useAgentStore.getState().startTurn("chai 120 and dinner 450");
+    });
+
+    const cards = useAgentStore.getState().messages[1].proposals;
+    expect(cards.map((c) => c.payload.merchant_name)).toEqual([
+      "Chaayos",
+      "Social",
+    ]);
+
+    mockedCancel.mockResolvedValueOnce({} as never);
+    await act(async () => {
+      await useAgentStore
+        .getState()
+        .cancelProposal("00000000-0000-0000-0000-0000000000c1");
+    });
+    expect(
+      useAgentStore.getState().messages[1].proposals.map((c) => c.status),
+    ).toEqual(["cancelled", "proposed"]);
   });
 
   it("flips proposal status on cancelProposal success", async () => {
@@ -254,7 +300,7 @@ describe("agent store reducer", () => {
     });
 
     const msg = useAgentStore.getState().messages[1];
-    expect(msg.proposal?.status).toBe("cancelled");
+    expect(msg.proposals[0].status).toBe("cancelled");
     expect(mockedCancel).toHaveBeenCalledWith(
       "00000000-0000-0000-0000-000000000111",
     );

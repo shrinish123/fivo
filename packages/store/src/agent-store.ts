@@ -59,7 +59,9 @@ export interface AgentMessage {
   role: "user" | "assistant";
   content: string;
   toolSteps: ToolStep[];
-  proposal: ProposalCard | null;
+  // Every draft made in the turn, in order ("add 200 for coffee and 500
+  // for lunch" makes two).
+  proposals: ProposalCard[];
   createdAt: string;
 }
 
@@ -71,7 +73,7 @@ interface CurrentTurn {
   messageId: string | null;
   text: string;
   toolSteps: ToolStep[];
-  proposal: ProposalCard | null;
+  proposals: ProposalCard[];
   error: AgentError | null;
 }
 
@@ -98,7 +100,7 @@ function emptyTurn(userText: string): CurrentTurn {
     messageId: null,
     text: "",
     toolSteps: [],
-    proposal: null,
+    proposals: [],
     error: null,
   };
 }
@@ -135,7 +137,7 @@ function hydrateMessage(row: AgentMessageResponse): AgentMessage {
     role: row.role,
     content: row.content,
     toolSteps,
-    proposal: null,
+    proposals: [],
     createdAt: row.created_at,
   };
 }
@@ -206,7 +208,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       role: "user",
       content: trimmed,
       toolSteps: [],
-      proposal: null,
+      proposals: [],
       createdAt: new Date().toISOString(),
     };
     set((s) => ({
@@ -246,10 +248,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 }));
 
-// Mutates a proposal card in-place — could live on either the in-flight
-// `currentTurn` (if the proposal just streamed in) or on a finalized
-// `messages[]` entry (post-done). We search both and patch wherever it
-// lives. Keeps the confirm/cancel flow symmetric across the message
+// Patches one proposal card, wherever it lives: on the in-flight
+// `currentTurn` (it just streamed in) or on a finalized `messages[]`
+// entry (after done). Keeps the confirm/cancel flow symmetric across the message
 // lifecycle.
 function setProposalStatus(
   set: (
@@ -260,19 +261,19 @@ function setProposalStatus(
   proposalId: string,
   patch: Partial<Pick<ProposalCard, "status" | "error">>,
 ): void {
-  set((s) => {
-    const nextMessages = s.messages.map((m) =>
-      m.proposal && m.proposal.proposalId === proposalId
-        ? { ...m, proposal: { ...m.proposal, ...patch } }
-        : m,
-    );
-    const turn = s.currentTurn;
-    const nextTurn =
-      turn && turn.proposal && turn.proposal.proposalId === proposalId
-        ? { ...turn, proposal: { ...turn.proposal, ...patch } }
-        : turn;
-    return { messages: nextMessages, currentTurn: nextTurn };
-  });
+  const patched = (cards: ProposalCard[]): ProposalCard[] =>
+    cards.some((c) => c.proposalId === proposalId)
+      ? cards.map((c) => (c.proposalId === proposalId ? { ...c, ...patch } : c))
+      : cards;
+  set((s) => ({
+    messages: s.messages.map((m) => {
+      const next = patched(m.proposals);
+      return next === m.proposals ? m : { ...m, proposals: next };
+    }),
+    currentTurn: s.currentTurn
+      ? { ...s.currentTurn, proposals: patched(s.currentTurn.proposals) }
+      : s.currentTurn,
+  }));
 }
 
 function handleEvent(
@@ -346,19 +347,27 @@ function handleEvent(
 
     case "card.proposal":
     case "workspace.update":
-      set((s) => ({
-        currentTurn: s.currentTurn
-          ? {
-              ...s.currentTurn,
-              proposal: {
+      // The same draft arrives under both events: add it once.
+      set((s) => {
+        const turn = s.currentTurn;
+        if (!turn || turn.proposals.some((p) => p.proposalId === event.proposal_id)) {
+          return {};
+        }
+        return {
+          currentTurn: {
+            ...turn,
+            proposals: [
+              ...turn.proposals,
+              {
                 proposalId: event.proposal_id,
                 kind: event.kind,
                 payload: event.payload,
                 status: "proposed",
               },
-            }
-          : s.currentTurn,
-      }));
+            ],
+          },
+        };
+      });
       return;
 
     case "error":
@@ -384,7 +393,7 @@ function handleEvent(
         role: "assistant",
         content: turn.text,
         toolSteps: turn.toolSteps,
-        proposal: turn.proposal,
+        proposals: turn.proposals,
         createdAt: new Date().toISOString(),
       };
       set((s) => ({
