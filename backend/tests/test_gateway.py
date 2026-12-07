@@ -657,8 +657,7 @@ def test_every_route_has_a_second_provider_to_fall_back_to() -> None:
     for route in CATALOGUE.routes.values():
         providers = {CATALOGUE.targets[e.target].provider for e in route.entries}
         assert len(route.entries) >= 2, route.id
-        if route.id != "chat.light":
-            assert len(providers) >= 2, f"{route.id} depends on one provider"
+        assert len(providers) >= 2, f"{route.id} depends on one provider"
 
 
 async def test_a_target_can_use_its_own_adapter() -> None:

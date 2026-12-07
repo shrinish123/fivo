@@ -2,36 +2,56 @@
 the Fivo design board).
 
 A surface (chat today, voice calls later) hands the core a :class:`Turn`
-and its :class:`Surface` settings. The core builds the prompt, runs model
-rounds through the gateway and tools from the registry, applies write
-safety, and yields :data:`Event` values. The surface turns those into its
+and its :class:`Surface` settings. The core checks the message with the
+guards (:mod:`app.guardrails`), builds the prompt, runs model rounds
+through the gateway and tools from the registry, checks the reply, and
+yields :data:`Event` values. The surface turns those into its
 own wire format and stores the conversation.
 
 One round streams the model's text and returns any tool calls; a round
 without tool calls is the reply. A round's tool calls run one after another
 and feed the next round. A propose_* result becomes a draft (a confirmation
 card in chat) at once.
+
+Guards, in order (design D2.6):
+
+1. Rules decide most messages with no model call. "Who made you?" and
+   prompt injection get a scripted line and the model is never called.
+2. A message the rules can't place goes to the classifier, which runs
+   alongside the first model round. Nothing is shown and no tool runs
+   until its verdict is in, or the surface's wait is over (then the turn
+   passes). An off-topic or unsafe verdict replaces the reply with a
+   scripted line.
+3. The reply is released a sentence at a time, each one checked by the
+   identity filter. On a turn that asks for a change, the whole round is
+   held for the write-safety check first.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass
+from contextlib import aclosing
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import gateway
-from app.agent import tool_registry, tool_routing, write_guard
+from app.agent import tool_registry, tool_routing
 from app.agent.tool_schemas import tool_definitions
 from app.core import llm_usage
+from app.guardrails import Verdict, classifier, identity, policy, rules, write_safety
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+# One line per turn: what the guards made of the message and what they did.
+guard_log = logging.getLogger("fivo.guard")
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +81,10 @@ class Surface:
     temperature: float
     prompt: Callable[[AsyncSession, Turn], Awaitable[str]]
     tools: Callable[[Turn], list[str]]
+    # How long, from the start of the turn, the reply may wait for the
+    # guards' classifier. The model's first sentence is rarely ready
+    # sooner, so this adds little or no delay. After it, the turn passes.
+    guard_wait_s: float = 1.2
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +133,11 @@ class TurnRecord:
     tool_uses: list[dict[str, Any]]
     tool_results: list[dict[str, Any]]
     proposal_ids: list[str]  # every draft made this turn, in order
+    # What the input check made of the message (None: the turn failed
+    # before it was settled), and what the guards did about it:
+    # release | identity | redirect | refuse.
+    verdict: Verdict | None = None
+    guard_action: str = "release"
 
 
 @dataclass(frozen=True)
@@ -166,6 +195,7 @@ _STEP_LABELS = {
 async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGenerator[Event, None]:
     """Run one turn and yield its events. Always ends with :class:`TurnDone`,
     or with :class:`TurnError` when the turn could not be answered."""
+    started = time.monotonic()
     tool_uses: list[dict[str, Any]] = []
     tool_results: list[dict[str, Any]] = []
     proposal_ids: list[str] = []
@@ -179,15 +209,89 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
     prefer: str | None = None
     # Write safety: on a turn that asks for a change, hold the reply back
     # until it's checked against what was actually drafted.
-    guard_writes = write_guard.wants_change(turn.text)
+    guard_writes = write_safety.wants_change(turn.text)
     nudged = False
+
+    # The conversation before this turn's message.
+    before = (
+        turn.history[:-1]
+        if turn.history[-1:] and turn.history[-1]["role"] == "user"
+        else turn.history
+    )
+    language = policy.language_of(turn.text)
+    # Input check. The rules answer at once; otherwise the classifier
+    # starts now and its verdict is collected by settle().
+    verdict: Verdict | None = rules.check(turn.text)
+    classifying: asyncio.Task[Verdict] | None = None
+    if verdict is None:
+        classifying = asyncio.create_task(
+            classifier.classify(
+                policy.last_agent_line(before),
+                turn.text,
+                user_id=str(turn.user.id),
+                turn_id=turn_id,
+            )
+        )
+    # A scripted line that replaces the model's reply, once decided.
+    guard_action: policy.Action = "release"
+    # Names the reply may repeat: the user brought them up (a merchant),
+    # or a tool result did.
+    allowed = identity.names_in(
+        " ".join([turn.text, *(m["content"] for m in turn.history if m["role"] == "user")])
+    )
+    reply_filter = identity.ReplyFilter(allowed, policy.IDENTITY[language])
+
+    async def settle() -> policy.Action:
+        """What to do about the message, waiting for the classifier if it
+        is still running and the surface's wait isn't over."""
+        nonlocal verdict, classifying
+        if verdict is None:
+            assert classifying is not None
+            left = surface.guard_wait_s - (time.monotonic() - started)
+            try:
+                verdict = await asyncio.wait_for(classifying, timeout=max(left, 0.0))
+            except TimeoutError:
+                verdict = classifier.TIMED_OUT
+            classifying = None
+        return policy.action_for(verdict)
 
     def spaced(text: str) -> str:
         if pieces and text and not pieces[-1][-1:].isspace() and not text[:1].isspace():
             return " " + text
         return text
 
+    def record() -> TurnRecord:
+        guard_log.info(
+            "guard_verdict %s",
+            json.dumps(
+                {
+                    "surface": surface.name,
+                    "user_id": str(turn.user.id),
+                    "turn_id": turn_id,
+                    **(asdict(verdict) if verdict else {"label": None}),
+                    "action": guard_action,
+                    "identity_swaps": reply_filter.replaced,
+                    "ms": round((time.monotonic() - started) * 1000),
+                }
+            ),
+        )
+        return TurnRecord(
+            "".join(pieces).strip() or "(no response)",
+            tool_uses,
+            tool_results,
+            proposal_ids,
+            verdict,
+            guard_action,
+        )
+
     try:
+        if verdict is not None and (guard_action := policy.action_for(verdict)) != "release":
+            # The rules settled it: the model is not called at all.
+            pieces.append(policy.scripted_reply(guard_action, language, before))
+            yield TextDelta(pieces[0])
+            yield TurnDone(record())
+            return
+
         tool_names = surface.tools(turn)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": await surface.prompt(db, turn)},
@@ -222,22 +326,40 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     # still move to another target.
                     failover_after_text=hold,
                 )
-                async for kind, value in gateway.stream(req, stub_text=f"[dev-stub] {last_user}"):
-                    if kind == "text":
-                        if not hold:
-                            if not round_text:
-                                value = spaced(value)
-                            yield TextDelta(value)
-                        round_text.append(value)
-                    elif kind == "reset":
-                        round_text = []  # held text from a target that failed
-                    elif kind == "tool_calls":
-                        calls = value
-                    elif kind == "done" and value.target != "stub":
-                        prefer = value.target
+                async with aclosing(
+                    gateway.stream(req, stub_text=f"[dev-stub] {last_user}")
+                ) as events:
+                    async for kind, value in events:
+                        if kind == "text":
+                            round_text.append(value)
+                            if hold:
+                                continue
+                            # A finished sentence may go out once the
+                            # input verdict is in.
+                            ready = reply_filter.feed(value)
+                            if not ready:
+                                continue
+                            guard_action = await settle()
+                            if guard_action != "release":
+                                break  # the round is dropped, unread
+                            ready = spaced(ready)
+                            pieces.append(ready)
+                            yield TextDelta(ready)
+                        elif kind == "reset":
+                            round_text = []  # held text from a target that failed
+                            reply_filter.reset()
+                        elif kind == "tool_calls":
+                            calls = value
+                        elif kind == "done" and value.target != "stub":
+                            prefer = value.target
+                # Nothing is shown and no tool runs before the verdict.
+                if guard_action == "release":
+                    guard_action = await settle()
+                if guard_action != "release":
+                    break
                 text = "".join(round_text)
                 drafts = any(_tool_name(c["name"]).startswith("propose_") for c in calls)
-                if hold and not drafts and write_guard.claims_change(text):
+                if hold and not drafts and write_safety.claims_change(text):
                     # Claimed a change with no draft behind it.
                     logger.warning("agent claimed a change with no draft (target %s)", prefer)
                     if calls:
@@ -245,15 +367,17 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     elif not nudged and not last_round:
                         nudged = True
                         messages.append({"role": "assistant", "content": text})
-                        messages.append(write_guard.NUDGE)
+                        messages.append(write_safety.NUDGE)
                         continue
                     else:
-                        text = write_guard.SAFE_REPLY
-                if hold and text:
-                    text = spaced(text)
-                    yield TextDelta(text)
-                if text:
-                    pieces.append(text)
+                        text = write_safety.SAFE_REPLY
+                # What the round has left to show: all of a held round, or
+                # the last sentence of a streamed one. Checked like the rest.
+                rest = (reply_filter.feed(text) if hold else "") + reply_filter.flush()
+                if rest:
+                    rest = spaced(rest)
+                    pieces.append(rest)
+                    yield TextDelta(rest)
                 if not calls:
                     break
                 if last_round:
@@ -327,6 +451,10 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                             ok=bool(result.get("ok")),
                             data={k: v for k, v in result.items() if k not in {"ok", "summary"}},
                         )
+                    # A name a tool result carries (a merchant) may be repeated.
+                    allowed |= identity.names_in(
+                        json.dumps(result, default=str, ensure_ascii=False)
+                    )
                     model_view = result
                     if result.get("ok") and result.get("proposal_id"):
                         # The draft comes straight from the tool result, so
@@ -352,18 +480,23 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
         except gateway.GatewayError:
             # A card is already on screen; failing the turn here would lose
             # the reply's record and leave the card without its message.
-            # The card says it all, so a stock line ends the reply. Text the
-            # failed round already showed stays part of it.
+            # The card says it all, so a stock line ends the reply. Sentences
+            # already shown stay part of it.
             if not proposal_ids:
                 raise
             logger.warning("reply failed after a proposal; using stock reply")
-            if round_text:
-                pieces.append("".join(round_text))
+            # The sentence the failed round was in the middle of was never
+            # shown: drop it.
+            reply_filter.reset()
             fallback = spaced(PROPOSAL_FALLBACK_REPLY)
             pieces.append(fallback)
             yield TextDelta(fallback)
 
-        final_text = "".join(pieces).strip() or "(no response)"
+        if guard_action != "release":
+            # The classifier's verdict came in before anything was shown or
+            # any tool ran: the scripted line is the whole reply.
+            pieces[:] = [policy.scripted_reply(guard_action, language, before)]
+            yield TextDelta(pieces[0])
     except gateway.QuotaExhausted:
         # User-safe message only. Raw upstream body (org ids, billing
         # URLs, etc.) stays in server logs.
@@ -392,8 +525,11 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
         logger.exception("agent turn unexpected failure")
         yield TurnError("internal", "Something went wrong. Please try again.", True)
         return
+    finally:
+        if classifying is not None:
+            classifying.cancel()
 
-    yield TurnDone(TurnRecord(final_text, tool_uses, tool_results, proposal_ids))
+    yield TurnDone(record())
 
 
 # ---------------------------------------------------------------------------

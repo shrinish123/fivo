@@ -6,8 +6,8 @@ screen; nothing is saved until the user taps Save. A model can still
 gpt-oss-20b did exactly that in the tool-description eval of 30 Nov 2026.
 Prompt rules don't prevent it, so this check runs in code.
 
-On a turn that asks for a change, the agent loop holds the reply back
-until no draft exists yet and the reply is checked. If the reply claims a
+On a turn that asks for a change, the agent core holds the reply back
+while no draft exists yet, so it can be checked. If the reply claims a
 change (or a draft) and no propose_* tool succeeded this turn, the model
 gets one nudge to actually draft it; if it claims again, the user gets
 ``SAFE_REPLY`` instead.
@@ -59,7 +59,22 @@ SAFE_REPLY = (
 )
 
 
+# A question about what is already there ("what did I just add?", "did
+# you save it?") is not a request to change anything, though it uses the
+# same verbs. A polite request ("can you add...") still is one, and so is
+# anything with an amount in it.
+_ASKS_ABOUT_STATE = re.compile(
+    r"^\W*((and|so|but|also|ok|okay|hey|wait|um+|uh+|accha|acha|aur|toh)\W+)*"
+    r"(what|which|when|where|who|why|how|did|do|does|have|has|is|are|was|were"
+    r"|kya|kab|kahan|kaun|kitn[aei]|क्या|कब|कहाँ|कहां|कौन|कितन[ाेी])\b",
+    re.IGNORECASE,
+)
+_AMOUNT = re.compile(r"\b\d{2,}\b")
+
+
 def wants_change(user_text: str) -> bool:
+    if _ASKS_ABOUT_STATE.search(user_text) and not _AMOUNT.search(user_text):
+        return False
     return bool(_WRITE_INTENT.search(user_text))
 
 

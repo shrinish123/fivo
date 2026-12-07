@@ -129,11 +129,15 @@ ROUTES = {
             time_budget_s=20,
             max_attempts=5,
         ),
+        # The guards' classifier (app/guardrails/classifier.py): one short
+        # JSON label per message. One attempt per target and a short
+        # budget: the agent core stops waiting after about a second.
         Route(
-            "chat.light",
-            CHAT,
+            "guard.classify",
+            JSON,
             (RouteEntry("groq/gpt-oss-20b"), RouteEntry("gemini/flash-lite")),
-            time_budget_s=15,
+            time_budget_s=4,
+            max_attempts=2,
         ),
         # Voice-note intent and insights. Eval 7 Dec (5 intents + insights,
         # the app's own prompts): all five pass.
