@@ -721,3 +721,65 @@ async def test_cloudflare_run_transcribes(monkeypatch) -> None:
     assert seen["body"]["audio"] == "UklGRg=="
     assert end.text == "I spent 250."
     assert end.extra == {"language": "en", "duration": 3.4}
+
+
+# --- calls the caller walks away from ----------------------------------------------
+
+
+async def test_a_stream_dropped_part_way_is_still_recorded_and_counted() -> None:
+    """A guard that replaces the reply stops reading the model's stream.
+    The provider was called all the same: the attempt goes to the ledger
+    as abandoned, with estimated tokens, and counts toward the daily cap."""
+    from contextlib import aclosing
+
+    records: list[Any] = []
+    cat = _catalogue("a")
+    gw = _gw(
+        Script({"a": [[("text", "Why did the cat "), ("text", "sit on the laptop?")]]}),
+        cat,
+        records,
+    )
+
+    async with aclosing(gw.stream(_req(stream=True))) as events:
+        async for kind, _value in events:
+            if kind == "text":
+                break  # the caller has seen enough
+
+    assert [(r.outcome, r.target) for r in records] == [("abandoned", "a")]
+    att = records[0]
+    assert att.usage.tokens_in > 0 and att.usage.tokens_out == len("Why did the cat ") // 4
+    assert att.cost > 0
+    today = await gw.health.today("a")
+    assert today["requests"] == 1 and today["spend_usd"] > 0
+
+
+async def test_a_stream_read_to_the_end_is_recorded_once() -> None:
+    from contextlib import aclosing
+
+    records: list[Any] = []
+    gw = _gw(Script({"a": [[("text", "All of it.")]]}), _catalogue("a"), records)
+
+    async with aclosing(gw.stream(_req(stream=True))) as events:
+        async for kind, _value in events:
+            if kind == "done":
+                break  # closing after the result must not count it again
+
+    assert [r.outcome for r in records] == ["ok"]
+
+
+async def test_a_cancelled_call_is_still_recorded() -> None:
+    """The guards stop waiting for a slow classifier by cancelling it."""
+    import asyncio
+
+    records: list[Any] = []
+
+    class Slow(Script):
+        async def complete(self, provider, target, creds, req, timeout):  # noqa: ANN001
+            await asyncio.sleep(5)
+            return await super().complete(provider, target, creds, req, timeout)
+
+    gw = _gw(Slow({"a": [[("text", "late")]]}), _catalogue("a"), records)
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(gw.complete(_req()), timeout=0.05)
+
+    assert [(r.outcome, r.usage.tokens_out) for r in records] == [("abandoned", 0)]

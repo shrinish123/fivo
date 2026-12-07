@@ -70,12 +70,25 @@ _ASKS_ABOUT_STATE = re.compile(
     re.IGNORECASE,
 )
 _AMOUNT = re.compile(r"\b\d{2,}\b")
+# ...unless the question is a way of asking for the change: "is it
+# possible to pause my Netflix?", "kya aap ise delete kar sakte ho?".
+_REQUEST_FORM = re.compile(
+    r"\b(can|could|would|will|won't|shall)\s+(you|u|we|i)\b|\bis\s+it\s+possible\b"
+    r"|\bare\s+you\s+able\b|\bwhy\s+(don't|dont|not|can't|cant)\b|\bhow\s+about\b"
+    r"|\bplease\b|\b(do|would)\s+you\s+mind\b|\bi\s+(want|need|would\s+like|'d\s+like)\b"
+    r"|\bkar\s*(sakte|sakti|sakta|do|de|dena|dijiye|doge|dogi)\b|\bkya\s+aap\b[^?]*\bkar\b"
+    r"|कर\s*(सकते|सकती|सकता|दो|दे|देना|दीजिए)",
+    re.IGNORECASE,
+)
 
 
 def wants_change(user_text: str) -> bool:
-    if _ASKS_ABOUT_STATE.search(user_text) and not _AMOUNT.search(user_text):
-        return False
-    return bool(_WRITE_INTENT.search(user_text))
+    asks_about_state = (
+        _ASKS_ABOUT_STATE.search(user_text)
+        and not _AMOUNT.search(user_text)
+        and not _REQUEST_FORM.search(user_text)
+    )
+    return not asks_about_state and bool(_WRITE_INTENT.search(user_text))
 
 
 def claims_change(reply: str) -> bool:

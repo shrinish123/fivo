@@ -234,11 +234,11 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
         )
     # A scripted line that replaces the model's reply, once decided.
     guard_action: policy.Action = "release"
-    # Names the reply may repeat: the user brought them up (a merchant),
-    # or a tool result did.
-    allowed = identity.names_in(
-        " ".join([turn.text, *(m["content"] for m in turn.history if m["role"] == "user")])
-    )
+    # Names the reply may repeat because they are already in the
+    # conversation: the user brought them up (a merchant), an earlier reply
+    # did (it was checked when shown), or, below, the prompt's data blocks
+    # and this turn's tool results do.
+    allowed = identity.names_in(" ".join([turn.text, *(m["content"] for m in turn.history)]))
     reply_filter = identity.ReplyFilter(allowed, policy.IDENTITY[language])
 
     async def settle() -> policy.Action:
@@ -293,10 +293,10 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
             return
 
         tool_names = surface.tools(turn)
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": await surface.prompt(db, turn)},
-            *turn.history,
-        ]
+        prompt = await surface.prompt(db, turn)
+        # A merchant in the prompt's month snapshot or draft list.
+        allowed |= identity.names_in(prompt)
+        messages: list[dict[str, Any]] = [{"role": "system", "content": prompt}, *turn.history]
         try:
             # The extra last round asks for an answer, so a turn that used up
             # its rounds still ends with one. (Not via tool_choice "none":

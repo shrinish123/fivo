@@ -623,13 +623,15 @@ async def test_commit_expired_proposal_rejected(auth_client) -> None:
 # --- P5 distribute proposal lifecycle ---------------------------------------
 
 
-async def _make_transaction(client, account_id: str, *, amount: float = 60000) -> str:
+async def _make_transaction(
+    client, account_id: str, *, amount: float = 60000, merchant: str = "Apple Store"
+) -> str:
     """Create a real expense transaction we can distribute."""
     resp = await client.post(
         "/api/v1/transactions",
         json={
             "account_id": account_id,
-            "merchant_name": "Apple Store",
+            "merchant_name": merchant,
             "amount": amount,
             "transaction_type": "expense",
             "payment_method": "card",
@@ -2510,3 +2512,68 @@ async def test_agent_knows_what_became_of_earlier_drafts(auth_client, monkeypatc
     prompt = sent[0]["messages"][0]["content"]
     assert "DRAFTS SO FAR IN THIS CONVERSATION" in prompt
     assert "Subway · expense · 250.00: saved" in prompt
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_may_repeat_a_merchant_from_an_earlier_reply(
+    auth_client, monkeypatch
+) -> None:
+    """The user never typed the name: it came from a tool result two turns
+    ago and the reply that named it. A later answer may still use it."""
+    client, _ = auth_client
+    account_id = await _make_account(client)
+    await _make_transaction(client, account_id, amount=1999, merchant="ChatGPT Plus")
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("list_transactions", {})],
+            [("text", "You have one: ChatGPT Plus, ₹1,999.")],
+        ],
+    )
+    first = await client.post("/api/v1/agent/messages", json={"content": "show my transactions"})
+    assert _text(first.text) == "You have one: ChatGPT Plus, ₹1,999."
+    session_id = _events(first.text)[0][1]["session_id"]
+
+    _script_rounds(monkeypatch, [[("text", "ChatGPT Plus is ₹1,999 a month.")]])
+    second = await client.post(
+        "/api/v1/agent/messages",
+        json={"content": "how much is that one again?", "session_id": session_id},
+    )
+    assert _text(second.text) == "ChatGPT Plus is ₹1,999 a month."
+
+
+@pytest.mark.asyncio
+async def test_agent_sees_a_saved_draft_as_it_was_saved_edits_included(
+    auth_client, monkeypatch
+) -> None:
+    client, _ = auth_client
+    await _make_account(client)
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("propose_create_transaction", {"merchant": "Subway", "amount": 250})],
+            [("text", "The Subway draft is ready to review.")],
+        ],
+    )
+    first = await client.post("/api/v1/agent/messages", json={"content": "log 250 for Subway"})
+    events = _events(first.text)
+    session_id = events[0][1]["session_id"]
+    proposal_id = next(d["proposal_id"] for n, d in events if n == "card.proposal")
+    # The user changes the amount on the card, then saves.
+    commit = await client.post(
+        f"/api/v1/agent/proposals/{proposal_id}/commit", json={"edits": {"amount": "300.00"}}
+    )
+    assert commit.status_code == 200, commit.text
+
+    sent = _script_rounds(monkeypatch, [[("text", "You added ₹300 at Subway.")]])
+    await client.post(
+        "/api/v1/agent/messages",
+        json={"content": "what did I just add?", "session_id": session_id},
+    )
+    prompt = sent[0]["messages"][0]["content"]
+    assert "Subway · expense · 300.00: saved" in prompt
+    assert "250.00" not in prompt
+    # The card in the history shows the saved amount too.
+    history = (await client.get(f"/api/v1/agent/sessions/{session_id}/messages")).json()
+    saved = history["messages"][1]["proposals"][0]
+    assert (saved["status"], saved["payload"]["amount"]) == ("committed", "300.00")

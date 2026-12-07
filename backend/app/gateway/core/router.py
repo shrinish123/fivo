@@ -3,6 +3,8 @@ over on a 429, 5xx, timeout or empty reply, and record every attempt."""
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -23,7 +25,7 @@ from .errors import (
     Unavailable,
 )
 from .health import Health, seconds_to_utc_midnight
-from .types import Attempt, Request, Result
+from .types import Attempt, Request, Result, Usage
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +131,8 @@ class Gateway:
                 since = time.monotonic()
                 first: int | None = None
                 shown = False
+                out_chars = 0
+                recorded = False  # the attempt is in the ledger
                 try:
                     end: AdapterEnd | None = None
                     try:
@@ -143,6 +147,7 @@ class Gateway:
                                 if first is None:
                                     first = _ms(since)
                                 shown = True
+                                out_chars += len(value)
                                 yield ("text", value)
                             elif kind == "end":
                                 end = value
@@ -153,6 +158,7 @@ class Gateway:
                         att = await self._ok(
                             req, provider, target, end, n, since, first, "tool_use_recovered"
                         )
+                        recorded = True
                         attempts.append(att)
                         yield ("tool_calls", end.tool_calls)
                         yield ("done", self._result(end, att, attempts))
@@ -161,11 +167,21 @@ class Gateway:
                         raise self._classify(exc) from exc
                     assert end is not None
                     att = await self._ok(req, provider, target, end, n, since, first, "ok")
+                    recorded = True
                     attempts.append(att)
                     if end.tool_calls:
                         yield ("tool_calls", end.tool_calls)
                     yield ("done", self._result(end, att, attempts))
                     return
+                except (GeneratorExit, asyncio.CancelledError):
+                    # The caller stopped reading (a guard replaced the
+                    # reply, or the client went away). The provider was
+                    # still called: it counts.
+                    if not recorded:
+                        await asyncio.shield(
+                            self._abandoned(req, provider, target, n, since, first, out_chars)
+                        )
+                    raise
                 except _Outcome as o:
                     att = await self._failed(req, provider, target, o, n, since, first, state)
                     attempts.append(att)
@@ -220,6 +236,11 @@ class Gateway:
                     att = await self._ok(req, provider, target, end, n, since, None, "ok")
                     attempts.append(att)
                     return self._result(end, att, attempts)
+                except asyncio.CancelledError:
+                    # The caller stopped waiting (the guards' classifier
+                    # ran out of time). The provider was still called.
+                    await asyncio.shield(self._abandoned(req, provider, target, n, since, None, 0))
+                    raise
                 except _Outcome as o:
                     attempts.append(
                         await self._failed(req, provider, target, o, n, since, None, state)
@@ -288,6 +309,40 @@ class Gateway:
             logger.warning("gateway health update failed", exc_info=True)
         await self._emit(req, att)
         return att
+
+    async def _abandoned(
+        self,
+        req: Request,
+        provider: Provider,
+        target: Target,
+        n: int,
+        since: float,
+        first: int | None,
+        out_chars: int,
+    ) -> None:
+        """Account for a call the caller walked away from. The provider
+        never reported usage, so tokens are estimated at four characters
+        each: enough for the daily caps and the ledger to see the call."""
+        sent = json.dumps([req.messages, req.tools or []], default=str, ensure_ascii=False)
+        usage = Usage(tokens_in=len(sent) // 4, tokens_out=out_chars // 4)
+        cost, list_cost = price(target, usage.tokens_in, usage.tokens_out)
+        att = Attempt(
+            target=target.id,
+            provider=provider.id,
+            model=target.model,
+            attempt=n,
+            outcome="abandoned",
+            latency_ms=_ms(since),
+            first_token_ms=first,
+            usage=usage,
+            cost=cost,
+            list_cost=list_cost,
+        )
+        try:
+            await self.health.count(target.id, cost)
+        except Exception:  # noqa: BLE001 - health must never fail a call
+            logger.warning("gateway health update failed", exc_info=True)
+        await self._emit(req, att)
 
     async def _failed(
         self,

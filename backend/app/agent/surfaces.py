@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, date, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +17,6 @@ from app.agent import tool_routing
 from app.agent.core import Surface, Turn
 from app.agent.system_prompt import UserContext, agent_prompt
 from app.models.agent_proposal import AgentProposal
-from app.models.chat import ChatMessage
 from app.services import analytics_service
 
 logger = logging.getLogger(__name__)
@@ -94,6 +94,28 @@ _DRAFT_STATES = {
 MAX_DRAFTS_IN_PROMPT = 8
 
 
+def _describe(kind: str, payload: dict[str, Any]) -> str:
+    """One line for a draft, from its payload as it stands now: a saved
+    draft's payload holds what was saved, the user's edits included."""
+    p = payload
+    op = str(p.get("op", "create"))
+    if kind == "transaction":
+        what = {"update": "edit to ", "delete": "delete "}.get(op, "")
+        return f"{what}{p.get('merchant_name')} · {p.get('transaction_type')} · {p.get('amount')}"
+    if kind == "recurring":
+        return f"recurring {p.get('merchant_name')} · {p.get('amount')} · {p.get('frequency')}"
+    if kind == "budget":
+        return f"budget {p.get('category_name')} · {p.get('amount')} · {p.get('period')}"
+    if kind == "distribute":
+        if op == "clear":
+            return f"undo spreading {p.get('merchant_name')}"
+        return f"spread {p.get('merchant_name')} · {p.get('total')} over {p.get('months')} months"
+    if kind == "audit":
+        names = ", ".join(str(i.get("merchant")) for i in p.get("items") or [])
+        return f"{op} recurring payments: {names}"
+    return kind
+
+
 async def _drafts_so_far(db: AsyncSession, session_id: uuid.UUID) -> str:
     """What became of the drafts made earlier in this conversation. The
     history the model sees has only what was said, so without this it
@@ -112,28 +134,9 @@ async def _drafts_so_far(db: AsyncSession, session_id: uuid.UUID) -> str:
     )
     if not drafts:
         return ""
-    # Each draft's one-line summary is in the tool trace of its reply.
-    replies = (
-        (
-            await db.execute(
-                select(ChatMessage).where(
-                    ChatMessage.id.in_([d.message_id for d in drafts if d.message_id])
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    summaries: dict[str, str] = {}
-    for reply in replies:
-        for traced in reply.tool_results or []:
-            result = traced.get("result") or {}
-            if result.get("proposal_id") and result.get("summary"):
-                summaries[str(result["proposal_id"])] = str(result["summary"])
     now = datetime.now(UTC)
     lines = []
     for d in reversed(drafts):  # oldest first
         state = "expired" if d.status == "proposed" and d.expires_at <= now else d.status
-        what = summaries.get(str(d.id), f"Drafted {d.kind}").removeprefix("Drafted ")
-        lines.append(f"- {what}: {_DRAFT_STATES.get(state, state)}")
+        lines.append(f"- {_describe(d.kind, d.payload)}: {_DRAFT_STATES.get(state, state)}")
     return "DRAFTS SO FAR IN THIS CONVERSATION (oldest first)\n" + "\n".join(lines)

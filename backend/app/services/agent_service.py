@@ -355,6 +355,9 @@ async def commit_proposal(
     else:
         raise ValueError(f"Unsupported proposal kind: {proposal.kind!r}")
 
+    # The draft now reads as what was saved, edits included: the card in
+    # the history and the agent's "what did I just add?" both use it.
+    proposal.payload = payload
     proposal.status = "committed"
     proposal.committed_at = now
     await session.flush()

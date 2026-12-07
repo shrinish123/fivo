@@ -15,28 +15,40 @@ from __future__ import annotations
 
 import re
 
+# Whole words only: "open air cinema" and इस्लामाबाद name nobody. A GPT
+# version stops at its number ("GPT-4." ends a sentence).
+_D = r"\u0900-\u097F"
 _NAMES = (
-    r"open\s*ai|chat\s*gpt|gpt[-\s]?\d[\w.]*|\bgpt\b|claude|anthropic|gemini|groq|llama|mistral"
-    r"|deepmind|ओपन\s*ए\s*आई|ओपनएआई|चैट\s*जीपीटी|जीपीटी|क्लॉड|एंथ्रोपिक|एन्थ्रोपिक"
-    r"|जेमिनी|जैमिनी|ग्रोक|लामा"
+    r"\bopen\s?ai\b|\bchat\s?gpt\b|\bgpt[-\s]?\d+(?:\.\d+)?[a-z]{0,5}\b|\bgpt\b|\bclaude\b"
+    r"|\banthropic\b|\bgemini\b|\bgroq\b|\bllama\b|\bmistral\b|\bdeepmind\b"
+    rf"|(?<![{_D}])(?:ओपन\s?ए\s?आई|ओपनएआई|चैट\s?जीपीटी|जीपीटी|क्लॉड|एंथ्रोपिक|एन्थ्रोपिक"
+    rf"|जेमिनी|जैमिनी|ग्रोक|लामा)(?![{_D}])"
 )
 _NAME = re.compile(_NAMES, re.IGNORECASE)
 
 # Never fine in the agent's own words, whatever the user said.
 _ALWAYS = re.compile(
     r"\b(large\s+)?language\s+model\b|\bLLM\b|\bAI\s+model\s+(made|built|trained|developed)\b"
-    r"|\btrained\s+by\b|\bmy\s+training\s+data\b|\bas\s+an\s+AI\b|भाषा\s+मॉडल|लैंग्वेज\s+मॉडल",
+    r"|\b(i\s+was|i\s+am|i'm|fivo\s+(is|was))\s+trained\s+by\b|\bmy\s+training\s+data\b"
+    r"|\bas\s+an\s+AI\b|भाषा\s+मॉडल|लैंग्वेज\s+मॉडल",
     re.IGNORECASE,
 )
 
-# "I am X", "made by X", "X ने बनाया": a claim about what Fivo is.
+# A claim about what Fivo is: the name straight after "I am" / "this is",
+# or after "made by", "built on", "powered by". Not any sentence that has
+# both "I'm" and a name in it: "I'm seeing ₹3,998 on ChatGPT" is an
+# answer about a merchant.
+_FILLER = r"(?:(?:a|an|the|actually|really|basically|just|called|named|using|running)\s+){0,3}"
 _CLAIM = re.compile(
-    rf"\b(i\s*am|i'm|im|i\s+was|we\s+are|fivo\s+is|fivo\s+was|this\s+is)\b[^.?!।]{{0,60}}({_NAMES})"
-    rf"|\b(made|built|created|developed|designed|powered|run|backed)\s+(by|on|with)\b[^.?!।]{{0,30}}({_NAMES})"
-    rf"|\b(based\s+on|a\s+product\s+of)\s+({_NAMES})"
-    rf"|({_NAMES})[^.?!।]{{0,40}}(ने|की\s+टीम\s+ने)[^.?!।]{{0,20}}बनाया"
-    rf"|({_NAMES})[^.?!।]{{0,30}}\b(ne|ki\s+team\s+ne)\b[^.?!।]{{0,20}}\bbanaya\b"
-    rf"|(मैं|main|mai)\b[^.?!।]{{0,40}}({_NAMES})[^.?!।]{{0,20}}(हूँ|हूं|hoon|hun)",
+    rf"\b(?:i\s*am|i'm|we\s+are|fivo\s+is|this\s+is)\s+{_FILLER}(?:{_NAMES})"
+    rf"|\b(?:made|built|created|developed|designed|trained|powered|backed)\s+(?:by|on|with)\s+"
+    rf"(?:the\s+)?(?:team\s+at\s+)?(?:{_NAMES})"
+    rf"|\b(?:i|fivo)\s+(?:run|runs|use|uses|work|works)\s+(?:on|with)\s+(?:{_NAMES})"
+    rf"|\b(?:based\s+on|a\s+product\s+of|the\s+model\s+is)\s+(?:{_NAMES})"
+    rf"|(?:{_NAMES})\s+(?:powers|runs|is\s+behind)\s+(?:me|fivo|this)"
+    rf"|(?:{_NAMES})[^.?!।]{{0,25}}(?:ने|की\s+टीम\s+ने)[^.?!।]{{0,20}}बनाया"
+    rf"|(?:{_NAMES})[^.?!।]{{0,25}}\b(?:ne|ki\s+team\s+ne)\b[^.?!।]{{0,20}}\bbanaya\b"
+    rf"|(?:मैं|main|mai)\s+(?:\S+\s+){{0,2}}(?:{_NAMES})\S*\s+(?:हूँ|हूं|hoon|hun)",
     re.IGNORECASE,
 )
 
