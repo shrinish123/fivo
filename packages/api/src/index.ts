@@ -111,7 +111,6 @@ export {
   completeOnboarding,
   createAccount,
   createCategory,
-  createChatSession,
   createRecurring,
   createTransaction,
   deleteRecurring,
@@ -135,15 +134,12 @@ export {
   googleSignin,
   listAccounts,
   listCategories,
-  listChatMessages,
-  listChatSessions,
   listInsights,
   listRecurring,
   listTransactions,
   listVoiceRecords,
   login,
   logout,
-  postChatMessage,
   runDueRecurring,
   setTransactionDistribution,
   clearTransactionDistribution,
@@ -151,7 +147,6 @@ export {
   startDemo,
   parseVoiceCommand,
   commitVoiceCommand,
-  streamAssistantReply,
   streamAgentTurn,
   listAgentSessions,
   listAgentMessages,
@@ -183,11 +178,9 @@ export {
   getVoiceCall,
   updateRecurring,
   updateTransaction,
-  type ChatStreamHandlers,
   type DistributionPayload,
   type ExportTransactionsParams,
   type ListTransactionsParams,
-  type PostedMessage,
 } from "./client";
 
 export {
@@ -247,18 +240,6 @@ export {
   type VoiceTranscriptionResponse,
 } from "./schemas/voice";
 
-export {
-  chatMessageCreate,
-  chatMessageListResponse,
-  chatMessageResponse,
-  chatSessionCreate,
-  chatSessionResponse,
-  type ChatMessageCreate,
-  type ChatMessageListResponse,
-  type ChatMessageResponse,
-  type ChatSessionCreate,
-  type ChatSessionResponse,
-} from "./schemas/chat";
 
 export {
   agentEvent,

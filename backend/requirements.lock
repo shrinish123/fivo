@@ -191,8 +191,6 @@ packaging==26.3
     #   langsmith
 passlib==1.9.5
     # via fivo-backend (pyproject.toml)
-pgvector==0.5.1
-    # via fivo-backend (pyproject.toml)
 pillow==13.0.0
     # via
     #   fivo-backend (pyproject.toml)

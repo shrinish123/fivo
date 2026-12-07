@@ -28,8 +28,6 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_default_queue="fivo",
     task_routes={
-        "fivo.index_transaction": {"queue": "fivo"},
-        "fivo.reindex_user": {"queue": "fivo"},
         "fivo.regenerate_insights": {"queue": "fivo"},
         "fivo.expire_agent_proposals": {"queue": "fivo"},
     },
@@ -63,32 +61,6 @@ def _run_sync[T](coro: Coroutine[Any, Any, T]) -> T:
         finally:
             loop.close()
     return loop.run_until_complete(coro)
-
-
-@celery_app.task(name="fivo.index_transaction")
-def index_transaction_task(transaction_id: str) -> bool:
-    from app.core.database import async_session_factory
-    from app.rag import indexer
-
-    async def _do() -> bool:
-        async with async_session_factory() as session:
-            ok = await indexer.index_transaction(session, uuid.UUID(transaction_id))
-            await session.commit()
-            return ok
-
-    return _run_sync(_do())
-
-
-@celery_app.task(name="fivo.reindex_user")
-def reindex_user_task(user_id: str, limit: int | None = None) -> int:
-    from app.core.database import async_session_factory
-    from app.rag import indexer
-
-    async def _do() -> int:
-        async with async_session_factory() as session:
-            return await indexer.index_user_transactions(session, uuid.UUID(user_id), limit=limit)
-
-    return _run_sync(_do())
 
 
 @celery_app.task(name="fivo.regenerate_insights")

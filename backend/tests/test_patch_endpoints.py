@@ -236,32 +236,6 @@ async def test_patch_transaction_updates_merchant_and_amount(user_with_seed_data
     assert float(body["amount"]) == 22.50
 
 
-async def test_patch_transaction_refreshes_embedding_when_merchant_changes(
-    user_with_seed_data,
-):
-    """Renaming a merchant should refresh the RAG-search text. This used to
-    rely on Celery dispatch; it now runs inline in the service."""
-    from sqlalchemy import select
-
-    from app.models.embedding import TransactionEmbedding
-
-    s = user_with_seed_data
-    await s["client"].patch(
-        f"/api/v1/transactions/{s['transaction_id']}",
-        json={"merchant_name": "Renamed Spot"},
-    )
-    async with async_session_factory() as session:
-        emb = (
-            await session.execute(
-                select(TransactionEmbedding).where(
-                    TransactionEmbedding.transaction_id == uuid.UUID(s["transaction_id"])
-                )
-            )
-        ).scalar_one_or_none()
-    assert emb is not None
-    assert "Renamed Spot" in emb.text
-
-
 async def test_patch_endpoints_all_require_auth(user_with_seed_data):
     """A sweep across every mutating endpoint to verify auth is enforced."""
     from httpx import ASGITransport, AsyncClient

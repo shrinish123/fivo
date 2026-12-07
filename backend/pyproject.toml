@@ -32,7 +32,6 @@ dependencies = [
     # AI, RAG & Voice
     "anthropic>=0.42",
     "voyageai>=0.2",
-    "pgvector>=0.3",
 
     # OAuth (Google sign-in)
     "google-auth>=2.35",
@@ -132,9 +131,7 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = [
     "celery.*",
-    "pgvector.*",
     "weasyprint.*",
-    "sentence_transformers.*",
     "google.oauth2.*",
     "google.auth.*",
 ]

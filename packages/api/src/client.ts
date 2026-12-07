@@ -12,12 +12,6 @@ import {
   type BudgetOverviewResponse,
 } from "./schemas/budget";
 import {
-  chatMessageListResponse,
-  chatSessionResponse,
-  type ChatMessageListResponse,
-  type ChatSessionResponse,
-} from "./schemas/chat";
-import {
   agentEvent,
   agentMessageListResponse,
   agentProposalCommitResponse,
@@ -454,119 +448,6 @@ export function getBudgetsOverview(): Promise<BudgetOverviewResponse> {
   return request("/budgets/overview", { schema: budgetOverviewResponse });
 }
 
-// === Chat ===
-
-export function createChatSession(
-  title?: string | null,
-): Promise<ChatSessionResponse> {
-  return request("/chat/sessions", {
-    method: "POST",
-    body: { title: title ?? null },
-    schema: chatSessionResponse,
-  });
-}
-
-export function listChatSessions(): Promise<ChatSessionResponse[]> {
-  return request("/chat/sessions", { schema: z.array(chatSessionResponse) });
-}
-
-export function listChatMessages(
-  sessionId: string,
-): Promise<ChatMessageListResponse> {
-  return request(`/chat/sessions/${sessionId}/messages`, {
-    schema: chatMessageListResponse,
-  });
-}
-
-export interface PostedMessage {
-  id: string;
-  session_id: string;
-  role: "user";
-  content: string;
-}
-
-export async function postChatMessage(
-  sessionId: string,
-  content: string,
-): Promise<PostedMessage> {
-  const data = await request(`/chat/sessions/${sessionId}/messages`, {
-    method: "POST",
-    body: { content },
-  });
-  return data as PostedMessage;
-}
-
-export interface ChatStreamHandlers {
-  onDelta: (text: string) => void;
-  onDone: (messageId: string) => void;
-  onError?: (message: string) => void;
-  signal?: AbortSignal;
-}
-
-/**
- * Streams the assistant reply for a session via SSE.
- * Caller must have already POSTed the user message via `postChatMessage`.
- */
-export async function streamAssistantReply(
-  sessionId: string,
-  handlers: ChatStreamHandlers,
-): Promise<void> {
-  // SSE doesn't go through axios — axios+browser streaming is awkward — but
-  // it still uses the shared 401-refresh-retry logic via authedSSEFetch.
-  const res = await authedSSEFetch(
-    `${BASE_URL}/chat/sessions/${sessionId}/stream`,
-    {
-      method: "POST",
-      headers: { Accept: "text/event-stream" },
-      signal: handlers.signal,
-    },
-  );
-
-  if (!res.ok || !res.body) {
-    const detail = await res.text().catch(() => res.statusText);
-    throw new ApiError(res.status, "STREAM_FAILED", detail || "Stream failed");
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  let eventName = "message";
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-
-    let idx: number;
-    while ((idx = buf.indexOf("\n\n")) !== -1) {
-      const raw = buf.slice(0, idx);
-      buf = buf.slice(idx + 2);
-      eventName = "message";
-      let data = "";
-      for (const line of raw.split("\n")) {
-        if (line.startsWith("event:")) eventName = line.slice(6).trim();
-        else if (line.startsWith("data:")) data += line.slice(5).trim();
-      }
-      if (!data) continue;
-      try {
-        const parsed: unknown = JSON.parse(data);
-        if (eventName === "delta") {
-          const text = (parsed as { text?: string }).text;
-          if (typeof text === "string") handlers.onDelta(text);
-        } else if (eventName === "done") {
-          const id = (parsed as { message_id?: string }).message_id;
-          if (typeof id === "string") handlers.onDone(id);
-        } else if (eventName === "error") {
-          const msg = (parsed as { message?: string }).message ?? "stream error";
-          handlers.onError?.(msg);
-        }
-      } catch {
-        // ignore malformed frame
-      }
-    }
-  }
-}
-
 // === Agent ===
 //
 // Tool-calling agent. SSE wire format mirrors the backend's
@@ -685,7 +566,7 @@ const MULTIPART = { headers: { "Content-Type": "multipart/form-data" } };
 // Parse-then-commit flow. The single /voice/command/parse endpoint
 // handles text, audio, and file inputs uniformly and returns a Draft
 // (no DB writes). /voice/commit then persists the final edited draft.
-// /voice/transcribe stays as a chat-only speech-to-text helper.
+// /voice/transcribe stays as a speech-to-text helper for the chat.
 
 export async function parseVoiceCommand(
   input:

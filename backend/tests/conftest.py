@@ -80,7 +80,6 @@ async def _initialize_schema() -> AsyncIterator[None]:
         budget,
         category,
         chat,
-        embedding,
         insight,
         recurring,
         transaction,
@@ -91,9 +90,11 @@ async def _initialize_schema() -> AsyncIterator[None]:
     from app.services.category_service import seed_default_categories
 
     async with engine.begin() as conn:
-        # pgvector extension is required for the embeddings table
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        await conn.run_sync(Base.metadata.drop_all)
+        # Reset the whole schema, not only the tables today's models know:
+        # a table left by older code would block dropping the ones it
+        # references.
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
         await conn.run_sync(Base.metadata.create_all)
 
     async with async_session_factory() as session:

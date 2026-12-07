@@ -15,7 +15,6 @@ from app.models import (  # noqa: F401 — ensure all models are imported
     ChatSession,
     Insight,
     Transaction,
-    TransactionEmbedding,
     User,
     VoiceRecord,
 )

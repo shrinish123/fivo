@@ -469,7 +469,7 @@ async def test_propose_recurring_persists_agent_proposal(auth_client) -> None:
 
     user_id = uuid.UUID(user_dict["id"])
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         session_id = chat.id
@@ -515,7 +515,7 @@ async def test_commit_proposal_creates_recurring_rule(auth_client) -> None:
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -553,7 +553,7 @@ async def test_cancel_proposal_flips_status(auth_client) -> None:
     await _make_account(client)
     user_id = uuid.UUID(user_dict["id"])
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -591,7 +591,7 @@ async def test_commit_expired_proposal_rejected(auth_client) -> None:
     await _make_account(client)
     user_id = uuid.UUID(user_dict["id"])
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -650,7 +650,7 @@ async def test_propose_distribute_persists_agent_proposal(auth_client) -> None:
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -686,7 +686,7 @@ async def test_commit_distribute_creates_allocations(auth_client) -> None:
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -729,7 +729,7 @@ async def test_propose_distribute_rejects_foreign_transaction(auth_client, make_
     )
     user_b_id = uuid.UUID(user_b["id"])
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_b_id, kind="agent")
+        chat = ChatSession(user_id=user_b_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -991,7 +991,7 @@ async def test_propose_create_transaction_persists_proposal(auth_client) -> None
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1032,7 +1032,7 @@ async def test_commit_transaction_proposal_creates_real_txn(auth_client) -> None
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1081,7 +1081,7 @@ async def test_recent_actions_lists_only_committed(auth_client) -> None:
     # Build two recurring proposals; commit one, cancel one.
     proposal_ids: list[str] = []
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         for merchant in ("Saved", "Cancelled"):
@@ -1132,7 +1132,7 @@ async def test_expire_stale_proposals_flips_status(auth_client) -> None:
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1197,7 +1197,7 @@ async def test_propose_pause_recurring_persists_proposal(auth_client) -> None:
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1230,7 +1230,7 @@ async def test_commit_audit_pause_flips_is_active(auth_client) -> None:
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1263,7 +1263,7 @@ async def test_commit_audit_cancel_deletes_rule(auth_client) -> None:
     user_id = uuid.UUID(user_dict["id"])
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1305,7 +1305,7 @@ async def test_audit_drops_foreign_recurring_ids(auth_client, make_user) -> None
     # one should land in the payload.
     user_b_id = uuid.UUID(user_b["id"])
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_b_id, kind="agent")
+        chat = ChatSession(user_id=user_b_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1330,7 +1330,7 @@ async def test_commit_foreign_proposal_returns_404(auth_client, make_user) -> No
     await _make_account(client_a)
     user_a_id = uuid.UUID(user_a["id"])
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_a_id, kind="agent")
+        chat = ChatSession(user_id=user_a_id)
         db.add(chat)
         await db.flush()
         result = await dispatch(
@@ -1645,7 +1645,7 @@ async def _agent_session(user_id: uuid.UUID):
     from app.models.chat import ChatSession
 
     async with async_session_factory() as db:
-        chat = ChatSession(user_id=user_id, kind="agent")
+        chat = ChatSession(user_id=user_id)
         db.add(chat)
         await db.flush()
         chat_id = chat.id

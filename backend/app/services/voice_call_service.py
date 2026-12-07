@@ -133,7 +133,6 @@ async def create_call(
     today = local_now(user, now).date()
     chat = ChatSession(
         user_id=user.id,
-        kind="agent",
         title=(
             f"Weekly review · {today.strftime('%d %b')}"
             if kind == "review"
