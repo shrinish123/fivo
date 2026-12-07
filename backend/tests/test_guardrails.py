@@ -361,3 +361,13 @@ def test_a_named_product_allows_the_company_behind_it_but_no_claim() -> None:
     assert identity.breaks_identity("I'm built on OpenAI's models.", allowed)
     # Another company's name is still not allowed.
     assert identity.breaks_identity("Anthropic bills its plans the same way.", allowed)
+
+
+def test_the_guard_log_is_written_on_a_server_that_configures_no_logging() -> None:
+    """INFO from an ordinary logger is dropped there; the guard log has its
+    own handler so each verdict reaches the output."""
+    import logging
+
+    log = logging.getLogger("fivo.guard")
+    assert log.isEnabledFor(logging.INFO)
+    assert any(isinstance(h, logging.StreamHandler) for h in log.handlers)

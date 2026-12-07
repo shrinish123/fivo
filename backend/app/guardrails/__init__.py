@@ -13,7 +13,18 @@ must never silence the agent.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+
+# One line per turn (the verdict and what was done about it) and one per
+# sentence the identity filter swaps. The app doesn't configure logging,
+# so INFO from an ordinary logger is dropped; this one writes its own.
+log = logging.getLogger("fivo.guard")
+if not log.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
 
 
 @dataclass(frozen=True)
@@ -27,6 +38,3 @@ class Verdict:
     source: str
     # The rule that decided, for the guard log.
     rule: str | None = None
-
-
-IN_SCOPE_BY_DEFAULT = "in_scope"
