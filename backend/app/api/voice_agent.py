@@ -5,7 +5,9 @@ Two audiences:
 - ``/voice-agent/tools/*`` and ``/voice-agent/webhook`` are called by
   Bolna, authenticated with the shared ``BOLNA_TOOL_TOKEN`` (Bearer header
   on tools — Bolna's ``api_token`` field; ``?token=`` on the webhook,
-  which only takes a URL). Tool failures come back as HTTP 200
+  which only takes a URL). Each tool endpoint turns Bolna's request into
+  a call on the agent's tool registry (app/agent/tool_registry.py), on
+  the voice_call surface. Tool failures come back as HTTP 200
   ``{"ok": false, "error": ...}`` so the agent can say what went wrong
   instead of the call stalling on a non-2xx.
 - ``/voice-agent/calls`` and ``/voice-agent/web-call`` are called by the
@@ -16,7 +18,6 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -25,6 +26,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import tool_registry
+from app.agent.tools import calls
+from app.agent.tools.errors import ToolError
 from app.config import settings
 from app.core.database import get_session
 from app.core.exceptions import UnauthorizedError
@@ -33,14 +37,11 @@ from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.services import (
     bolna_client,
-    budget_service,
     demo_service,
-    loan_service,
     review_service,
     streak_service,
     voice_call_service,
 )
-from app.services.voice_call_service import CallToolError
 
 router = APIRouter(prefix="/voice-agent", tags=["voice-agent"])
 
@@ -120,71 +121,106 @@ class SetBudgetRequest(ToolRequest):
     amount: float
 
 
-async def _run_tool(
-    session: AsyncSession,
-    fivo_call_id: str,
-    fn: Callable[[VoiceCall, User], Awaitable[dict[str, Any]]],
-) -> dict[str, Any]:
+async def _resolve(
+    session: AsyncSession, fivo_call_id: str
+) -> tuple[VoiceCall, User] | dict[str, Any]:
+    """The call and its user, or the error to hand back to the agent."""
     try:
-        call, user = await voice_call_service.resolve_call(session, fivo_call_id)
-        result = await fn(call, user)
-    except (CallToolError, ValueError) as exc:
+        return await voice_call_service.resolve_call(session, fivo_call_id)
+    except ToolError as exc:
         return {"ok": False, "error": str(exc)}
-    return {"ok": True, **result}
+
+
+async def _dispatch(
+    session: AsyncSession, call: VoiceCall, user: User, name: str, args: dict[str, Any]
+) -> dict[str, Any]:
+    return await tool_registry.dispatch(
+        name,
+        args,
+        session=session,
+        user_id=user.id,
+        session_id=call.session_id,
+        surface=tool_registry.VOICE_CALL,
+        call=call,
+    )
+
+
+async def _call_tool(
+    session: AsyncSession, fivo_call_id: str, name: str, args: dict[str, Any]
+) -> dict[str, Any]:
+    """Run one registry tool for a call."""
+    found = await _resolve(session, fivo_call_id)
+    if isinstance(found, dict):
+        return found
+    return await _dispatch(session, *found, name, args)
+
+
+def _numbers(which: str) -> list[int]:
+    """Bolna's 'all' or '1,3' as the draft numbers the registry takes;
+    none means all."""
+    if which.strip().lower() in ("", "all"):
+        return []
+    tokens = which.replace(" ", "").split(",")
+    for token in tokens:
+        if not token.isdigit():
+            raise ToolError(f"No staged expense number {token}")
+    return [int(token) for token in tokens]
 
 
 @router.post("/tools/get_today_context", dependencies=[Depends(require_bolna_token)])
 async def tool_get_today_context(
     data: ToolRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
-        session,
-        data.fivo_call_id,
-        lambda call, user: voice_call_service.get_today_context(session, call, user),
-    )
+    """Not a registry tool: on the agent core this is part of the prompt."""
+    found = await _resolve(session, data.fivo_call_id)
+    if isinstance(found, dict):
+        return found
+    return {"ok": True, **await voice_call_service.get_today_context(session, *found)}
 
 
 @router.post("/tools/stage_expenses", dependencies=[Depends(require_bolna_token)])
 async def tool_stage_expenses(
     data: StageExpensesRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
-        session,
-        data.fivo_call_id,
-        lambda call, user: voice_call_service.stage_expenses(session, call, user, data.expenses),
-    )
+    found = await _resolve(session, data.fivo_call_id)
+    if isinstance(found, dict):
+        return found
+    call, user = found
+    try:
+        items = voice_call_service.spoken_items(user, data.expenses)
+    except ToolError as exc:
+        return {"ok": False, "error": str(exc)}
+    return await _dispatch(session, call, user, "propose_create_transaction", {"items": items})
 
 
 @router.post("/tools/confirm_staged", dependencies=[Depends(require_bolna_token)])
 async def tool_confirm_staged(
     data: SelectStagedRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
-        session,
-        data.fivo_call_id,
-        lambda call, user: voice_call_service.confirm_staged(session, call, user, data.which),
-    )
+    try:
+        numbers = _numbers(data.which)
+    except ToolError as exc:
+        return {"ok": False, "error": str(exc)}
+    return await _call_tool(session, data.fivo_call_id, "confirm_proposals", {"numbers": numbers})
 
 
 @router.post("/tools/discard_staged", dependencies=[Depends(require_bolna_token)])
 async def tool_discard_staged(
     data: SelectStagedRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
-        session,
-        data.fivo_call_id,
-        lambda call, user: voice_call_service.discard_staged(session, call, user, data.which),
-    )
+    try:
+        numbers = _numbers(data.which)
+    except ToolError as exc:
+        return {"ok": False, "error": str(exc)}
+    return await _call_tool(session, data.fivo_call_id, "discard_proposals", {"numbers": numbers})
 
 
 @router.post("/tools/spending_summary", dependencies=[Depends(require_bolna_token)])
 async def tool_spending_summary(
     data: SpendingSummaryRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
-        session,
-        data.fivo_call_id,
-        lambda _call, user: voice_call_service.spending_summary(session, user, data.period),
+    return await _call_tool(
+        session, data.fivo_call_id, "spending_summary", {"period": data.period}
     )
 
 
@@ -192,10 +228,8 @@ async def tool_spending_summary(
 async def tool_mark_due_paid(
     data: MarkDuePaidRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
-        session,
-        data.fivo_call_id,
-        lambda call, user: loan_service.pay_by_voice(session, call, user, data.which, data.amount),
+    return await _call_tool(
+        session, data.fivo_call_id, "mark_due_paid", data.model_dump(exclude={"fivo_call_id"})
     )
 
 
@@ -203,12 +237,8 @@ async def tool_mark_due_paid(
 async def tool_record_promise(
     data: RecordPromiseRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
-        session,
-        data.fivo_call_id,
-        lambda call, user: loan_service.record_promise(
-            session, call, user, data.which, data.intent, data.amount, data.pay_by, data.reason
-        ),
+    return await _call_tool(
+        session, data.fivo_call_id, "record_promise", data.model_dump(exclude={"fivo_call_id"})
     )
 
 
@@ -216,12 +246,11 @@ async def tool_record_promise(
 async def tool_set_weekly_goal(
     data: SetWeeklyGoalRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
+    return await _call_tool(
         session,
         data.fivo_call_id,
-        lambda call, user: review_service.set_goal(
-            session, call, user, data.category, data.amount
-        ),
+        "set_weekly_goal",
+        data.model_dump(exclude={"fivo_call_id"}),
     )
 
 
@@ -229,13 +258,54 @@ async def tool_set_weekly_goal(
 async def tool_set_budget(
     data: SetBudgetRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    return await _run_tool(
+    """Bolna's agent reads the budget back and calls this after a yes, so
+    the draft is made and saved in one request."""
+    found = await _resolve(session, data.fivo_call_id)
+    if isinstance(found, dict):
+        return found
+    call, user = found
+    if not user.call_budget_edits:
+        return {
+            "ok": False,
+            "error": (
+                "Changing budgets on calls is off. They can turn it on in Settings, Fivo calls."
+            ),
+        }
+    drafted = await _dispatch(
         session,
-        data.fivo_call_id,
-        lambda call, user: budget_service.set_from_call(
-            session, call, user, data.category, data.amount
-        ),
+        call,
+        user,
+        "propose_set_budget",
+        {"category": data.category, "amount": data.amount},
     )
+    if not drafted["ok"]:
+        return drafted
+    # The new draft is the last one in the read-back.
+    saved = await _dispatch(
+        session, call, user, "confirm_proposals", {"numbers": [len(drafted["staged"])]}
+    )
+    if not saved["ok"]:
+        # Don't leave a draft nobody was read: it would turn up in the
+        # next read-back.
+        await _dispatch(
+            session, call, user, "discard_proposals", {"numbers": [len(drafted["staged"])]}
+        )
+        return saved
+    budget = drafted["payload"]
+    name = f"{budget['category_name']} budget"
+    amount = calls.money(budget["amount"])
+    previous = budget["previous_amount"]
+    if previous is None:
+        summary = f"{name} set to {amount} a month."
+    else:
+        summary = f"{name} changed from {calls.money(previous)} to {amount} a month."
+    return {
+        "ok": True,
+        "budget": name,
+        "amount": float(budget["amount"]),
+        "previous": float(previous) if previous else None,
+        "summary": summary,
+    }
 
 
 @router.post("/webhook")
@@ -363,7 +433,7 @@ async def cancel_web_call(
     """Called by the browser when a web call ends before it connected."""
     try:
         call = await voice_call_service.cancel_web_call(session, user.id, call_id)
-    except CallToolError as exc:
+    except ToolError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return _call_response(call, {})
 
@@ -394,7 +464,7 @@ async def get_my_call(
     from Bolna's execution API if our webhook copy is missing."""
     try:
         call = await voice_call_service.get_call(session, user.id, call_id)
-    except CallToolError as exc:
+    except ToolError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     await voice_call_service.sync_from_bolna(session, call)
     await session.commit()

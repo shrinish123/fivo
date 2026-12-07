@@ -82,7 +82,7 @@ SUMMARIES: dict[str, str] = {
     "propose_clear_distribution": (
         "Draft undoing a spread: the full amount goes back to the purchase's month."
     ),
-    "propose_create_budget": (
+    "propose_set_budget": (
         "Draft a category budget ('cap food at 8000 a month'). Fails if one exists "
         "for that category: tell the user, don't retry."
     ),
@@ -145,7 +145,7 @@ FIELDS: dict[str, dict[str, str | None]] = {
         "frequency": "'daily', 'weekly', 'monthly' or 'yearly'.",
         "category": None,
     },
-    "propose_create_budget": {
+    "propose_set_budget": {
         "category": "Required; the overall budget isn't set here.",
         "period": "'monthly' (default), 'quarterly' or 'yearly'.",
         "start_date": "Defaults to the 1st of this month.",
@@ -161,7 +161,7 @@ KEEP_CURRENT = {
     "prepare_export",
     "propose_create_transaction",
     "list_recurring",
-    "propose_create_budget",
+    "propose_set_budget",
 }
 
 

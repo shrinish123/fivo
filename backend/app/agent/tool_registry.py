@@ -1,9 +1,13 @@
-"""Tool registry — name → (args model, handler, returns_proposal).
+"""The tool registry: every tool the agent can call, on any surface.
 
-The agent loop validates incoming tool calls against this registry and
-dispatches them. ``returns_proposal=True`` tools are write-paths that
-materialize an ``agent_proposals`` row instead of mutating state (added
-in P3). For P2 all tools are reads.
+One entry per tool: its name, what it's for, its arguments, and the code
+that runs it. An entry also says where the tool may run (chat, a voice
+call or both) and whether it changes anything: a draft the user confirms
+(``returns_proposal``) or a save made at once (``commits``).
+
+``dispatch`` checks a call against the entry and runs it. Chat reaches it
+through the agent core; a voice call reaches it through the endpoints
+Bolna calls (app/api/voice_agent.py).
 """
 
 from __future__ import annotations
@@ -11,12 +15,23 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.tools import reads, writes
+from app.agent.tools import calls, reads, writes
+from app.agent.tools.errors import ToolError
+
+if TYPE_CHECKING:
+    from app.models.voice_call import VoiceCall
+
+# Surfaces a tool may run on.
+CHAT = "chat"
+VOICE_CALL = "voice_call"
+_CHAT_ONLY = frozenset({CHAT})
+_CALL_ONLY = frozenset({VOICE_CALL})
+_EVERYWHERE = frozenset({CHAT, VOICE_CALL})
 
 
 @dataclass(frozen=True)
@@ -27,7 +42,21 @@ class ToolSpec:
     summary: str
     args_model: type[BaseModel]
     handler: Callable[..., Awaitable[dict[str, Any]]]
+    # Drafts a change the user confirms: a card's Save in chat, a spoken
+    # yes and then confirm_proposals on a call.
     returns_proposal: bool = False
+    # Changes something at once, with no draft of its own.
+    commits: bool = False
+    surfaces: frozenset[str] = _CHAT_ONLY
+
+    @property
+    def writes(self) -> bool:
+        return self.returns_proposal or self.commits
+
+    @property
+    def needs_call(self) -> bool:
+        """Runs only on a call, and is handed the call's row."""
+        return self.surfaces == _CALL_ONLY
 
 
 # Populated below at import time. Ordered dict so the catalog renders in
@@ -40,6 +69,21 @@ def register(spec: ToolSpec) -> None:
     if spec.name in REGISTRY:
         raise RuntimeError(f"duplicate tool name: {spec.name}")
     REGISTRY[spec.name] = spec
+
+
+def on_surface(surface: str) -> list[str]:
+    """The tools that may run on a surface, in registry order."""
+    return [name for name, spec in REGISTRY.items() if surface in spec.surfaces]
+
+
+def drafts_in(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """The drafts a tool result made, each ``{proposal_id, kind, payload}``:
+    most draft tools make one, propose_create_transaction one per item."""
+    if not result.get("ok"):
+        return []
+    if result.get("proposals"):
+        return list(result["proposals"])
+    return [result] if result.get("proposal_id") else []
 
 
 # --- Reads (no confirmation) ------------------------------------------------
@@ -226,14 +270,15 @@ register(
     ToolSpec(
         name="propose_create_transaction",
         summary=(
-            "Draft a one-off transaction (expense or income). Use this "
-            "when the user says e.g. 'add 6000 for vinods wedding gift', "
-            "'log a 200 coffee', or 'I just spent 1500 at Reliance'. "
-            "Returns a proposal_id; frontend renders <TransactionConfirm>."
+            "Draft one-off transactions (expenses or income), one draft per "
+            "item. Use this when the user says e.g. 'add 6000 for vinods "
+            "wedding gift', 'log a 200 coffee', or 'auto 240 and chai 30'. "
+            "Send every item from the user's message in one call."
         ),
         args_model=writes.ProposeCreateTransactionArgs,
         handler=writes.propose_create_transaction,
         returns_proposal=True,
+        surfaces=_EVERYWHERE,
     )
 )
 
@@ -360,16 +405,107 @@ register(
 
 register(
     ToolSpec(
-        name="propose_create_budget",
+        name="propose_set_budget",
         summary=(
-            "Draft a category budget (monthly/quarterly/yearly). Use for "
-            "'cap my food spend at 8000 a month'. Fails if an active "
-            "budget already exists for that category — read the error and "
-            "tell the user instead of retrying."
+            "Draft a budget: a new one, or a new amount for the one a "
+            "category already has. Use for 'cap my food spend at 8000 a "
+            "month' or 'raise my food budget to 9000'. Leave the category "
+            "out for the overall budget across every category."
         ),
-        args_model=writes.ProposeCreateBudgetArgs,
-        handler=writes.propose_create_budget,
+        args_model=writes.ProposeSetBudgetArgs,
+        handler=writes.propose_set_budget,
         returns_proposal=True,
+        surfaces=_EVERYWHERE,
+    )
+)
+
+
+# --- Voice calls only -------------------------------------------------------
+# No card to tap on a call: the agent reads back and saves after a spoken yes.
+
+register(
+    ToolSpec(
+        name="confirm_proposals",
+        summary=(
+            "Save drafts. Call ONLY after the user clearly said yes to the "
+            "read-back. Leave numbers empty to save every draft."
+        ),
+        args_model=calls.DraftNumbersArgs,
+        handler=calls.confirm_proposals,
+        commits=True,
+        surfaces=_CALL_ONLY,
+    )
+)
+
+register(
+    ToolSpec(
+        name="discard_proposals",
+        summary=(
+            "Drop drafts, when the user corrects or removes an item. Use the "
+            "numbers from the latest read-back; for a correction, draft the "
+            "right item again afterwards."
+        ),
+        args_model=calls.DraftNumbersArgs,
+        handler=calls.discard_proposals,
+        commits=True,
+        surfaces=_CALL_ONLY,
+    )
+)
+
+register(
+    ToolSpec(
+        name="spending_summary",
+        summary=(
+            "How much the user spent and on what, today, this week or this "
+            "month, with any budget near or over its limit."
+        ),
+        args_model=calls.SpendingSummaryArgs,
+        handler=calls.spending_summary,
+        surfaces=_CALL_ONLY,
+    )
+)
+
+register(
+    ToolSpec(
+        name="mark_due_paid",
+        summary=(
+            "Mark a loan EMI or credit-card bill paid, after you read it back "
+            "and the user said yes."
+        ),
+        args_model=calls.MarkDuePaidArgs,
+        handler=calls.mark_due_paid,
+        commits=True,
+        surfaces=_CALL_ONLY,
+    )
+)
+
+register(
+    ToolSpec(
+        name="record_promise",
+        summary=(
+            "Save what the user says they'll do about a loan EMI or card bill "
+            "that isn't paid yet: will_pay (and by when), partial (how much), "
+            "or cannot (why)."
+        ),
+        args_model=calls.RecordPromiseArgs,
+        handler=calls.record_promise,
+        commits=True,
+        surfaces=_CALL_ONLY,
+    )
+)
+
+register(
+    ToolSpec(
+        name="set_weekly_goal",
+        summary=(
+            "On the weekly review: save the spending goal the user agreed to "
+            "for the next seven days, once they've said yes to a category and "
+            "an amount."
+        ),
+        args_model=calls.SetWeeklyGoalArgs,
+        handler=calls.set_weekly_goal,
+        commits=True,
+        surfaces=_CALL_ONLY,
     )
 )
 
@@ -381,38 +517,46 @@ async def dispatch(
     session: AsyncSession,
     user_id: uuid.UUID,
     session_id: uuid.UUID | None = None,
+    surface: str = CHAT,
+    call: VoiceCall | None = None,
 ) -> dict[str, Any]:
     """Validate args + run the handler. Returns ``{"ok": bool, ...}``.
 
     Errors are returned as ``{"ok": False, "error": "..."}`` so the
     planner can see them in the next round and self-correct.
 
-    ``session_id`` is passed only to write tools (they persist an
-    ``agent_proposals`` row tied to the chat session). Reads ignore it.
+    A tool that isn't registered for ``surface`` doesn't exist there.
+    ``session_id`` is the conversation a draft belongs to; ``call`` is the
+    call's row, handed to the tools that run only on a call.
     """
     spec = REGISTRY.get(name)
-    if spec is None:
+    if spec is None or surface not in spec.surfaces:
         return {
             "ok": False,
-            "error": (f"unknown tool '{name}'. valid tools: {', '.join(REGISTRY.keys())}"),
+            "error": f"unknown tool '{name}'. valid tools: {', '.join(on_surface(surface))}",
         }
     try:
         parsed = spec.args_model.model_validate(args)
     except Exception as exc:  # pydantic ValidationError — bubble as data
         return {"ok": False, "error": f"args validation failed: {exc}"}
 
+    context: dict[str, Any] = {"session": session, "user_id": user_id}
+    if spec.returns_proposal or spec.needs_call:
+        if session_id is None:
+            return {
+                "ok": False,
+                "error": f"tool '{name}' needs a conversation but no session_id was provided",
+            }
+        context["session_id"] = session_id
+    if spec.needs_call:
+        if call is None:
+            return {"ok": False, "error": f"tool '{name}' runs only on a call"}
+        context["call"] = call
+
     try:
-        if spec.returns_proposal:
-            if session_id is None:
-                return {
-                    "ok": False,
-                    "error": (f"tool '{name}' is a write proposal but no session_id was provided"),
-                }
-            result = await spec.handler(
-                parsed, session=session, user_id=user_id, session_id=session_id
-            )
-        else:
-            result = await spec.handler(parsed, session=session, user_id=user_id)
+        result = await spec.handler(parsed, **context)
+    except ToolError as exc:  # the message is meant for the user
+        return {"ok": False, "error": str(exc)}
     except Exception as exc:  # noqa: BLE001 — tool errors must not crash the loop
         return {"ok": False, "error": f"tool '{name}' raised: {exc}"}
 
@@ -420,4 +564,9 @@ async def dispatch(
     # active account") return their own {ok: False}. Pass through.
     if result.get("ok") is False:
         return result
-    return {"ok": True, **result}
+    result = {"ok": True, **result}
+    if surface == VOICE_CALL and spec.returns_proposal and session_id is not None:
+        # A call confirms in words: the agent needs every unsaved draft,
+        # numbered, to read back.
+        result = await calls.with_readback(result, session, session_id)
+    return result

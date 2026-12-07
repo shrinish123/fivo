@@ -74,7 +74,7 @@ def test_small_talk_gets_only_the_always_tools() -> None:
     "text,expected",
     [
         ("Log 250 for lunch at Subway", "propose_create_transaction"),
-        ("Set my food budget to 8000", "propose_create_budget"),
+        ("Set my food budget to 8000", "propose_set_budget"),
         ("Am I over budget anywhere?", "list_budgets"),
         ("pause my Netflix subscription", "propose_pause_recurring"),
         ("spread the laptop over 6 months", "propose_distribute_transaction"),
@@ -221,7 +221,11 @@ async def test_claimed_save_without_a_draft_is_caught(auth_client, monkeypatch) 
             [
                 _call(
                     "propose_create_transaction",
-                    {"merchant": "Salary", "amount": 85000, "transaction_type": "income"},
+                    {
+                        "items": [
+                            {"merchant": "Salary", "amount": 85000, "transaction_type": "income"}
+                        ]
+                    },
                 )
             ],
             [("text", "Here's a draft of your ₹85,000 salary to review and save.")],
@@ -294,7 +298,12 @@ async def test_real_draft_streams_its_reply(auth_client, monkeypatch) -> None:
     _script_rounds(
         monkeypatch,
         [
-            [_call("propose_create_transaction", {"merchant": "Subway", "amount": 250})],
+            [
+                _call(
+                    "propose_create_transaction",
+                    {"items": [{"merchant": "Subway", "amount": 250}]},
+                )
+            ],
             [("text", "Here's the draft. "), ("text", "Save it when it looks right.")],
         ],
     )
@@ -1003,20 +1012,26 @@ async def test_propose_create_transaction_persists_proposal(auth_client) -> None
         result = await dispatch(
             "propose_create_transaction",
             {
-                "merchant": "Vinod's Wedding Gift",
-                "amount": 6000,
-                "transaction_type": "expense",
-                "category": "Gifts",
+                "items": [
+                    {
+                        "merchant": "Vinod's Wedding Gift",
+                        "amount": 6000,
+                        "transaction_type": "expense",
+                        "category": "Gifts",
+                    }
+                ]
             },
             session=db,
             user_id=user_id,
             session_id=chat.id,
         )
         assert result["ok"] is True
-        assert result["kind"] == "transaction"
+        assert result["summary"] == "Drafted transaction: Vinod's Wedding Gift · expense · 6000.00"
+        (draft,) = result["proposals"]
+        assert draft["kind"] == "transaction"
         proposal = (
             await db.execute(
-                select(AgentProposal).where(AgentProposal.id == uuid.UUID(result["proposal_id"]))
+                select(AgentProposal).where(AgentProposal.id == uuid.UUID(draft["proposal_id"]))
             )
         ).scalar_one()
         assert proposal.kind == "transaction"
@@ -1044,16 +1059,20 @@ async def test_commit_transaction_proposal_creates_real_txn(auth_client) -> None
         result = await dispatch(
             "propose_create_transaction",
             {
-                "merchant": "Vinod's Wedding Gift",
-                "amount": 6000,
-                "transaction_type": "expense",
+                "items": [
+                    {
+                        "merchant": "Vinod's Wedding Gift",
+                        "amount": 6000,
+                        "transaction_type": "expense",
+                    }
+                ]
             },
             session=db,
             user_id=user_id,
             session_id=chat.id,
         )
         await db.commit()
-        proposal_id = result["proposal_id"]
+        proposal_id = result["proposals"][0]["proposal_id"]
 
     resp = await client.post(
         f"/api/v1/agent/proposals/{proposal_id}/commit",
@@ -1851,8 +1870,7 @@ async def test_propose_clear_distribution_on_undistributed_txn(
 
 @pytest.mark.asyncio
 async def test_propose_and_commit_budget(auth_client) -> None:
-    """kind='budget' now commits — it used to be a dead enum value that
-    raised 'Unsupported proposal kind'."""
+    """A category with no budget gets a new one."""
     client, user_dict = auth_client
     await _make_account(client)
     categories = (await client.get("/api/v1/categories")).json()
@@ -1863,12 +1881,14 @@ async def test_propose_and_commit_budget(auth_client) -> None:
     result = await _propose(
         user_id,
         session_id,
-        "propose_create_budget",
+        "propose_set_budget",
         {"category": target["name"], "amount": 8000},
     )
     assert result["ok"] is True, result
     assert result["kind"] == "budget"
+    assert result["payload"]["op"] == "create"
     assert result["payload"]["category_id"] == target["id"]
+    assert result["payload"]["previous_amount"] is None
 
     resp = await client.post(f"/api/v1/agent/proposals/{result['proposal_id']}/commit")
     assert resp.status_code == 200, resp.text
@@ -1878,33 +1898,108 @@ async def test_propose_and_commit_budget(auth_client) -> None:
 
 
 @pytest.mark.asyncio
-async def test_propose_budget_rejects_duplicate_category(auth_client) -> None:
-    """A second active budget on the same category would stack two bars —
-    the tool refuses and says so."""
+async def test_propose_budget_changes_the_one_that_exists(auth_client) -> None:
+    """A category that has a budget gets a draft of the new amount, and
+    saving it changes that budget: no second bar."""
     client, user_dict = auth_client
     await _make_account(client)
-    categories = (await client.get("/api/v1/categories")).json()
-    target = categories[0]
+    target = (await client.get("/api/v1/categories")).json()[0]
     user_id = uuid.UUID(user_dict["id"])
     session_id = await _agent_session(user_id)
 
     first = await _propose(
-        user_id,
-        session_id,
-        "propose_create_budget",
-        {"category": target["name"], "amount": 8000},
+        user_id, session_id, "propose_set_budget", {"category": target["name"], "amount": 8000}
     )
     resp = await client.post(f"/api/v1/agent/proposals/{first['proposal_id']}/commit")
     assert resp.status_code == 200, resp.text
 
     second = await _propose(
+        user_id, session_id, "propose_set_budget", {"category": target["name"], "amount": 9000}
+    )
+    assert second["ok"] is True, second
+    assert second["payload"]["op"] == "update"
+    assert second["payload"]["previous_amount"] == "8000.00"
+    assert "8000.00 to 9000.00" in second["summary"]
+    resp = await client.post(f"/api/v1/agent/proposals/{second['proposal_id']}/commit")
+    assert resp.status_code == 200, resp.text
+
+    budgets = (await client.get("/api/v1/budgets")).json()
+    mine = [b for b in budgets if b["category"] and b["category"]["id"] == target["id"]]
+    assert [float(b["amount"]) for b in mine] == [9000.0]
+
+
+@pytest.mark.asyncio
+async def test_propose_budget_without_a_category_is_the_overall_one(auth_client) -> None:
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    for said in (None, "all", "Overall"):
+        result = await _propose(
+            user_id, session_id, "propose_set_budget", {"category": said, "amount": 40000}
+        )
+        assert result["ok"] is True, result
+        assert result["payload"]["category_id"] is None
+        assert result["payload"]["category_name"] == "Overall"
+
+    resp = await client.post(f"/api/v1/agent/proposals/{result['proposal_id']}/commit")
+    assert resp.status_code == 200, resp.text
+    budgets = (await client.get("/api/v1/budgets")).json()
+    assert [float(b["amount"]) for b in budgets if b["category"] is None] == [40000.0]
+
+
+@pytest.mark.asyncio
+async def test_propose_budget_refuses_a_second_period_for_a_category(auth_client) -> None:
+    """A category with a monthly budget doesn't get a yearly one beside it:
+    the tool names the one that exists."""
+    client, user_dict = auth_client
+    await _make_account(client)
+    target = (await client.get("/api/v1/categories")).json()[0]
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    first = await _propose(
+        user_id, session_id, "propose_set_budget", {"category": target["name"], "amount": 8000}
+    )
+    await client.post(f"/api/v1/agent/proposals/{first['proposal_id']}/commit")
+
+    second = await _propose(
         user_id,
         session_id,
-        "propose_create_budget",
-        {"category": target["name"], "amount": 9000},
+        "propose_set_budget",
+        {"category": target["name"], "amount": 90000, "period": "yearly"},
     )
     assert second["ok"] is False
-    assert "already exists" in second["error"].lower()
+    assert "already has a monthly budget" in second["error"]
+
+
+@pytest.mark.asyncio
+async def test_propose_budget_brings_a_deleted_one_back(auth_client) -> None:
+    """A deleted budget still holds its (category, period) row, so a new
+    budget there reuses it instead of failing on the unique constraint."""
+    client, user_dict = auth_client
+    await _make_account(client)
+    target = (await client.get("/api/v1/categories")).json()[0]
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    first = await _propose(
+        user_id, session_id, "propose_set_budget", {"category": target["name"], "amount": 8000}
+    )
+    saved = await client.post(f"/api/v1/agent/proposals/{first['proposal_id']}/commit")
+    budget_id = saved.json()["resource"]["id"]
+    assert (await client.delete(f"/api/v1/budgets/{budget_id}")).status_code in (200, 204)
+
+    again = await _propose(
+        user_id, session_id, "propose_set_budget", {"category": target["name"], "amount": 7000}
+    )
+    assert again["ok"] is True, again
+    assert again["payload"]["op"] == "create"  # nothing active to change
+    resp = await client.post(f"/api/v1/agent/proposals/{again['proposal_id']}/commit")
+    assert resp.status_code == 200, resp.text
+    budgets = (await client.get("/api/v1/budgets")).json()
+    assert [float(b["amount"]) for b in budgets if b["category"]] == [7000.0]
 
 
 @pytest.mark.asyncio
@@ -1917,11 +2012,185 @@ async def test_propose_budget_unknown_category_is_actionable(auth_client) -> Non
     result = await _propose(
         user_id,
         session_id,
-        "propose_create_budget",
+        "propose_set_budget",
         {"category": "definitely-not-a-category", "amount": 100},
     )
     assert result["ok"] is False
     assert "list_categories" in result["error"]
+
+
+# --- Several transactions in one call ---------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_one_call_drafts_every_item_in_order(auth_client) -> None:
+    from sqlalchemy import select
+
+    from app.core.database import async_session_factory
+    from app.models.agent_proposal import AgentProposal
+
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    result = await _propose(
+        user_id,
+        session_id,
+        "propose_create_transaction",
+        {
+            "items": [
+                {"merchant": "Auto", "amount": 240},
+                {"merchant": "Chai", "amount": 30, "payment_method": "cash"},
+                {"merchant": "Salary", "amount": 85000, "transaction_type": "income"},
+            ]
+        },
+    )
+    assert result["ok"] is True, result
+    assert result["summary"] == (
+        "Drafted 3 transactions: Auto · expense · 240.00; Chai · expense · 30.00; "
+        "Salary · income · 85000.00"
+    )
+    ids = [d["proposal_id"] for d in result["proposals"]]
+    assert len(set(ids)) == 3
+    async with async_session_factory() as db:
+        rows = (
+            (
+                await db.execute(
+                    select(AgentProposal)
+                    .where(AgentProposal.session_id == session_id)
+                    .order_by(AgentProposal.created_at)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    # Made in one database transaction, and still in the order given.
+    assert [str(r.id) for r in rows] == ids
+    assert [r.payload["merchant_name"] for r in rows] == ["Auto", "Chai", "Salary"]
+    assert rows[1].payload["payment_method"] == "cash"
+
+
+@pytest.mark.asyncio
+async def test_a_single_item_without_the_list_is_taken(auth_client) -> None:
+    """Models drop the list around one item."""
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    for args in (
+        {"merchant": "Subway", "amount": 250},
+        {"items": {"merchant": "Subway", "amount": 250}},
+    ):
+        result = await _propose(user_id, session_id, "propose_create_transaction", args)
+        assert result["ok"] is True, result
+        assert [d["payload"]["merchant_name"] for d in result["proposals"]] == ["Subway"]
+
+    none = await _propose(user_id, session_id, "propose_create_transaction", {"items": []})
+    assert none["ok"] is False
+
+
+@pytest.mark.asyncio
+async def test_one_call_with_two_items_shows_two_cards(auth_client, monkeypatch) -> None:
+    """Each item is its own draft: its own card in the stream and in the
+    history, in the order the model gave them."""
+    client, _ = auth_client
+    await _make_account(client)
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _call(
+                    "propose_create_transaction",
+                    {
+                        "items": [
+                            {"merchant": "Cafe", "amount": 200},
+                            {"merchant": "Subway", "amount": 500},
+                        ]
+                    },
+                )
+            ],
+            [("text", "Both drafts are ready to review.")],
+        ],
+    )
+
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "add 200 for coffee and 500 for lunch"}
+    )
+    events = _events(resp.text)
+    cards = [d for n, d in events if n == "card.proposal"]
+    assert [c["payload"]["merchant_name"] for c in cards] == ["Cafe", "Subway"]
+    session_id = next(d["session_id"] for n, d in events if n == "message.created")
+
+    history = (await client.get(f"/api/v1/agent/sessions/{session_id}/messages")).json()
+    reply = history["messages"][-1]
+    assert [p["payload"]["merchant_name"] for p in reply["proposals"]] == ["Cafe", "Subway"]
+    assert [p["id"] for p in reply["proposals"]] == [c["proposal_id"] for c in cards]
+
+
+# --- Where a tool may run ---------------------------------------------------
+
+
+def test_call_tools_are_not_chats() -> None:
+    from app.agent import tool_registry, tool_routing
+
+    call_only = {
+        "confirm_proposals",
+        "discard_proposals",
+        "spending_summary",
+        "mark_due_paid",
+        "record_promise",
+        "set_weekly_goal",
+    }
+    on_call = set(tool_registry.on_surface(tool_registry.VOICE_CALL))
+    assert on_call == call_only | {"propose_create_transaction", "propose_set_budget"}
+    assert not call_only & set(tool_registry.on_surface(tool_registry.CHAT))
+    # Searching can't bring one into a chat either.
+    offered: list[str] = []
+    for query in ("confirm save drafts", "mark due paid", "weekly goal", "spending summary"):
+        tool_routing.search_tools(query, offered, limit=10)
+    assert not call_only & set(offered)
+    # Every tool that changes something says so.
+    for name, spec in tool_registry.REGISTRY.items():
+        assert spec.writes == (name.startswith("propose_") or spec.commits), name
+    assert tool_registry.REGISTRY["spending_summary"].writes is False
+
+
+@pytest.mark.asyncio
+async def test_chat_cannot_run_a_call_tool(auth_client) -> None:
+    """In chat the card's Save confirms; a model that names the call's
+    confirm tool gets told it doesn't exist."""
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    drafted = await _propose(
+        user_id,
+        session_id,
+        "propose_create_transaction",
+        {"items": [{"merchant": "Subway", "amount": 250}]},
+    )
+    assert "staged" not in drafted  # the numbered read-back is a call's
+
+    result = await _propose(user_id, session_id, "confirm_proposals", {})
+    assert result["ok"] is False
+    assert "unknown tool 'confirm_proposals'" in result["error"]
+    assert "confirm_proposals" not in result["error"].split("valid tools:")[1]
+    assert (await client.get("/api/v1/transactions")).json()["groups"] == []
+
+
+def test_nested_items_are_written_out_in_the_tool_definition() -> None:
+    import json
+
+    from app.agent.tool_schemas import tool_definition
+
+    definition = tool_definition("propose_create_transaction")
+    assert "$ref" not in json.dumps(definition)
+    item = definition["function"]["parameters"]["properties"]["items"]["items"]
+    assert item["required"] == ["merchant", "amount"]
+    assert item["properties"]["category"]["type"] == ["string", "null"]
 
 
 @pytest.mark.asyncio
@@ -2048,7 +2317,10 @@ async def test_failure_after_a_draft_keeps_text_already_shown(auth_client, monke
         [
             [
                 ("text", "Sure, drafting that."),
-                _call("propose_create_transaction", {"merchant": "Subway", "amount": 250}),
+                _call(
+                    "propose_create_transaction",
+                    {"items": [{"merchant": "Subway", "amount": 250}]},
+                ),
             ],
             [("text", "Here's your draft for"), gateway.Unavailable("dropped")],
         ],
@@ -2078,8 +2350,12 @@ async def test_every_draft_in_a_turn_is_linked_to_the_reply(auth_client, monkeyp
 
     client, _ = auth_client
     await _make_account(client)
-    coffee = _call("propose_create_transaction", {"merchant": "Cafe", "amount": 200}, "a")
-    lunch = _call("propose_create_transaction", {"merchant": "Subway", "amount": 500}, "b")
+    coffee = _call(
+        "propose_create_transaction", {"items": [{"merchant": "Cafe", "amount": 200}]}, "a"
+    )
+    lunch = _call(
+        "propose_create_transaction", {"items": [{"merchant": "Subway", "amount": 500}]}, "b"
+    )
     _script_rounds(
         monkeypatch,
         [[("tool_calls", [*coffee[1], *lunch[1]])], [("text", "Both drafts are ready.")]],
@@ -2111,7 +2387,13 @@ async def test_claim_made_alongside_a_tool_call_is_not_shown(auth_client, monkey
         monkeypatch,
         [
             [("text", "Done, I've added it."), _call("list_categories", {})],
-            [_call("propose_create_transaction", {"merchant": "Subway", "amount": 250}, "c2")],
+            [
+                _call(
+                    "propose_create_transaction",
+                    {"items": [{"merchant": "Subway", "amount": 250}]},
+                    "c2",
+                )
+            ],
             [("text", "The draft is ready to review.")],
         ],
     )
@@ -2159,9 +2441,15 @@ async def test_history_carries_each_turns_drafts_with_their_state(
     cancelled or still waiting."""
     client, _ = auth_client
     await _make_account(client)
-    coffee = _call("propose_create_transaction", {"merchant": "Cafe", "amount": 200}, "a")
-    lunch = _call("propose_create_transaction", {"merchant": "Subway", "amount": 500}, "b")
-    tea = _call("propose_create_transaction", {"merchant": "Chaayos", "amount": 120}, "c")
+    coffee = _call(
+        "propose_create_transaction", {"items": [{"merchant": "Cafe", "amount": 200}]}, "a"
+    )
+    lunch = _call(
+        "propose_create_transaction", {"items": [{"merchant": "Subway", "amount": 500}]}, "b"
+    )
+    tea = _call(
+        "propose_create_transaction", {"items": [{"merchant": "Chaayos", "amount": 120}]}, "c"
+    )
     _script_rounds(
         monkeypatch,
         [
@@ -2208,7 +2496,11 @@ async def test_a_draft_past_its_expiry_reads_as_expired_in_history(
     _script_rounds(
         monkeypatch,
         [
-            [_call("propose_create_transaction", {"merchant": "Cafe", "amount": 200})],
+            [
+                _call(
+                    "propose_create_transaction", {"items": [{"merchant": "Cafe", "amount": 200}]}
+                )
+            ],
             [("text", "Draft ready.")],
         ],
     )
@@ -2324,7 +2616,9 @@ async def test_off_topic_verdict_replaces_the_reply_and_stops_tools(
         [
             [
                 ("text", "Why did the cat sit on the laptop? "),
-                _call("propose_create_transaction", {"merchant": "Joke", "amount": 1}),
+                _call(
+                    "propose_create_transaction", {"items": [{"merchant": "Joke", "amount": 1}]}
+                ),
             ],
             [("text", "never reached")],
         ],
@@ -2447,7 +2741,12 @@ async def test_a_merchant_named_like_a_model_is_still_an_expense(auth_client, mo
     _script_rounds(
         monkeypatch,
         [
-            [_call("propose_create_transaction", {"merchant": "ChatGPT", "amount": 1999})],
+            [
+                _call(
+                    "propose_create_transaction",
+                    {"items": [{"merchant": "ChatGPT", "amount": 1999}]},
+                )
+            ],
             [("text", "I've drafted ₹1,999 for ChatGPT. Save it when it looks right.")],
         ],
     )
@@ -2489,7 +2788,12 @@ async def test_agent_knows_what_became_of_earlier_drafts(auth_client, monkeypatc
     _script_rounds(
         monkeypatch,
         [
-            [_call("propose_create_transaction", {"merchant": "Subway", "amount": 250})],
+            [
+                _call(
+                    "propose_create_transaction",
+                    {"items": [{"merchant": "Subway", "amount": 250}]},
+                )
+            ],
             [("text", "The Subway draft is ready to review.")],
         ],
     )
@@ -2551,7 +2855,12 @@ async def test_agent_sees_a_saved_draft_as_it_was_saved_edits_included(
     _script_rounds(
         monkeypatch,
         [
-            [_call("propose_create_transaction", {"merchant": "Subway", "amount": 250})],
+            [
+                _call(
+                    "propose_create_transaction",
+                    {"items": [{"merchant": "Subway", "amount": 250}]},
+                )
+            ],
             [("text", "The Subway draft is ready to review.")],
         ],
     )

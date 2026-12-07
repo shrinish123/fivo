@@ -3,7 +3,6 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,10 +19,6 @@ from app.schemas.budget import (
     BudgetWithActualResponse,
 )
 from app.schemas.category import CategoryResponse
-
-if TYPE_CHECKING:
-    from app.models.user import User
-    from app.models.voice_call import VoiceCall
 
 
 async def list_budgets(session: AsyncSession, user_id: uuid.UUID) -> list[BudgetResponse]:
@@ -191,55 +186,38 @@ async def _get_budget_or_404(
     return budget
 
 
-async def set_from_call(
+async def set_budget(
     session: AsyncSession,
-    call: VoiceCall,
-    user: User,
-    category: str | None,
-    amount: float,
-) -> dict[str, Any]:
-    """set_budget on a call: create or change a monthly cap, once the user
-    said yes to the readback. Only when users.call_budget_edits is on."""
-    from app.services.review_service import spoken_category
-    from app.services.voice_call_service import CallToolError, _money, local_now
+    user_id: uuid.UUID,
+    *,
+    category_id: uuid.UUID | None,
+    amount: Decimal,
+    period: str = "monthly",
+    start_date: date,
+) -> BudgetResponse:
+    """Create the budget for a category and period, or give the one that
+    exists its new amount. ``category_id`` None is the overall budget.
 
-    if not user.call_budget_edits:
-        raise CallToolError(
-            "Changing budgets on calls is off. They can turn it on in Settings, Fivo calls."
-        )
-    if amount <= 0:
-        raise CallToolError("The budget needs an amount above zero")
-    found = await spoken_category(session, user, category)
-    # Inactive rows count too: (user, category, period) is unique.
+    Inactive rows count too, and come back to life: (user, category,
+    period) is unique.
+    """
     budget = (
         await session.execute(
             select(Budget).where(
-                Budget.user_id == user.id,
-                Budget.category_id == found.id if found else Budget.category_id.is_(None),
-                Budget.period == "monthly",
+                Budget.user_id == user_id,
+                Budget.category_id == category_id if category_id else Budget.category_id.is_(None),
+                Budget.period == period,
             )
         )
     ).scalar_one_or_none()
-    previous = Decimal(str(budget.amount)) if budget and budget.is_active else None
     if budget is None:
         budget = Budget(
-            user_id=user.id,
-            category_id=found.id if found else None,
-            period="monthly",
-            start_date=local_now(user).date().replace(day=1),
+            user_id=user_id, category_id=category_id, period=period, start_date=start_date
         )
         session.add(budget)
-    budget.amount = amount
+    budget.amount = float(amount)
     budget.is_active = True
     await session.flush()
-    name = f"{found.name} budget" if found else "Overall budget"
-    if previous is None:
-        summary = f"{name} set to {_money(amount)} a month."
-    else:
-        summary = f"{name} changed from {_money(previous)} to {_money(amount)} a month."
-    return {
-        "budget": name,
-        "amount": amount,
-        "previous": float(previous) if previous else None,
-        "summary": summary,
-    }
+    await session.refresh(budget)
+    await session.refresh(budget, ["category"])
+    return BudgetResponse.model_validate(budget)

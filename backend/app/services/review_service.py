@@ -18,17 +18,14 @@ from typing import Any
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.tools.calls import money as _money
+from app.agent.tools.errors import ToolError
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.models.weekly_goal import WeeklyGoal
-from app.services.voice_call_service import (
-    CallToolError,
-    _local_day_bounds,
-    _money,
-    local_now,
-)
+from app.services.voice_call_service import local_day_bounds, local_now
 
 WEEK = 7
 
@@ -54,8 +51,8 @@ async def _expense_rows(
     session: AsyncSession, user: User, window: Window, category_id: uuid.UUID | None = None
 ) -> list[tuple[str, Decimal]]:
     """(category, total) for expenses in the window, biggest first."""
-    start, _ = _local_day_bounds(user, window.start)
-    _, end = _local_day_bounds(user, window.end)
+    start, _ = local_day_bounds(user, window.start)
+    _, end = local_day_bounds(user, window.end)
     total = func.sum(Transaction.amount).label("total")
     query = (
         select(func.coalesce(Category.name, "Uncategorized"), total)
@@ -78,8 +75,8 @@ async def _expense_rows(
 async def _biggest(
     session: AsyncSession, user: User, window: Window
 ) -> tuple[str, Decimal] | None:
-    start, _ = _local_day_bounds(user, window.start)
-    _, end = _local_day_bounds(user, window.end)
+    start, _ = local_day_bounds(user, window.start)
+    _, end = local_day_bounds(user, window.end)
     row = (
         await session.execute(
             select(Transaction.merchant_name, Transaction.amount)
@@ -97,8 +94,8 @@ async def _biggest(
 
 
 async def _days_logged(session: AsyncSession, user: User, window: Window) -> int:
-    start, _ = _local_day_bounds(user, window.start)
-    _, end = _local_day_bounds(user, window.end)
+    start, _ = local_day_bounds(user, window.start)
+    _, end = local_day_bounds(user, window.end)
     stamps = (
         await session.execute(
             select(Transaction.occurred_at).where(
@@ -138,7 +135,7 @@ async def spoken_category(
         words = c.name.lower().replace("&", " ").split()
         if name in words or any(w.startswith(name) or name.startswith(w) for w in words):
             return c
-    raise CallToolError(f"No category called '{spoken}'")
+    raise ToolError(f"No category called '{spoken}'")
 
 
 def goal_label(category: str | None, amount: Decimal) -> str:
@@ -315,7 +312,7 @@ async def set_goal(
     amount: float,
 ) -> dict[str, Any]:
     if amount <= 0:
-        raise CallToolError("The goal needs an amount above zero")
+        raise ToolError("The goal needs an amount above zero")
     found = await spoken_category(session, user, category)
     today = local_now(user).date()
     start = today + timedelta(days=1)

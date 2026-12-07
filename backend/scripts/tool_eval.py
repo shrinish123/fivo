@@ -9,7 +9,8 @@ A case passes when:
 - the first call is one of ``expect`` ("none" = answer without a tool);
   when an expected tool wasn't offered by routing, ``search_tools`` passes;
 - its args validate against the tool's pydantic model, and match the
-  case's ``args`` checks (``key~`` contains, ``key^`` starts with,
+  case's ``args`` checks (``items.0.amount`` is a path into the args,
+  ``items.#`` a list's length; ``key~`` contains, ``key^`` starts with,
   case-insensitive; a list means any of its values; ``{yesterday}`` is
   the day before the prompt's today);
 - it doesn't call a tool that needs an id it can't have yet (that's an
@@ -191,7 +192,7 @@ def score(case: dict[str, Any], res: dict[str, Any]) -> tuple[bool, str]:
         return False, f"args invalid: {str(exc).splitlines()[0][:80]}"
     for key, want in case.get("args", {}).get(tool, {}).items():
         field = key.rstrip("~^")
-        got = args.get(field)
+        got = _at(args, field)
         if isinstance(want, str):
             want = want.replace("{yesterday}", (TODAY - timedelta(days=1)).isoformat())
         if isinstance(want, list):  # any of these values is right
@@ -207,6 +208,22 @@ def score(case: dict[str, Any], res: dict[str, Any]) -> tuple[bool, str]:
         if not ok:
             return False, f"{field}={got!r}, wanted {want!r}"
     return True, ""
+
+
+def _at(args: Any, path: str) -> Any:
+    """``items.0.amount`` → args["items"][0]["amount"]; None when absent.
+    ``items.#`` is the number of items."""
+    got = args
+    for part in path.split("."):
+        if part == "#":
+            return len(got) if isinstance(got, list) else None
+        if isinstance(got, list):
+            got = got[int(part)] if part.isdigit() and int(part) < len(got) else None
+        elif isinstance(got, dict):
+            got = got.get(part)
+        else:
+            return None
+    return got
 
 
 def main() -> None:

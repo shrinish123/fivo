@@ -19,13 +19,18 @@ from app.agent.tool_registry import REGISTRY
 _DROP = {"title", "minLength", "maxLength", "pattern"}
 
 
-def _compact(prop: dict[str, Any]) -> dict[str, Any]:
+def _compact(prop: dict[str, Any], defs: dict[str, Any]) -> dict[str, Any]:
+    ref = prop.get("$ref")
+    if ref:
+        # A nested model (the items of propose_create_transaction): written
+        # out in place, since only ``properties`` is sent, not ``$defs``.
+        prop = {**defs[ref.rsplit("/", 1)[-1]], **{k: v for k, v in prop.items() if k != "$ref"}}
     any_of = prop.get("anyOf")
     if any_of:
         non_null = [b for b in any_of if b.get("type") != "null"]
         if len(non_null) == 1:
             merged = {**{k: v for k, v in prop.items() if k != "anyOf"}, **non_null[0]}
-            out = _compact(merged)
+            out = _compact(merged, defs)
             # Keep null legal: Groq validates tool calls against this
             # schema and rejects `"month": null` for a plain string, while
             # the pydantic model accepts it as "not given".
@@ -36,7 +41,9 @@ def _compact(prop: dict[str, Any]) -> dict[str, Any]:
     if out.get("default", "x") is None:
         del out["default"]
     if "items" in out and isinstance(out["items"], dict):
-        out["items"] = _compact(out["items"])
+        out["items"] = _compact(out["items"], defs)
+    if isinstance(out.get("properties"), dict):
+        out["properties"] = {k: _compact(v, defs) for k, v in out["properties"].items()}
     return out
 
 
@@ -44,9 +51,10 @@ def _compact(prop: dict[str, Any]) -> dict[str, Any]:
 def tool_definition(name: str) -> dict[str, Any]:
     spec = REGISTRY[name]
     schema = spec.args_model.model_json_schema()
+    defs = schema.get("$defs", {})
     params: dict[str, Any] = {
         "type": "object",
-        "properties": {k: _compact(v) for k, v in schema.get("properties", {}).items()},
+        "properties": {k: _compact(v, defs) for k, v in schema.get("properties", {}).items()},
     }
     if schema.get("required"):
         params["required"] = schema["required"]

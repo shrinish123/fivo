@@ -520,6 +520,8 @@ function draftRows(proposal: ProposalCard): Array<[string, string]> {
     case "budget":
       add("Category", p.category_name);
       add("Amount", money(p.amount));
+      // A change to a budget that exists says what it is now.
+      add("Now", money(p.previous_amount));
       add("Period", capitalised(p.period));
       break;
     case "distribute":
