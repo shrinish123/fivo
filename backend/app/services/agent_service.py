@@ -1,84 +1,34 @@
-"""Agent run-turn service.
+"""The chat agent: its sessions, messages and drafts, and the chat side of
+a turn.
 
-Pipeline:
-  1. resolve session (create if missing) + persist the user message.
-  2. build one system prompt: rules, USER CONTEXT and a THIS MONTH snapshot
-     that answers the commonest questions without a tool call.
-  3. pick the tools to offer (tool_routing: the two most-used tools, the
-     groups the message points at, and ``search_tools`` to find any other
-     tool mid-turn).
-  4. tool loop (native tool calling, up to 5 rounds): stream a round; its
-     text goes straight out as text.delta, its tool calls run in parallel
-     with tool.start / tool.result events and feed the next round. A round
-     with no tool calls is the reply, so there is no separate reply pass.
-     A propose_* result surfaces its confirmation card at once.
-  5. persist assistant message (content + tool_uses + tool_results),
-     emit done.
+The turn itself runs in the agent core (:mod:`app.agent.core`) with the
+chat surface settings (:data:`app.agent.surfaces.CHAT`). This module
+resolves the session, stores the user's message, turns the core's events
+into SSE, and stores the reply with its tool trace.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import re
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from dataclasses import asdict
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import gateway
-from app.agent import tool_registry, tool_routing, write_guard
-from app.agent.system_prompt import UserContext, agent_prompt
-from app.agent.tool_schemas import tool_definitions
-from app.core import llm_usage
+from app.agent import core, surfaces
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
-from app.services import analytics_service
 
 logger = logging.getLogger(__name__)
 
-MAX_TOOL_ROUNDS = 5
 MAX_HISTORY_TURNS = 12
-
-# Stands in for the reply when its stream fails after a card was proposed.
-PROPOSAL_FALLBACK_REPLY = "Here's the draft. Check it and save when it looks right."
-
-# Sent (not stored) before the last allowed round.
-ANSWER_NOW = {
-    "role": "user",
-    "content": "(Answer now from the results above. Don't call more tools.)",
-}
-ROUNDS_EXHAUSTED_REPLY = (
-    "I looked through a lot and couldn't pin that down. Could you ask it more specifically?"
-)
-
-# Added to a propose_* result before the model reads it.
-DRAFT_NOTE = (
-    "This is a draft on a confirmation card on screen, NOT saved yet: describe "
-    "it as a draft to review and save, not as done."
-)
-
-_STEP_LABELS = {
-    "list_transactions": "Looking up transactions",
-    "get_transaction": "Opening the transaction",
-    "monthly_summary": "Totting up the month",
-    "category_breakdown": "Breaking down by category",
-    "spending_trend": "Checking the trend",
-    "search_merchants": "Finding the merchant",
-    "list_categories": "Checking categories",
-    "list_budgets": "Checking budgets",
-    "budget_contributions": "Checking what's in the budget",
-    "list_recurring": "Checking recurring payments",
-    "list_accounts": "Checking accounts",
-    "list_insights": "Reading insights",
-    "prepare_export": "Preparing the export",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +122,6 @@ async def run_turn(
     Yields wire-format ``event: foo\\ndata: {...}\\n\\n`` chunks. Caller
     forwards them via :class:`StreamingResponse`.
     """
-    # Resolve / create session
     if session_id is None:
         chat = await create_session(session, user.id, title=_derive_title(user_text))
     else:
@@ -194,279 +143,48 @@ async def run_turn(
     )
     await session.commit()
 
-    # Build the prompt. UserContext is per-turn (today changes daily).
-    # Today is the user's own date: in UTC, "today" is still yesterday for
-    # someone in India until 5:30 am.
-    from app.services.voice_call_service import local_now  # imports this module
-
-    ctx = UserContext(
-        first_name=user.first_name,
-        preferred_currency=user.preferred_currency,
-        today=local_now(user).date(),
+    turn = core.Turn(
+        user=user,
+        text=user_text,
+        history=await _load_history(session, chat.id),
+        session_id=chat.id,
     )
-    history = await _load_history(session, chat.id)
-    snapshot = await _month_snapshot(session, user.id, ctx.today)
-    previous_user_text = next(
-        (m["content"] for m in reversed(history[:-1]) if m["role"] == "user"), ""
-    )
-    tool_names = tool_routing.select_tools(user_text, previous_user_text)
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": agent_prompt(ctx, snapshot)},
-        *history,
-    ]
-
-    tool_uses: list[dict[str, Any]] = []
-    tool_results: list[dict[str, Any]] = []
-    final_proposal: dict[str, Any] | None = None
-    pieces: list[str] = []
-    # The target that answered first is tried first for the rest of the
-    # turn, so one turn tends to stay on one model.
-    turn_id = uuid.uuid4().hex
-    prefer: str | None = None
-    # Write safety: on a turn that asks for a change, hold the reply back
-    # until it's checked against what was actually drafted.
-    guard_writes = write_guard.wants_change(user_text)
-    nudged = False
-
-    try:
-        try:
-            # Native tool calling through the model gateway: each round
-            # streams the model's text and returns any tool calls; a round
-            # without tool calls is the reply. The extra last round asks for
-            # an answer, so a turn that used up its rounds still ends with
-            # one. (Not via tool_choice "none": gpt-oss calls a tool anyway
-            # and the 400 still spends the tokens.) The gateway handles
-            # rate limits, failover and refused tool calls.
-            for round_idx in range(MAX_TOOL_ROUNDS + 1):
-                last_round = round_idx == MAX_TOOL_ROUNDS
-                sent = [*messages, ANSWER_NOW] if last_round else messages
-                hold = guard_writes and final_proposal is None
-                round_text: list[str] = []
-                calls: list[dict[str, Any]] = []
-                last_user = next(
-                    (m["content"] for m in reversed(sent) if m.get("role") == "user"), ""
-                )
-                req = gateway.Request(
-                    route="chat.agent",
-                    messages=sent,
-                    tools=_tools_for(tool_names),
-                    stream=True,
-                    temperature=0.2,
-                    user_id=str(user.id),
-                    surface="chat",
-                    turn_id=turn_id,
-                    prefer=prefer,
-                    # Held text isn't on screen yet, so a failure mid-reply
-                    # may still move to another target.
-                    failover_after_text=hold,
-                )
-                async for kind, value in gateway.stream(req, stub_text=f"[dev-stub] {last_user}"):
-                    if kind == "text":
-                        round_text.append(value)
-                        if not hold:
-                            yield _sse("text.delta", {"delta": value})
-                    elif kind == "reset":
-                        round_text = []  # held text from a target that failed
-                    elif kind == "tool_calls":
-                        calls = value
-                    elif kind == "done" and value.target != "stub":
-                        prefer = value.target
-                text = "".join(round_text)
-                if hold and not calls and write_guard.claims_change(text):
-                    # Claimed a change with no draft behind it.
-                    logger.warning("agent claimed a change with no draft (target %s)", prefer)
-                    if not nudged and not last_round:
-                        nudged = True
-                        messages.append({"role": "assistant", "content": text})
-                        messages.append(write_guard.NUDGE)
-                        continue
-                    text = write_guard.SAFE_REPLY
-                if hold and text:
-                    yield _sse("text.delta", {"delta": text})
-                if text:
-                    pieces.append(text)
-                if not calls:
-                    break
-                if last_round:
-                    logger.warning("agent still calling tools after %d rounds", MAX_TOOL_ROUNDS)
-                    pieces.append(ROUNDS_EXHAUSTED_REPLY)
-                    yield _sse("text.delta", {"delta": ROUNDS_EXHAUSTED_REPLY})
-                    break
-
-                for i, call in enumerate(calls):
-                    call["id"] = call["id"] or f"call_{round_idx}_{i}"
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": "".join(round_text),
-                        "tool_calls": [
-                            {
-                                "id": c["id"],
-                                "type": "function",
-                                "function": {
-                                    "name": c["name"],
-                                    "arguments": c["arguments"] or "{}",
-                                },
-                                # Gemini's thought signature, sent back as received.
-                                **(
-                                    {"extra_content": c["extra_content"]}
-                                    if c.get("extra_content")
-                                    else {}
-                                ),
-                            }
-                            for c in calls
-                        ],
-                    }
-                )
-
-                this_round_uses: list[dict[str, Any]] = []
-                tasks = []
-                for call in calls:
-                    name = _tool_name(call["name"])
-                    args = _parse_args(call["arguments"])
-                    label = _step_label(name)
-                    use: dict[str, Any] = {
-                        "tool_use_id": call["id"],
-                        "name": name,
-                        "args": args if args is not None else {},
-                        "step_summary": label,
-                    }
-                    this_round_uses.append(use)
-                    if name != tool_routing.SEARCH_TOOLS:
-                        yield _sse(
-                            "tool.start",
-                            {
-                                "tool_id": call["id"],
-                                "name": name,
-                                "args_preview": _preview(use["args"]),
-                                "step_summary": label,
-                            },
-                        )
-                    tasks.append(_run_tool(name, args, tool_names, session, user.id, chat.id))
-                results = await asyncio.gather(*tasks)
-
-                for use, result in zip(this_round_uses, results, strict=True):
-                    if use["name"] != tool_routing.SEARCH_TOOLS:
-                        tool_uses.append(use)
-                        tool_results.append(
-                            {
-                                "tool_use_id": use["tool_use_id"],
-                                "result": result,
-                                "ok": bool(result.get("ok")),
-                            }
-                        )
-                        data = {k: v for k, v in result.items() if k not in {"ok", "summary"}}
-                        yield _sse(
-                            "tool.result",
-                            {
-                                "tool_id": use["tool_use_id"],
-                                "summary": result.get("summary") or result.get("error") or "Done",
-                                "ok": bool(result.get("ok")),
-                                "data": data,
-                            },
-                        )
-                    model_view = result
-                    if result.get("ok") and result.get("proposal_id"):
-                        # The card comes straight from the tool result, so
-                        # its proposal_id can't be made up by the model.
-                        final_proposal = {
-                            "kind": result["kind"],
-                            "payload": {**result["payload"], "proposal_id": result["proposal_id"]},
-                        }
-                        proposal_event = {
-                            "proposal_id": result["proposal_id"],
-                            "kind": result["kind"],
-                            "payload": final_proposal["payload"],
-                        }
-                        # The card's Save is live the moment it renders,
-                        # while the reply may still be streaming. Commit
-                        # first so the commit request finds the row.
-                        await session.commit()
-                        yield _sse("card.proposal", proposal_event)
-                        # The Workspace pane on web mirrors the active
-                        # proposal under its own event.
-                        yield _sse("workspace.update", proposal_event)
-                        model_view = {**result, "note": DRAFT_NOTE}
-                    messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": use["tool_use_id"],
-                            "content": json.dumps(model_view, default=str, separators=(",", ":")),
-                        }
-                    )
-        except gateway.GatewayError:
-            # The card is already on screen; failing the turn here would
-            # roll back its proposal row and its Save would 404. The card
-            # says it all, so a stock line stands in for the reply.
-            if final_proposal is None or pieces:
-                raise
-            logger.warning("reply failed after a proposal; using stock reply")
-            pieces.append(PROPOSAL_FALLBACK_REPLY)
-            yield _sse("text.delta", {"delta": PROPOSAL_FALLBACK_REPLY})
-
-        final_text = "".join(pieces).strip() or "(no response)"
-    except gateway.QuotaExhausted:
-        # User-safe message only. Raw upstream body (org ids, billing
-        # URLs, etc.) stays in server logs.
-        logger.warning("agent turn hit the daily limit on every model", exc_info=True)
-        yield _sse(
-            "error",
-            {
-                "code": "model_quota_daily",
-                "message": "The agent is at its daily limit. Please try again later.",
-                "retriable": False,
-            },
-        )
-        return
-    except gateway.RateLimited:
-        logger.warning("agent turn hit per-minute limits on every model")
-        yield _sse(
-            "error",
-            {
-                "code": "model_rate_limited",
-                "message": "The agent is busy right now. Please try again in a minute.",
-                "retriable": True,
-            },
-        )
-        return
-    except gateway.GatewayError:
-        logger.exception("agent turn model failure")
-        yield _sse(
-            "error",
-            {
-                "code": "agent_unavailable",
-                "message": "Something went wrong while the agent was thinking. Please try again.",
-                "retriable": True,
-            },
-        )
-        return
-    except Exception:  # noqa: BLE001 — catch-all so we never leak raw stacks
-        logger.exception("agent turn unexpected failure")
-        yield _sse(
-            "error",
-            {
-                "code": "internal",
-                "message": "Something went wrong. Please try again.",
-                "retriable": True,
-            },
-        )
-        return
+    record: core.TurnRecord | None = None
+    async for event in core.run_turn(session, surfaces.CHAT, turn):
+        match event:
+            case core.TextDelta(delta=delta):
+                yield _sse("text.delta", {"delta": delta})
+            case core.ToolStart():
+                yield _sse("tool.start", asdict(event))
+            case core.ToolResult():
+                yield _sse("tool.result", asdict(event))
+            case core.ProposalMade():
+                yield _sse("card.proposal", asdict(event))
+                # The Workspace pane on web mirrors the active proposal
+                # under its own event.
+                yield _sse("workspace.update", asdict(event))
+            case core.TurnError():
+                yield _sse("error", asdict(event))
+                return
+            case core.TurnDone(record=done):
+                record = done
+    assert record is not None
 
     # Persist assistant message with the tool trace.
     assistant_msg = ChatMessage(
         id=assistant_msg_id,
         session_id=chat.id,
         role="assistant",
-        content=final_text,
-        tool_uses=tool_uses or None,
-        tool_results=tool_results or None,
+        content=record.text,
+        tool_uses=record.tool_uses or None,
+        tool_results=record.tool_results or None,
     )
     session.add(assistant_msg)
     await session.flush()
 
     # Back-fill message_id on any proposal created mid-turn.
-    if final_proposal is not None:
-        proposal_id = final_proposal["payload"].get("proposal_id")
+    if record.proposal is not None:
+        proposal_id = record.proposal["payload"].get("proposal_id")
         if proposal_id:
             await _attach_message_to_proposal(session, uuid.UUID(proposal_id), assistant_msg_id)
 
@@ -976,99 +694,7 @@ def _serialize_proposal(p: Any) -> dict[str, Any]:
     }
 
 
-def _preview(args: dict[str, Any]) -> dict[str, Any]:
-    """Strip large fields from args so the SSE preview stays small."""
-    out: dict[str, Any] = {}
-    for k, v in args.items():
-        if isinstance(v, str) and len(v) > 80:
-            out[k] = v[:77] + "..."
-        else:
-            out[k] = v
-    return out
-
-
 def _derive_title(user_text: str) -> str:
     """First-line truncated to 80 chars — used as the session title."""
     first = user_text.strip().splitlines()[0] if user_text.strip() else "New chat"
     return first[:80]
-
-
-# ---------------------------------------------------------------------------
-# Tool-loop helpers
-# ---------------------------------------------------------------------------
-
-
-def _tools_for(names: list[str]) -> list[dict[str, Any]]:
-    return [*tool_definitions(names), tool_routing.SEARCH_TOOLS_DEFINITION]
-
-
-def _tool_name(raw: str) -> str:
-    """gpt-oss sometimes prefixes names: "functions.list_transactions",
-    "tool:propose_create_transaction", "tool_list_transactions"."""
-    return re.split(r"[.:]", raw)[-1].removeprefix("tool_")
-
-
-def _parse_args(raw: str) -> dict[str, Any] | None:
-    try:
-        args = json.loads(raw or "{}")
-    except json.JSONDecodeError:
-        return None
-    return args if isinstance(args, dict) else None
-
-
-def _step_label(name: str) -> str:
-    if name.startswith("propose_"):
-        return "Drafting the change"
-    return _STEP_LABELS.get(name, f"Running {name.replace('_', ' ')}")
-
-
-async def _run_tool(
-    name: str,
-    args: dict[str, Any] | None,
-    tool_names: list[str],
-    session: AsyncSession,
-    user_id: uuid.UUID,
-    session_id: uuid.UUID,
-) -> dict[str, Any]:
-    if args is None:
-        return {"ok": False, "error": "Arguments were not a JSON object. Call the tool again."}
-    if name == tool_routing.SEARCH_TOOLS:
-        query = str(args.get("query", ""))
-        added = tool_routing.search_tools(query, tool_names)
-        llm_usage.logger.info("agent search_tools %r -> %s", query, added)
-        if not added:
-            return {"ok": False, "error": "No other tools match. Try different words."}
-        return {
-            "ok": True,
-            "added": [{"name": n, "summary": tool_registry.REGISTRY[n].summary} for n in added],
-        }
-    return await tool_registry.dispatch(
-        name, args, session=session, user_id=user_id, session_id=session_id
-    )
-
-
-async def _month_snapshot(session: AsyncSession, user_id: uuid.UUID, today: date) -> str:
-    """This month so far, for the system prompt: answers "how much did I
-    spend" and "what's my top category" without a tool round."""
-    try:
-        summary = await analytics_service.monthly_summary(
-            session, user_id, month=today.strftime("%Y-%m")
-        )
-        cats = await analytics_service.category_breakdown(
-            session,
-            user_id,
-            date_from=today.replace(day=1),
-            date_to=today,
-            transaction_type="expense",
-            limit=3,
-        )
-    except Exception:  # noqa: BLE001 — the snapshot is an optimisation, never a failure
-        logger.warning("month snapshot failed", exc_info=True)
-        return ""
-    top = ", ".join(f"{c.category_name} {c.amount:.0f}" for c in cats.items) or "none"
-    return (
-        f"THIS MONTH ({today:%B %Y}, day 1-{today.day}, in the user's currency)\n"
-        f"- Spent {summary.expense:.0f}, income {summary.income:.0f}, "
-        f"{summary.transaction_count} transactions\n"
-        f"- Top spending categories: {top}"
-    )
