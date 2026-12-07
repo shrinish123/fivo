@@ -13,7 +13,10 @@ one of them or was made by one.
 
 from __future__ import annotations
 
+import logging
 import re
+
+logger = logging.getLogger("fivo.guard")
 
 # Whole words only: "open air cinema" and इस्लामाबाद name nobody. A GPT
 # version stops at its number ("GPT-4." ends a sentence).
@@ -61,16 +64,39 @@ def _norm(name: str) -> str:
     return re.sub(r"\s+", "", name).lower()
 
 
+# A product and the company behind it go together: once the user has
+# brought up ChatGPT, a reply may say it is billed by OpenAI.
+_FAMILIES = (
+    ("openai", "chatgpt", "gpt", "ओपनएआई", "चैटजीपीटी", "जीपीटी"),
+    ("anthropic", "claude", "क्लॉड", "एंथ्रोपिक", "एन्थ्रोपिक"),
+    ("gemini", "deepmind", "जेमिनी", "जैमिनी"),
+)
+
+
+def _family(name: str) -> tuple[str, ...]:
+    for family in _FAMILIES:
+        if any(name == member or name.startswith("gpt") and member == "gpt" for member in family):
+            return family
+    return (name,)
+
+
 def names_in(text: str) -> set[str]:
-    """The AI-company and model names a text mentions, for the allow list."""
-    return {_norm(m.group(0)) for m in _NAME.finditer(text)}
+    """The AI-company and model names a text mentions, with their
+    families, for the allow list."""
+    found = {_norm(m.group(0)) for m in _NAME.finditer(text)}
+    return found | {member for name in found for member in _family(name)}
+
+
+def _allowed(name: str, allowed: set[str]) -> bool:
+    # Any GPT version is allowed once "gpt" is.
+    return name in allowed or (name.startswith("gpt") and "gpt" in allowed)
 
 
 def breaks_identity(sentence: str, allowed: set[str]) -> bool:
     """True when the sentence must not be said as it is."""
     if _ALWAYS.search(sentence) or _CLAIM.search(sentence):
         return True
-    return any(_norm(m.group(0)) not in allowed for m in _NAME.finditer(sentence))
+    return any(not _allowed(_norm(m.group(0)), allowed) for m in _NAME.finditer(sentence))
 
 
 class ReplyFilter:
@@ -107,6 +133,8 @@ class ReplyFilter:
     def _checked(self, sentence: str) -> str:
         if not breaks_identity(sentence, self._allowed):
             return sentence
+        # Logged so a sentence swapped by mistake can be found and fixed.
+        logger.info("identity filter swapped: %r", sentence.strip()[:160])
         self.replaced += 1
         if self.replaced > 1:
             return ""
