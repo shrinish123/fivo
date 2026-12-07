@@ -12,7 +12,6 @@ export type ProposalKind = z.infer<typeof proposalKind>;
 export const agentSessionResponse = z.object({
   id: z.string().uuid(),
   title: z.string().nullable(),
-  kind: z.string(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
