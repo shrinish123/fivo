@@ -54,6 +54,7 @@ export default function AssistantScreen() {
   const [focused, setFocused] = useState(false);
 
   const scrollRef = useRef<ScrollView | null>(null);
+  const contentHeight = useRef(0);
   const insets = useSafeAreaInsets();
 
   // Open on the latest conversation, unless one is already in the store
@@ -141,9 +142,14 @@ export default function AssistantScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() =>
-            scrollRef.current?.scrollToEnd({ animated: false })
-          }
+          // Follow the conversation as it grows; a card that gets shorter
+          // (saved, cancelled) must not move what the user is looking at.
+          onContentSizeChange={(_w, height) => {
+            if (height > contentHeight.current) {
+              scrollRef.current?.scrollToEnd({ animated: false });
+            }
+            contentHeight.current = height;
+          }}
         >
           {loading ? (
             <ActivityIndicator
@@ -411,6 +417,18 @@ function draftSummary(proposal: ProposalCard, steps: ToolStep[]): string | null 
   return summary ? summary.charAt(0).toUpperCase() + summary.slice(1) : null;
 }
 
+/** "2026-12-07T08:12:00+00:00" as "7 Dec 2026", on the device's own day. */
+function shortDate(iso: string): string | null {
+  const when = new Date(iso);
+  return Number.isNaN(when.getTime())
+    ? null
+    : when.toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+}
+
 /** The fields worth checking before Save, for the kinds that have them. */
 function draftRows(proposal: ProposalCard): Array<[string, string]> {
   const p = proposal.payload as Record<string, unknown>;
@@ -427,8 +445,13 @@ function draftRows(proposal: ProposalCard): Array<[string, string]> {
   if (proposal.kind === "transaction") {
     add("Merchant", p.merchant_name);
     add("Amount", amount(p.amount));
-    add("Type", p.transaction_type);
-    add("Date", typeof p.occurred_at === "string" ? p.occurred_at.slice(0, 10) : null);
+    add(
+      "Type",
+      typeof p.transaction_type === "string"
+        ? p.transaction_type.charAt(0).toUpperCase() + p.transaction_type.slice(1)
+        : null,
+    );
+    add("Date", typeof p.occurred_at === "string" ? shortDate(p.occurred_at) : null);
     add(
       "Paid by",
       typeof p.payment_method === "string"
@@ -454,8 +477,9 @@ function DraftCard({
   const cancel = useAgentStore((s) => s.cancelProposal);
   const bump = useRefreshStore((s) => s.bump);
 
-  const summary = draftSummary(proposal, steps);
   const rows = draftRows(proposal);
+  // Kinds without their own rows are described by the tool's summary.
+  const summary = rows.length === 0 ? draftSummary(proposal, steps) : null;
   const removes = (proposal.payload as { op?: string }).op === "delete";
   const open =
     proposal.status === "proposed" ||

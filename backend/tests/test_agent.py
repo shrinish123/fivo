@@ -2128,3 +2128,18 @@ async def test_text_from_two_rounds_is_spaced(auth_client, monkeypatch) -> None:
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
     assert _text(resp.text) == "Let me check. You have a few."
+
+
+@pytest.mark.asyncio
+async def test_sessions_can_be_created_and_listed_newest_first(auth_client) -> None:
+    client, _ = auth_client
+    first = await client.post("/api/v1/agent/sessions", json={"title": "Budget questions"})
+    assert first.status_code == 201, first.text
+    assert first.json()["title"] == "Budget questions"
+    second = await client.post("/api/v1/agent/sessions", json={})
+    assert second.status_code == 201, second.text
+
+    listed = await client.get("/api/v1/agent/sessions")
+    assert listed.status_code == 200, listed.text
+    assert [s["id"] for s in listed.json()] == [second.json()["id"], first.json()["id"]]
+    assert set(listed.json()[0]) == {"id", "title", "created_at", "updated_at"}

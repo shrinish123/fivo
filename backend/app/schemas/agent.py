@@ -26,13 +26,12 @@ class AgentSessionResponse(BaseModel):
 
     id: uuid.UUID
     title: str | None
-    kind: str
     created_at: datetime
     updated_at: datetime
 
 
 class AgentMessageResponse(BaseModel):
-    """Full replay shape — basic chat fields plus the agent tool trace."""
+    """Full replay shape: the message plus the agent tool trace."""
 
     model_config = ConfigDict(from_attributes=True)
 
