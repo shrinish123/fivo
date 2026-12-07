@@ -73,9 +73,9 @@ async def parse_command(
     """Parse a transaction intent from text, audio, OR a receipt file.
 
     Provide EXACTLY ONE of: `transcript` (typed text), `audio` (recorded
-    voice — runs Groq STT), `file` (receipt image or PDF — runs Groq vision
-    or PDF text extraction). All three paths funnel through the same
-    intent parser and return a VoiceCommandDraft.
+    voice, speech to text first) or `file` (receipt image or PDF, read into
+    structured fields that become the draft directly). Text and voice go
+    through the intent parser. Every path returns a VoiceCommandDraft.
 
     NOTHING is written to DB except the audit-trail VoiceRecord. The
     draft is purely a proposal — the client edits it and POSTs to
@@ -87,13 +87,17 @@ async def parse_command(
     if provided > 1:
         raise ValidationError("Provide only one of: transcript, audio, file")
 
+    if file is not None:
+        receipt, summary = await _ingest_file(session, user.id, file)
+        return await voice_command_service.draft_from_receipt(
+            session, user, receipt, transcript=summary
+        )
+
     if transcript is not None:
         final_transcript = await _ingest_text(session, user.id, transcript)
-    elif audio is not None:
-        final_transcript = await _ingest_audio(session, user.id, audio, language=language)
     else:
-        assert file is not None
-        final_transcript = await _ingest_file(session, user.id, file)
+        assert audio is not None
+        final_transcript = await _ingest_audio(session, user.id, audio, language=language)
 
     return await voice_command_service.parse_voice_command(
         session,
@@ -132,8 +136,9 @@ async def list_records(
 
 # ----- input ingestion helpers --------------------------------------------
 #
-# Each helper persists a VoiceRecord (for the audit timeline) and returns
-# the transcript string that parse_voice_command will consume.
+# Each helper persists a VoiceRecord (for the audit timeline). Text and
+# audio return the transcript for parse_voice_command; a file returns the
+# receipt's fields for draft_from_receipt.
 
 
 async def _ingest_text(session: AsyncSession, user_id: uuid.UUID, transcript: str) -> str:
@@ -175,7 +180,11 @@ async def _ingest_audio(
     return transcription.transcript
 
 
-async def _ingest_file(session: AsyncSession, user_id: uuid.UUID, file: UploadFile) -> str:
+async def _ingest_file(
+    session: AsyncSession, user_id: uuid.UUID, file: UploadFile
+) -> tuple[dict[str, object], str]:
+    """Read a receipt image or PDF into its fields, plus a one-line summary
+    for the audit record and the response's transcript."""
     data = await file.read()
     if not data:
         raise ValidationError("Empty file upload")
@@ -183,29 +192,29 @@ async def _ingest_file(session: AsyncSession, user_id: uuid.UUID, file: UploadFi
         raise ValidationError("File exceeds 15 MB limit")
 
     mime = (file.content_type or "").lower()
-    filename = file.filename or "upload"
-    transcript = ""
-    vision_payload: dict[str, object] | None = None
+    if mime not in _IMAGE_MIMES and mime not in _PDF_MIMES:
+        raise ValidationError(
+            f"Unsupported file type '{mime}'. Use image/jpeg, image/png, "
+            f"image/heic, image/webp, or application/pdf."
+        )
+    categories = await voice_command_service.category_names(session, user_id)
 
     try:
         if mime in _IMAGE_MIMES:
-            vision_payload = await ai_service.parse_receipt_image(
-                data, content_type=mime, user_id=user_id
+            receipt = await ai_service.parse_receipt_image(
+                data, content_type=mime, categories=categories, user_id=user_id
             )
-        elif mime in _PDF_MIMES:
-            extracted = pdf_service.extract_text(data)
-            if extracted:
-                transcript = extracted
-            else:
-                # Scanned PDF — rasterize page 1 and send to vision.
-                png_bytes = pdf_service.rasterize_first_page_png(data)
-                vision_payload = await ai_service.parse_receipt_image(
-                    png_bytes, content_type="image/png", user_id=user_id
-                )
+        elif text := pdf_service.extract_text(data):
+            receipt = await ai_service.parse_receipt_text(
+                text, categories=categories, user_id=user_id
+            )
         else:
-            raise ValidationError(
-                f"Unsupported file type '{mime}'. Use image/jpeg, image/png, "
-                f"image/heic, image/webp, or application/pdf."
+            # Scanned PDF: read page 1 as an image.
+            receipt = await ai_service.parse_receipt_image(
+                pdf_service.rasterize_first_page_png(data),
+                content_type="image/png",
+                categories=categories,
+                user_id=user_id,
             )
     except ai_service.AIServiceError as exc:
         raise AppException(
@@ -214,67 +223,28 @@ async def _ingest_file(session: AsyncSession, user_id: uuid.UUID, file: UploadFi
             message=f"Receipt parser is temporarily unavailable. Try again. ({exc})",
         ) from exc
 
-    if vision_payload:
-        if vision_payload.get("error") or vision_payload.get("confidence") == "low":
-            reason = str(vision_payload.get("error") or "low confidence")
-            raise AppException(
-                status_code=422,
-                code="RECEIPT_UNREADABLE",
-                message=(
-                    f"Couldn't read this receipt clearly ({reason}). "
-                    "Try a clearer photo or use voice / text instead."
-                ),
-            )
-        transcript = _vision_to_transcript(vision_payload)
-
-    if not transcript:
+    if receipt.get("error") or receipt.get("confidence") == "low":
+        reason = str(receipt.get("error") or "low confidence")
         raise AppException(
             status_code=422,
             code="RECEIPT_UNREADABLE",
             message=(
-                "Couldn't extract anything from this file. "
+                f"Couldn't read this receipt clearly ({reason}). "
                 "Try a clearer photo or use voice / text instead."
             ),
         )
 
+    summary = " · ".join(
+        str(v).strip()
+        for v in (receipt.get("merchant_name"), receipt.get("amount"), receipt.get("description"))
+        if v is not None and str(v).strip()
+    )
     await voice_service.persist_file_command(
         session,
         user_id,
         data,
         content_type=mime,
-        filename=filename,
-        transcript=transcript,
+        filename=file.filename or "upload",
+        transcript=summary or "Receipt",
     )
-    return transcript
-
-
-def _vision_to_transcript(payload: dict[str, object]) -> str:
-    """Stitch vision JSON into a sentence the intent parser can read.
-
-    Example: "Spent $47.32 at Walmart on 2024-05-29 by card — groceries".
-    The intent parser is good at extracting structured fields from natural
-    language, so a rendered sentence beats passing the JSON dict directly
-    (which would require a separate code path in voice_command_service).
-    """
-    merchant = str(payload.get("merchant_name") or "").strip()
-    amount = payload.get("amount")
-    txn_type = str(payload.get("transaction_type") or "expense")
-    occurred_at = str(payload.get("occurred_at") or "").strip()
-    payment_method = str(payload.get("payment_method") or "").strip()
-    description = str(payload.get("description") or "").strip()
-
-    verb = "Received" if txn_type == "income" else "Spent"
-    parts: list[str] = [verb]
-    if amount is not None:
-        parts.append(f"${amount}")
-    if merchant:
-        connector = "from" if txn_type == "income" else "at"
-        parts.append(f"{connector} {merchant}")
-    if occurred_at:
-        parts.append(f"on {occurred_at}")
-    if payment_method:
-        parts.append(f"by {payment_method}")
-    sentence = " ".join(parts)
-    if description:
-        sentence = f"{sentence} — {description}"
-    return sentence
+    return receipt, summary or "Receipt"

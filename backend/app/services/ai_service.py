@@ -16,18 +16,21 @@ SYSTEM_PROMPT = (
     "When unsure, say so plainly."
 )
 
-RECEIPT_VISION_SYSTEM = (
+RECEIPT_SYSTEM = (
     "You extract a single financial transaction from a receipt, invoice, or "
-    "bill image. Return ONLY a JSON object with these fields:\n"
-    "  merchant_name (string, required) — the business name on the receipt\n"
+    "bill: a photo, or the text of a PDF. Return ONLY a JSON object with these fields:\n"
+    "  merchant_name (string, required) — the business name on the receipt, in Title Case\n"
     "  amount (number, required) — the GRAND TOTAL paid, never an item price or subtotal\n"
     "  transaction_type ('expense' | 'income') — almost always 'expense'\n"
-    "  occurred_at (ISO8601 datetime string, optional) — only if visible on receipt. "
-    "Indian receipts write dates day first: 06/12/2026 is 6 December 2026\n"
+    "  occurred_at (ISO8601 datetime string without a timezone, optional) — only if "
+    "visible on the receipt. Indian receipts write dates day first: 06/12/2026 is "
+    "6 December 2026\n"
     "  payment_method ('card' | 'upi' | 'cash' | 'bank_transfer' | 'wallet', optional)\n"
     "  description (string, optional) — one short line describing what was purchased\n"
+    "  category_hint (string or null) — one of the available categories listed below, "
+    "copied verbatim, or null if none fits\n"
     "  confidence ('high' | 'medium' | 'low', required) — how sure you are about the extraction\n"
-    "If the image is not a receipt/invoice/bill, or you cannot extract the total amount with "
+    "If it is not a receipt/invoice/bill, or you cannot extract the total amount with "
     'any confidence, return: {"error": "<short reason>", "confidence": "low"}. '
     "Do NOT invent values. Do NOT include any prose outside the JSON."
 )
@@ -111,37 +114,73 @@ async def complete_json(
     return out
 
 
-async def parse_receipt_image(
-    image_bytes: bytes,
-    *,
-    content_type: str = "image/jpeg",
-    user_id: object = None,
-) -> dict[str, object]:
-    """Structured fields from a receipt or bill image. On a failed or
-    unsure extraction the dict has an ``error`` key to show the user."""
-    data_uri = f"data:{content_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
-    req = gateway.Request(
-        route="vision.receipt",
-        messages=[
-            {"role": "system", "content": RECEIPT_VISION_SYSTEM},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": "Extract the transaction from this receipt."},
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                ],
-            },
-        ],
-        temperature=0.1,
-        json_mode=True,
-        max_output_tokens=1000,
-        user_id=_uid(user_id),
-        surface="receipt",
-    )
+def _receipt_system(categories: Sequence[str]) -> str:
+    if not categories:
+        return RECEIPT_SYSTEM
+    names = ", ".join(f'"{n}"' for n in categories)
+    return f"{RECEIPT_SYSTEM}\n\nAvailable categories: {names}"
+
+
+async def _receipt(req: gateway.Request) -> dict[str, object]:
     receipt = await _json(req, STUB_RECEIPT)
     if not isinstance(receipt, dict):
         raise AIServiceError("receipt model returned JSON that is not an object")
     return receipt
+
+
+async def parse_receipt_image(
+    image_bytes: bytes,
+    *,
+    content_type: str = "image/jpeg",
+    categories: Sequence[str] = (),
+    user_id: object = None,
+) -> dict[str, object]:
+    """Structured fields from a receipt or bill photo. On a failed or
+    unsure extraction the dict has an ``error`` key to show the user."""
+    data_uri = f"data:{content_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+    return await _receipt(
+        gateway.Request(
+            route="vision.receipt",
+            messages=[
+                {"role": "system", "content": _receipt_system(categories)},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Extract the transaction from this receipt."},
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                    ],
+                },
+            ],
+            temperature=0.1,
+            json_mode=True,
+            max_output_tokens=1000,
+            user_id=_uid(user_id),
+            surface="receipt",
+        )
+    )
+
+
+async def parse_receipt_text(
+    text: str,
+    *,
+    categories: Sequence[str] = (),
+    user_id: object = None,
+) -> dict[str, object]:
+    """The same fields as ``parse_receipt_image``, from a PDF's text."""
+    return await _receipt(
+        gateway.Request(
+            route="json.extract",
+            messages=[
+                {"role": "system", "content": _receipt_system(categories)},
+                {"role": "user", "content": f"Receipt text:\n{text[:12000]}"},
+            ],
+            temperature=0.1,
+            json_mode=True,
+            max_output_tokens=1000,
+            user_id=_uid(user_id),
+            surface="receipt",
+        )
+    )
 
 
 async def transcribe_audio(

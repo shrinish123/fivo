@@ -2,6 +2,7 @@
 
 The flow is:
   /voice/command/parse  → parse_voice_command()  → VoiceParseResponse (NO writes)
+                          (receipts: draft_from_receipt(), from the scanned fields)
   modal mutates draft locally
   /voice/commit          → commit_voice_command() → VoiceCommitResponse (writes)
 
@@ -17,9 +18,10 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
@@ -28,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import NotFoundError
 from app.models.account import Account
 from app.models.category import Category
+from app.models.user import User
 from app.schemas.recurring import (
     RecurrenceFrequency,
     RecurringCreate,
@@ -343,6 +346,14 @@ async def _pick_category(
     return None
 
 
+async def category_names(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
+    """The user's categories plus the shared ones, for a model to pick from."""
+    rows = await session.execute(
+        select(Category.name).where((Category.user_id == user_id) | (Category.user_id.is_(None)))
+    )
+    return list(rows.scalars().all())
+
+
 async def parse_voice_command(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -361,10 +372,7 @@ async def parse_voice_command(
     # Pull category names for the LLM so it picks one verbatim from the
     # real list instead of inventing "Coffee" that _pick_category's
     # substring search can never match against "Food & Dining".
-    cat_name_rows = await session.execute(
-        select(Category.name).where((Category.user_id == user_id) | (Category.user_id.is_(None)))
-    )
-    allowed_category_names = list(cat_name_rows.scalars().all())
+    allowed_category_names = await category_names(session, user_id)
 
     slots = await parse_intent(
         transcript, allowed_categories=allowed_category_names, user_id=user_id
@@ -476,6 +484,85 @@ async def parse_voice_command(
     if merchant_label == "Voice entry":
         return await _agent_handoff(session, user_id, response, confidence=0.4)
     response.confidence = 0.9
+    return response
+
+
+def _receipt_time(raw: object, tz_name: str) -> datetime:
+    """The receipt's own date and time, in UTC. A receipt prints local time
+    without a zone, so it is read in the user's timezone. A date alone is
+    taken as midday, so no timezone can move it to another day. Missing,
+    unreadable or future values give now."""
+    now = datetime.now(UTC)
+    text = str(raw or "").strip()
+    if not text:
+        return now
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        return now
+    if len(text) <= 10:
+        when = when.replace(hour=12)
+    if when.tzinfo is None:
+        try:
+            when = when.replace(tzinfo=ZoneInfo(tz_name))
+        except (ZoneInfoNotFoundError, ValueError):
+            when = when.replace(tzinfo=UTC)
+    when = when.astimezone(UTC)
+    return now if when > now + timedelta(days=1) else when
+
+
+async def draft_from_receipt(
+    session: AsyncSession,
+    user: User,
+    receipt: dict[str, Any],
+    *,
+    transcript: str,
+) -> VoiceParseResponse:
+    """Build the draft straight from a scanned receipt's fields (see
+    ai_service.RECEIPT_SYSTEM), keeping its date, payment method and
+    category. NO DB WRITES."""
+    account = await _pick_account(session, user.id)
+    response = VoiceParseResponse(
+        intent="add_transaction",
+        transcript=transcript,
+        currency=account.currency if account else user.preferred_currency,
+    )
+    if account is None:
+        response.error = "No active account to attach this transaction to."
+        return response
+    try:
+        amount = Decimal(str(receipt.get("amount"))).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    except (InvalidOperation, ValueError):
+        amount = Decimal(0)
+    if amount <= 0:
+        response.error = "Couldn't read the total on this receipt."
+        return response
+
+    try:
+        ttype = TransactionType(str(receipt.get("transaction_type") or "expense"))
+    except ValueError:
+        ttype = TransactionType.EXPENSE
+    try:
+        method = PaymentMethod(str(receipt.get("payment_method") or "card").lower())
+    except ValueError:
+        method = PaymentMethod.CARD
+    category = await _pick_category(session, user.id, receipt.get("category_hint"))
+    merchant = str(receipt.get("merchant_name") or "").strip()[:200] or "Receipt"
+    description = str(receipt.get("description") or "").strip()[:500] or None
+
+    response.draft = VoiceCommandDraft(
+        account_id=account.id,
+        category_id=category.id if category else None,
+        merchant_name=merchant,
+        amount=amount,
+        transaction_type=ttype,
+        payment_method=method,
+        description=description,
+        occurred_at=_receipt_time(receipt.get("occurred_at"), user.timezone),
+    )
+    response.confidence = 0.9 if receipt.get("confidence") == "high" else 0.7
     return response
 
 
