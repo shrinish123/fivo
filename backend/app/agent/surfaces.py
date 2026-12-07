@@ -78,6 +78,12 @@ _CALL_DRAFT_FALLBACK = {
     "hi": "वो draft में आ गया है। Save कर दूँ?",
     "hinglish": "Woh draft mein aa gaya hai. Save kar doon?",
 }
+# Spoken when the reply fails after something was saved this turn.
+_CALL_SAVED_FALLBACK = {
+    "en": "That's done. Anything else?",
+    "hi": "हो गया। और कुछ?",
+    "hinglish": "Ho gaya. Aur kuch?",
+}
 # Spoken when a turn used up its tool rounds without an answer.
 _CALL_EXHAUSTED = {
     "en": "Sorry, I got stuck there. Could you say that once more?",
@@ -100,6 +106,14 @@ def _call_tools(turn: Turn) -> list[str]:
     return names
 
 
+async def _claim_cannot_be_true(db: AsyncSession, turn: Turn) -> bool:
+    """A reply said "saved" twice with no tool behind it. It can still be
+    true when it reports an earlier turn's save: nothing is waiting for a
+    yes, and the call has saved something."""
+    assert turn.call is not None
+    return await call_briefs.claim_cannot_be_true(db, turn.call)
+
+
 VOICE_CALL = Surface(
     name="voice_call",
     route="voice.agent",
@@ -117,10 +131,15 @@ VOICE_CALL = Surface(
         claims=write_safety.claims_saved,
         nudge=write_safety.CALL_NUDGE,
         safe_reply=lambda language: write_safety.CALL_SAFE_REPLY[language],
+        # A draft is not a save, and a confirm that found nothing to save
+        # saved nothing.
+        backs=lambda spec, result: spec.commits and result.get("saved") != [],
+        certainly_false=_claim_cannot_be_true,
     ),
     hold_rounds=True,
     search_tools=False,
     draft_fallback=lambda language: _CALL_DRAFT_FALLBACK[language],
+    saved_fallback=lambda language: _CALL_SAVED_FALLBACK[language],
     exhausted_reply=lambda language: _CALL_EXHAUSTED[language],
 )
 

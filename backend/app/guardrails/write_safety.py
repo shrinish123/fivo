@@ -91,7 +91,10 @@ _REQUEST_FORM = re.compile(
 # have chai 20 logged today" reports what is there and must pass.
 _SAID_DONE = r"saved|added|logged|recorded|noted|marked|updated|changed|removed|deleted|set"
 _CALL_CLAIM = re.compile(
-    rf"\b(i've|i\s+have|i)\s+(just\s+|now\s+|already\s+)?({_SAID_DONE})\b"
+    rf"\b(i've|i\s+have)\s+(just\s+|now\s+|already\s+)?({_SAID_DONE})\b"
+    # A bare "I ..." without "set": "shall I set a goal?" asks, "I saved it" claims.
+    r"|\bi\s+(just\s+|now\s+|already\s+)?"
+    r"(saved|added|logged|recorded|noted|marked|updated|changed|removed|deleted)\b"
     r"|^\W*(ok(ay)?\W+|done\W+|great\W+|sure\W+)*(saved|noted|marked|logged)\b(?!\s*\?)"
     r"|^\W*done\s*[.!,]"
     # "that's set for 3000" describes a budget; "it's saved" claims a save.
@@ -109,9 +112,11 @@ _CALL_CLAIM = re.compile(
 CALL_NUDGE: dict[str, Any] = {
     "role": "user",
     "content": (
-        "(Check: nothing was saved, staged or changed this turn, because no tool "
-        "ran. If I clearly said yes to what you read back, call the tool that "
-        "saves it now. Otherwise answer without saying anything was saved.)"
+        "(Check: no tool that saves ran this turn, so nothing new is saved. A "
+        "draft is not a save. If I clearly said yes to what you read back, call "
+        "the tool that saves it now. If you were telling me about something "
+        "saved earlier on this call, say that again. Otherwise don't say "
+        "anything was saved.)"
     ),
 }
 

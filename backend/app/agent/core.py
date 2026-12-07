@@ -79,6 +79,10 @@ class Turn:
     language: policy.Language | None = None
 
 
+async def _always(_db: AsyncSession, _turn: Turn) -> bool:
+    return True
+
+
 @dataclass(frozen=True)
 class WriteCheck:
     """How a surface keeps a reply from claiming a change no tool made
@@ -92,6 +96,14 @@ class WriteCheck:
     nudge: dict[str, Any]
     # What the user gets if it claims again, in their language.
     safe_reply: Callable[[policy.Language], str]
+    # Which tool results stand behind such a claim. In chat a draft does
+    # (the reply says a card is ready); on a call only a real save does.
+    backs: Callable[[tool_registry.ToolSpec, dict[str, Any]], bool] = lambda spec, _result: (
+        spec.writes
+    )
+    # Asked when the model claims again after the nudge: can the claim be
+    # true anyway? (On a call it may be reporting an earlier turn's save.)
+    certainly_false: Callable[[AsyncSession, Turn], Awaitable[bool]] = _always
 
 
 CHAT_WRITE_CHECK = WriteCheck(
@@ -128,8 +140,10 @@ class Surface:
     search_tools: bool = True
     # Added to a draft tool's result before the model reads it.
     draft_note: str | None = None
-    # Stands in for the reply when its stream fails after a draft was made.
+    # Stands in for the reply when its stream fails after a draft was made,
+    # or (a surface whose tools can save) after something was saved.
     draft_fallback: Callable[[policy.Language], str] = lambda _language: PROPOSAL_FALLBACK_REPLY
+    saved_fallback: Callable[[policy.Language], str] | None = None
     # Ends a turn that used up its rounds without an answer.
     exhausted_reply: Callable[[policy.Language], str] = lambda _language: ROUNDS_EXHAUSTED_REPLY
 
@@ -258,7 +272,8 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
     # against what a tool actually drafted or saved this turn.
     check = surface.write_check
     guard_writes = check.applies(turn.text)
-    wrote = False  # a tool that drafts or saves has succeeded this turn
+    backed = False  # a tool that stands behind a claimed change succeeded this turn
+    committed = False  # a tool saved something outright this turn
     nudged = False
 
     # The conversation before this turn's message.
@@ -356,7 +371,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                 last_round = round_idx == surface.max_rounds
                 sent = [*messages, ANSWER_NOW] if last_round else messages
                 # Held: checked for a claimed change before it is shown.
-                unchecked = guard_writes and not wrote
+                unchecked = guard_writes and not backed
                 hold = unchecked or surface.hold_rounds
                 round_text = []
                 calls: list[dict[str, Any]] = []
@@ -426,7 +441,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         messages.append({"role": "assistant", "content": text})
                         messages.append(check.nudge)
                         continue
-                    else:
+                    elif await check.certainly_false(db, turn):
                         text = check.safe_reply(language)
                 # What the round has left to show: all of a held round, or
                 # the last sentence of a streamed one. Checked like the rest.
@@ -514,8 +529,12 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     allowed |= identity.names_in(
                         json.dumps(result, default=str, ensure_ascii=False)
                     )
-                    if result.get("ok") and _writes(use["name"]):
-                        wrote = saved_now = True
+                    spec = tool_registry.REGISTRY.get(use["name"])
+                    if result.get("ok") and spec is not None and spec.writes:
+                        saved_now = True
+                        backed = backed or check.backs(spec, result)
+                        # (A confirm with nothing to save says ``saved: []``.)
+                        committed = committed or (spec.commits and result.get("saved") != [])
                     model_view = result
                     made = tool_registry.drafts_in(result)
                     if made:
@@ -550,13 +569,17 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
             # the reply's record and leave the card without its message.
             # The card says it all, so a stock line ends the reply. Sentences
             # already shown stay part of it.
-            if not proposal_ids:
+            if committed and surface.saved_fallback is not None:
+                line = surface.saved_fallback(language)
+            elif proposal_ids:
+                line = surface.draft_fallback(language)
+            else:
                 raise
-            logger.warning("reply failed after a proposal; using stock reply")
+            logger.warning("reply failed after a tool changed something; using stock reply")
             # The sentence the failed round was in the middle of was never
             # shown: drop it.
             reply_filter.reset()
-            fallback = spaced(surface.draft_fallback(language))
+            fallback = spaced(line)
             pieces.append(fallback)
             yield TextDelta(fallback)
 

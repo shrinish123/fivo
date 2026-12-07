@@ -417,13 +417,17 @@ class TransactionItem(BaseModel):
         ),
     )
     description: str | None = Field(default=None, max_length=500)
-    payment_method: str = Field(
-        default="card",
-        description="card | upi | bank_transfer | cash | wallet.",
+    payment_method: str | None = Field(
+        default=None,
+        description="card | upi | bank_transfer | cash | wallet. Leave out if they didn't say.",
     )
 
 
 MAX_ITEMS = 10
+# What an item is paid by when nobody said: a card in the app's chat,
+# UPI on a phone call (who a call reaches pays by UPI or cash).
+DEFAULT_PAID_BY = "card"
+DEFAULT_PAID_BY_ON_CALL = "upi"
 
 
 class ProposeCreateTransactionArgs(BaseModel):
@@ -448,6 +452,20 @@ class ProposeCreateTransactionArgs(BaseModel):
             if isinstance(data.get("items"), dict):
                 return {**data, "items": [data["items"]]}
         return data
+
+
+def paid_by_upi_unless_said(args: ProposeCreateTransactionArgs) -> ProposeCreateTransactionArgs:
+    """The arguments as a phone call means them."""
+    return args.model_copy(
+        update={
+            "items": [
+                item.model_copy(
+                    update={"payment_method": item.payment_method or DEFAULT_PAID_BY_ON_CALL}
+                )
+                for item in args.items
+            ]
+        }
+    )
 
 
 async def propose_create_transaction(
@@ -482,7 +500,7 @@ async def propose_create_transaction(
             "account_name": account.name,
             "occurred_at": occurred.isoformat(),
             "description": item.description,
-            "payment_method": item.payment_method,
+            "payment_method": item.payment_method or DEFAULT_PAID_BY,
         }
         proposal = await _persist(
             session,

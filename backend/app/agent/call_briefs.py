@@ -60,10 +60,11 @@ def _base(language: str) -> str:
     return english
 
 
-async def _call_state(session: AsyncSession, call: VoiceCall) -> str:
-    """What this call has drafted, saved and dropped so far: the record the
-    model works from, since its own earlier tool calls aren't in the
-    conversation it is sent."""
+async def _ledger(
+    session: AsyncSession, call: VoiceCall
+) -> tuple[list[AgentProposal], list[str], list[str]]:
+    """What this call has done so far: the drafts waiting for a yes, a line
+    for each thing saved, and the drafts that were dropped."""
     from app.models.loan import Loan, LoanPayment, LoanPromise
     from app.models.weekly_goal import WeeklyGoal
 
@@ -83,17 +84,10 @@ async def _call_state(session: AsyncSession, call: VoiceCall) -> str:
         .all()
     )
     pending = await calls.pending_drafts(session, call.session_id)
-    lines = [
-        f"Drafted, NOT saved yet (a clear yes saves them): {calls.readback(pending)}"
-        if pending
-        else "Nothing is drafted and waiting right now."
-    ]
-    labels = {"committed": "Saved on this call", "cancelled": "Dropped, not saved"}
-    for status, label in labels.items():
-        said = [calls.spoken(p) for p in drafts if p.status == status]
-        if said:
-            lines.append(f"{label}: " + "; ".join(said) + ".")
-
+    saved: list[str] = []
+    committed = [calls.spoken(p) for p in drafts if p.status == "committed"]
+    if committed:
+        saved.append("Saved on this call: " + "; ".join(committed) + ".")
     paid = (
         await session.execute(
             select(Loan.name, LoanPayment.amount)
@@ -103,7 +97,7 @@ async def _call_state(session: AsyncSession, call: VoiceCall) -> str:
         )
     ).all()
     if paid:
-        lines.append(
+        saved.append(
             "Marked paid on this call: "
             + "; ".join(f"{name} {calls.money(amount)}" for name, amount in paid)
             + "."
@@ -117,15 +111,39 @@ async def _call_state(session: AsyncSession, call: VoiceCall) -> str:
         )
     ).all()
     if promised:
-        lines.append(
+        saved.append(
             "Noted on this call: "
             + "; ".join(f"{name} ({intent.replace('_', ' ')})" for name, intent in promised)
             + "."
         )
     goal = await session.scalar(select(WeeklyGoal.amount).where(WeeklyGoal.call_id == call.id))
     if goal is not None:
-        lines.append(f"Weekly goal set on this call: under {calls.money(goal)}.")
+        saved.append(f"Weekly goal set on this call: under {calls.money(goal)}.")
+    dropped = [calls.spoken(p) for p in drafts if p.status == "cancelled"]
+    return pending, saved, dropped
+
+
+async def _call_state(session: AsyncSession, call: VoiceCall) -> str:
+    """The record the model works from, since its own earlier tool calls
+    aren't in the conversation it is sent."""
+    pending, saved, dropped = await _ledger(session, call)
+    lines = [
+        f"Drafted, NOT saved yet (a clear yes saves them): {calls.readback(pending)}"
+        if pending
+        else "Nothing is drafted and waiting right now."
+    ]
+    lines += saved
+    if dropped:
+        lines.append("Dropped, not saved: " + "; ".join(dropped) + ".")
     return "\n".join(lines)
+
+
+async def claim_cannot_be_true(session: AsyncSession, call: VoiceCall) -> bool:
+    """Whether "it's saved", said with no tool behind it this turn, has to
+    be false: drafts are still waiting for their yes, or this call has
+    saved nothing at all."""
+    pending, saved, _dropped = await _ledger(session, call)
+    return bool(pending) or not saved
 
 
 async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
