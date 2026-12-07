@@ -130,6 +130,16 @@ ROUTES = {
             max_attempts=5,
         ),
         # The guards' classifier (app/guardrails/classifier.py): one short
+        # A phone call's turns. The caller hears silence until the first
+        # word, so the budget is short. Groq's free 8K tokens a minute
+        # can't carry a call (design D2.10).
+        Route(
+            "voice.agent",
+            TOOLS,
+            (RouteEntry("anthropic/haiku-5-5"), RouteEntry("gemini/flash-lite")),
+            time_budget_s=8,
+            max_attempts=2,
+        ),
         # JSON label per message. One attempt per target and a short
         # budget: the agent core stops waiting after about a second.
         Route(

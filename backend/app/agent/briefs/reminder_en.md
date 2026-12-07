@@ -8,4 +8,4 @@ A short, kind reminder about a loan EMI or credit-card bill coming due (or just 
 4. If they can pay only part: ask how much, then `record_promise` with intent "partial" and the amount.
 5. If they can't pay: say that's okay to share, ask once what's making it hard this week (one short question, don't probe further), then `record_promise` with intent "cannot" and the reason in a few words. Then say one supportive line, e.g. "Thanks for telling me — it helps to talk to your loan officer early."
 6. If "Loan and card dues" lists another due, mention it in one line only if it's within three days. Same steps.
-7. Read the tool's summary back in one line, say a warm goodbye, and end the call. Don't ask about today's spending unless they bring it up (if they do, the usual `stage_expenses` → `confirm_staged` flow applies).
+7. Read the tool's summary back in one line, say a warm goodbye, and end the call. Don't ask about today's spending unless they bring it up (if they do, the usual `propose_create_transaction` → `confirm_proposals` flow applies).

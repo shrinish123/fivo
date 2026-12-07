@@ -77,7 +77,23 @@ def test_agent_config_has_the_regional_languages() -> None:
     assert langs["te"]["transcriber"]["language"] == "te"
     assert langs["ta"]["transcriber"]["language"] == "ta"
     assert langs["ta"]["synthesizer"]["provider_config"]["language"] == "ta"
+    # Bolna's prompt is only a pointer to the call and the language it is
+    # in; the "speak only Tamil" rule is in the prompt Fivo writes itself.
     assert langs["ta"]["system_prompt"].startswith(
-        "## Language — read this first\nSpeak ONLY Tamil"
+        "fivo_call_id={fivo_call_id}\nfivo_language=ta\n"
     )
+    llm = config["agent_config"]["tasks"][0]["tools_config"]["llm_agent"]["llm_config"]
+    assert llm["provider"] == "custom"
+    assert llm["base_url"] == "https://example.test/api/v1/voice-llm/v1"
+    assert "api_tools" not in config["agent_config"]["tasks"][0]["tools_config"]
     assert config["agent_config"]["agent_welcome_message"] == "{greeting} {opener}"
+
+
+def test_regional_call_prompt_carries_the_language_rule() -> None:
+    from app.agent import call_briefs
+
+    tamil = call_briefs._base("ta")  # noqa: SLF001
+    assert tamil.startswith("## Language — read this first\nSpeak ONLY Tamil")
+    assert "You are Fivo" in tamil  # the English prompt, under the rule
+    assert call_briefs._base("hi").startswith("## पहचान")  # noqa: SLF001
+    assert call_briefs._base("en").startswith("## Identity")  # noqa: SLF001

@@ -11,6 +11,10 @@ while no draft exists yet, so it can be checked. If the reply claims a
 change (or a draft) and no propose_* tool succeeded this turn, the model
 gets one nudge to actually draft it; if it claims again, the user gets
 ``SAFE_REPLY`` instead.
+
+A call has no card: the reply itself says "saved". There every turn is
+checked, for a reply that says something was saved when no tool that
+writes ran (``claims_saved``, ``CALL_NUDGE``, ``CALL_SAFE_REPLY``).
 """
 
 from __future__ import annotations
@@ -80,6 +84,48 @@ _REQUEST_FORM = re.compile(
     r"|कर\s*(सकते|सकती|सकता|दो|दे|देना|दीजिए)",
     re.IGNORECASE,
 )
+
+
+# On a call there is no card: the reply itself says "saved". These are a
+# reply saying it just saved, noted or marked something. Kept narrow: "you
+# have chai 20 logged today" reports what is there and must pass.
+_SAID_DONE = r"saved|added|logged|recorded|noted|marked|updated|changed|removed|deleted|set"
+_CALL_CLAIM = re.compile(
+    rf"\b(i've|i\s+have|i)\s+(just\s+|now\s+|already\s+)?({_SAID_DONE})\b"
+    r"|^\W*(ok(ay)?\W+|done\W+|great\W+|sure\W+)*(saved|noted|marked|logged)\b(?!\s*\?)"
+    r"|^\W*done\s*[.!,]"
+    # "that's set for 3000" describes a budget; "it's saved" claims a save.
+    r"|\b(it'?s|that'?s|they'?re|those\s+are|all|everything\s+is)\s+(now\s+)?"
+    r"(saved|added|logged|recorded|noted|marked|updated|changed|removed|deleted)\b"
+    rf"|\b(has|have)\s+been\s+({_SAID_DONE})\b"
+    # Hinglish and Hindi: "save kar diya", "note kar liya", "save ho gaya".
+    r"|\b(save|log|note|add|mark|update|set|jod|likh|hata)\s*(kar|kr)?\s*(diya|diye|di|dia|liya|liye|li)\b"
+    r"|\b(save|log|note|add|mark|update|set)\s+ho\s+(gaya|gaye|gayi|chuka|chuke)\b"
+    r"|(सेव|save|लॉग|log|नोट|note|जोड़|लिख|दर्ज|मार्क|mark|अपडेट|update|सेट|set|हटा)\s*(कर\s*)?(दिया|दिए|दी|लिया|लिए|ली)"
+    r"|(सेव|save|लॉग|log|नोट|note|दर्ज|मार्क|mark|अपडेट|update|सेट|set)\s*हो\s*(गया|गए|गई|चुका)",
+    re.IGNORECASE,
+)
+
+CALL_NUDGE: dict[str, Any] = {
+    "role": "user",
+    "content": (
+        "(Check: nothing was saved, staged or changed this turn, because no tool "
+        "ran. If I clearly said yes to what you read back, call the tool that "
+        "saves it now. Otherwise answer without saying anything was saved.)"
+    ),
+}
+
+# Spoken when the reply claims a save twice with no tool behind it.
+CALL_SAFE_REPLY = {
+    "en": "Sorry, that didn't save. Shall I try again?",
+    "hi": "माफ़ कीजिए, वो save नहीं हुआ। दोबारा कोशिश करूँ?",
+    "hinglish": "Sorry, woh save nahi hua. Dobara try karoon?",
+}
+
+
+def claims_saved(reply: str) -> bool:
+    """A spoken reply saying it just saved or changed something."""
+    return bool(_CALL_CLAIM.search(reply))
 
 
 def wants_change(user_text: str) -> bool:

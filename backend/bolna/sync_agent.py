@@ -1,8 +1,10 @@
 """Create or update fivo's Bolna call agent from this repo.
 
-The agent's prompts, voices and tool wiring live here (prompt_*.md + the
-config below) so they're reviewed and versioned like code. Secrets come
-from backend/.env via app.config — they're never in the repo.
+Bolna keeps the audio of a call: speech to text, text to speech, turn
+taking. The words come from Fivo: the agent's model is registered with
+Bolna as a custom, OpenAI-compatible endpoint that is this backend
+(app/api/voice_llm.py), so the agent has no prompt of its own and no
+tools. Its "system prompt" only says which call a request belongs to.
 
 Usage (from backend/):
 
@@ -13,11 +15,15 @@ Usage (from backend/):
 - BOLNA_AGENT_ID set → replaces that agent's config in place.
 
 --public-url is where Bolna can reach this backend (a cloudflared tunnel
-locally, the Render URL in prod). Re-run the script whenever it changes.
+locally, the Render URL in prod). Re-run the script whenever it changes:
+it registers the model endpoint at that URL too. The backend must already
+be serving there, since Bolna checks the endpoint when it is registered.
 
 Two agents, so local testing never touches prod: prod's id is in
 render.yaml, and backend/.env holds a separate dev agent. bolna/dev_tunnel.sh
 starts a tunnel and points the dev agent at it in one step.
+
+Secrets come from backend/.env via app.config — they're never in the repo.
 """
 
 from __future__ import annotations
@@ -25,15 +31,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 from app.agent.languages import HANDOFF, PROMPT_NAMES
 from app.config import settings
-
-HERE = Path(__file__).parent
+from app.services.voice_llm_service import MODEL_ID, dev_model_id
 
 # The agent prod's Render service uses (render.yaml). Never point it at a
 # tunnel: that silently moves every prod call onto a laptop.
@@ -44,189 +49,75 @@ PROD_HOST = "fivo.onrender.com"
 # Hinglish code-mixing). Swap per language here to A/B other providers.
 TRANSCRIBER_MODEL = "saaras:v3"
 VOICE = {"voice": "Suhani", "voice_id": "suhani", "model": "bulbul:v3"}
-LLM = {"provider": "openai", "model": "gpt-4.1-mini", "max_tokens": 200, "temperature": 0.2}
 # 500, not 250: at 250 ms 28% of caller lines arrived split in two (18 calls to
 # 1 Dec 2026); a test call at 500 had none and no dropped model requests.
 ENDPOINTING_MS = 500
 
-ID_PARAM = {"type": "string", "description": "The fivo call id. Always {fivo_call_id}."}
-
-TOOLS: list[dict[str, Any]] = [
-    {
-        "name": "get_today_context",
-        "description": (
-            "Refresh what the user has already logged today and what is staged on this "
-            "call. Use only when the user asks what they've logged so far."
-        ),
-        "pre_call_message": "One sec.",
-        "properties": {"fivo_call_id": ID_PARAM},
-    },
-    {
-        "name": "stage_expenses",
-        "description": (
-            "Draft one or more expenses the user mentioned. Nothing is saved until "
-            "confirm_staged. Send ALL items from the user's turn in one call. Returns a "
-            "numbered readback to read out and confirm."
-        ),
-        "pre_call_message": "Got it.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            # Quote-free on purpose: Bolna %-substitutes this into a JSON
-            # string template, so double quotes would corrupt the body.
-            "expenses": {
-                "type": "string",
-                "description": (
-                    "Items separated by ';', each as key:value pairs separated by '|'. "
-                    "No quotes. Keys: merchant, amount, category, payment_method, type, day. "
-                    "Example: merchant:Auto|amount:240|category:Transport; "
-                    "merchant:Chai|amount:30|payment_method:cash"
-                ),
-            },
-        },
-    },
-    {
-        "name": "confirm_staged",
-        "description": (
-            "Save staged expenses. Call ONLY after the user clearly said yes to the readback."
-        ),
-        "pre_call_message": "Saving.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            "which": {
-                "type": "string",
-                "description": "'all' or comma-separated item numbers like '1,3'.",
-            },
-        },
-    },
-    {
-        "name": "discard_staged",
-        "description": (
-            "Drop staged expenses — when the user corrects or removes an item. Use the "
-            "item numbers from the latest readback."
-        ),
-        "pre_call_message": "Okay.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            "which": {
-                "type": "string",
-                "description": "'all' or comma-separated item numbers like '2'.",
-            },
-        },
-    },
-    {
-        "name": "spending_summary",
-        "description": (
-            "How much the user spent and on what. Use when they ask 'how much did I spend "
-            "today / this week / this month'."
-        ),
-        "pre_call_message": "Let me check.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            "period": {"type": "string", "description": "today, week, or month."},
-        },
-    },
-    {
-        "name": "mark_due_paid",
-        "description": (
-            "Mark a loan EMI or credit-card bill paid, after you read it back and the user "
-            "said yes. which = its [number] from 'Loan and card dues'."
-        ),
-        "pre_call_message": "Marking it paid.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            "which": {"type": "string", "description": "The due's [number], e.g. 1."},
-            "amount": {
-                "type": "string",
-                "description": "Only if they paid a different amount (e.g. the card minimum).",
-            },
-        },
-    },
-    {
-        "name": "record_promise",
-        "description": (
-            "Save what the user says they'll do about a loan EMI or card bill that isn't paid "
-            "yet: will_pay (and by when), partial (how much), or cannot (why)."
-        ),
-        "pre_call_message": "Noting that.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            "which": {"type": "string", "description": "The due's [number], e.g. 1."},
-            "intent": {"type": "string", "description": "will_pay, partial, or cannot."},
-            "amount": {"type": "string", "description": "For partial: the amount, a number."},
-            "pay_by": {
-                "type": "string",
-                "description": "For will_pay: today, tomorrow or YYYY-MM-DD.",
-            },
-            "reason": {"type": "string", "description": "For cannot: why, in a few words."},
-        },
-    },
-    {
-        "name": "set_weekly_goal",
-        "description": (
-            "On the weekly review: save the spending goal the user agreed to for the next "
-            "seven days. Call once they've said yes to a category and amount."
-        ),
-        "pre_call_message": "Setting that.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            "category": {
-                "type": "string",
-                "description": "A category name (e.g. Food & Dining), or all for total spending.",
-            },
-            "amount": {"type": "string", "description": "The cap in rupees, a number."},
-        },
-    },
-    {
-        "name": "set_budget",
-        "description": (
-            "Set or change a monthly budget, only when the context says budgets can be "
-            "changed on calls. Call after reading back the category and amount and the "
-            "user said yes."
-        ),
-        "pre_call_message": "Updating that.",
-        "properties": {
-            "fivo_call_id": ID_PARAM,
-            "category": {
-                "type": "string",
-                "description": "A category name (e.g. Food & Dining), or all for the overall one.",
-            },
-            "amount": {"type": "string", "description": "The monthly cap in rupees, a number."},
-        },
-    },
-]
+LLM_PATH = "/api/v1/voice-llm/v1"
+# What Bolna sends as the system prompt: only a pointer to the call. Fivo
+# reads the call id and the language Bolna is in (it switches when the
+# caller speaks another one) and writes the reply itself.
+POINTER = (
+    "fivo_call_id={fivo_call_id}\n"
+    "fivo_language=<<CODE>>\n"
+    "(Fivo's own server writes every reply on this call. This text only says "
+    "which call it is.)"
+)
 
 
-def _api_tools(public_url: str) -> dict[str, Any]:
-    tools = []
-    params = {}
-    for t in TOOLS:
-        required = [name for name in t["properties"] if name != "which"]
-        if t["name"] == "spending_summary":
-            required = ["fivo_call_id", "period"]
-        if t["name"] == "mark_due_paid":
-            required = ["fivo_call_id", "which"]
-        if t["name"] == "record_promise":
-            required = ["fivo_call_id", "which", "intent"]
-        tools.append(
-            {
-                "name": t["name"],
-                "key": "custom_task",
-                "description": t["description"],
-                "pre_call_message": t["pre_call_message"],
-                "parameters": {
-                    "type": "object",
-                    "properties": t["properties"],
-                    "required": required,
-                },
-            }
-        )
-        params[t["name"]] = {
-            "method": "POST",
-            "url": f"{public_url}/api/v1/voice-agent/tools/{t['name']}",
-            "api_token": f"Bearer {settings.bolna_tool_token}",
-            "param": json.dumps({name: f"%({name})s" for name in t["properties"]}),
-        }
-    return {"tools": tools, "tools_params": params}
+def pointer(code: str) -> str:
+    return POINTER.replace("<<CODE>>", code)
+
+
+def model_name(public_url: str) -> str:
+    """The id the model is registered under at Bolna: one for prod, and one
+    per tunnel for dev, since a registered model's URL can't be changed."""
+    host = urlparse(public_url).hostname or ""
+    return MODEL_ID if host == PROD_HOST else dev_model_id(host)
+
+
+def register_model(public_url: str, headers: dict[str, str]) -> str:
+    """Make sure Bolna knows this backend as a custom model; returns the
+    model's name. Bolna calls the endpoint to check it before saving."""
+    name = model_name(public_url)
+    resp = httpx.post(
+        f"{settings.bolna_api_base}/user/model/custom",
+        json={
+            "custom_model_name": name,
+            "custom_model_url": f"{public_url}{LLM_PATH}",
+            "custom_model_key": settings.bolna_tool_token,
+            "custom_model_family": "claude",
+            "custom_model_languages": ",".join(["en", "hi", *PROMPT_NAMES]),
+        },
+        headers=headers,
+        timeout=60,
+    )
+    if resp.status_code == 409:
+        return name  # registered on an earlier run, at this same URL
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Bolna {resp.status_code} registering the model: {resp.text}")
+    return name
+
+
+def drop_old_dev_models(keep: str, headers: dict[str, str]) -> None:
+    """Remove the models earlier tunnels left behind. Best effort: Bolna
+    refuses to delete one an agent still uses."""
+    resp = httpx.get(f"{settings.bolna_api_base}/user/model/custom", headers=headers, timeout=30)
+    if resp.status_code >= 400:
+        return
+    data = resp.json()
+    rows = data if isinstance(data, list) else data.get("models") or data.get("data") or []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("custom_model_name") or row.get("model") or row.get("name") or "")
+        model_id = row.get("id") or row.get("model_id")
+        if name.startswith(dev_model_id("")) and name != keep and model_id:
+            httpx.delete(
+                f"{settings.bolna_api_base}/user/model/custom/{model_id}",
+                headers=headers,
+                timeout=30,
+            )
 
 
 def build_agent(
@@ -238,9 +129,15 @@ def build_agent(
     linear_delay: int | None = None,
     interrupt_words: int | None = None,
 ) -> dict[str, Any]:
-    prompt_en = (HERE / "prompt_en.md").read_text()
-    prompt_hi = (HERE / "prompt_hi.md").read_text()
-    lang_rule = (HERE / "prompt_lang.md").read_text()
+    llm = {
+        "provider": "custom",
+        "model": model_name(public_url),
+        "base_url": f"{public_url}{LLM_PATH}",
+        "family": "claude",
+        # Fivo's own replies are a sentence or two; this only bounds them.
+        "max_tokens": 300,
+        "temperature": 0.2,
+    }
     task = {
         "task_type": "conversation",
         "toolchain": {
@@ -251,7 +148,7 @@ def build_agent(
             "llm_agent": {
                 "agent_type": "simple_llm_agent",
                 "agent_flow_type": "streaming",
-                "llm_config": LLM,
+                "llm_config": llm,
             },
             "transcriber": {
                 "provider": "sarvam",
@@ -271,7 +168,6 @@ def build_agent(
             },
             "input": {"provider": "plivo", "format": "wav"},
             "output": {"provider": "plivo", "format": "wav"},
-            "api_tools": _api_tools(public_url),
             "multilingual_config": {
                 "enabled": True,
                 "active_language": "en",
@@ -281,14 +177,14 @@ def build_agent(
                 "languages": {
                     "en": {
                         "synthesizer": {"provider": "sarvam", "provider_config": VOICE},
-                        "system_prompt": prompt_en,
+                        "system_prompt": pointer("en"),
                         "handoff_message": HANDOFF["en"],
                         "agent_name": "Fivo",
                     },
                     "hi": {
                         "transcriber": {"language": "hi", "model": TRANSCRIBER_MODEL},
                         "synthesizer": {"provider": "sarvam", "provider_config": VOICE},
-                        "system_prompt": prompt_hi,
+                        "system_prompt": pointer("hi"),
                         "handoff_message": HANDOFF["hi"],
                         "agent_name": "Fivo",
                     },
@@ -299,14 +195,11 @@ def build_agent(
                                 "provider": "sarvam",
                                 "provider_config": {**VOICE, "language": code},
                             },
-                            "system_prompt": lang_rule.replace("<<LANGUAGE>>", name).replace(
-                                "<<SCRIPT>>", script
-                            )
-                            + prompt_en,
+                            "system_prompt": pointer(code),
                             "handoff_message": HANDOFF[code],
                             "agent_name": "Fivo",
                         }
-                        for code, (name, script) in PROMPT_NAMES.items()
+                        for code in PROMPT_NAMES
                     },
                 },
             },
@@ -335,7 +228,7 @@ def build_agent(
             ),
             "tasks": [task],
         },
-        "agent_prompts": {"task_1": {"system_prompt": prompt_en}},
+        "agent_prompts": {"task_1": {"system_prompt": pointer("en")}},
     }
 
 
@@ -420,6 +313,12 @@ def main() -> int:
         return 0
 
     headers = {"Authorization": f"Bearer {settings.bolna_api_key}"}
+    try:
+        registered = register_model(args.public_url.rstrip("/"), headers)
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Model {registered} is registered at {args.public_url.rstrip('/')}{LLM_PATH}.")
     if settings.bolna_agent_id:
         url = f"{settings.bolna_api_base}/v2/agent/{settings.bolna_agent_id}"
         resp = httpx.put(url, json=body, headers=headers, timeout=30)
@@ -431,6 +330,7 @@ def main() -> int:
         print(f"Bolna {resp.status_code}: {resp.text}", file=sys.stderr)
         return 1
     data = resp.json()
+    drop_old_dev_models(registered, headers)
     if settings.bolna_agent_id:
         print(f"Updated agent {settings.bolna_agent_id}.")
     else:

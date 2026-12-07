@@ -1,6 +1,5 @@
-"""Settings for each surface that talks to the agent core (design D2.5).
-
-Chat is the only surface on the core so far; voice calls join in phase 5.
+"""Settings for each surface that talks to the agent core (design D2.5):
+the chat, and a voice call.
 """
 
 from __future__ import annotations
@@ -13,9 +12,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import tool_routing
-from app.agent.core import Surface, Turn
+from app.agent import call_briefs, tool_routing
+from app.agent.core import DRAFT_NOTE, Surface, Turn, WriteCheck
 from app.agent.system_prompt import UserContext, agent_prompt
+from app.guardrails import write_safety
 from app.models.agent_proposal import AgentProposal
 from app.services import analytics_service
 
@@ -54,6 +54,74 @@ CHAT = Surface(
     temperature=0.2,
     prompt=_chat_prompt,
     tools=_chat_tools,
+    draft_note=DRAFT_NOTE,
+)
+
+
+# ---------------------------------------------------------------------------
+# Voice call
+# ---------------------------------------------------------------------------
+
+_CALL_TOOLS = (
+    "propose_create_transaction",
+    "confirm_proposals",
+    "discard_proposals",
+    "spending_summary",
+    "mark_due_paid",
+    "record_promise",
+    "set_weekly_goal",
+)
+
+# Spoken when the reply fails after something was drafted this turn.
+_CALL_DRAFT_FALLBACK = {
+    "en": "I've put that down as a draft. Shall I save it?",
+    "hi": "वो draft में आ गया है। Save कर दूँ?",
+    "hinglish": "Woh draft mein aa gaya hai. Save kar doon?",
+}
+# Spoken when a turn used up its tool rounds without an answer.
+_CALL_EXHAUSTED = {
+    "en": "Sorry, I got stuck there. Could you say that once more?",
+    "hi": "माफ़ कीजिए, कुछ अटक गया। एक बार फिर बताइए?",
+    "hinglish": "Sorry, kuch atak gaya. Ek baar phir bataiye?",
+}
+
+
+async def _call_prompt(db: AsyncSession, turn: Turn) -> str:
+    assert turn.call is not None
+    return await call_briefs.render(db, turn.call, turn.user)
+
+
+def _call_tools(turn: Turn) -> list[str]:
+    """A short fixed set. The budget tool only while the user has allowed
+    budget changes on calls (the registry checks the setting too)."""
+    names = list(_CALL_TOOLS)
+    if turn.user.call_budget_edits:
+        names.append("propose_set_budget")
+    return names
+
+
+VOICE_CALL = Surface(
+    name="voice_call",
+    route="voice.agent",
+    max_rounds=3,
+    temperature=0.2,
+    prompt=_call_prompt,
+    tools=_call_tools,
+    # A caller hears every wait as silence, and most of what they say
+    # ("auto 240", "haan") passes the rules without the classifier.
+    guard_wait_s=0.6,
+    # No card to tap: the reply itself says "saved", so every turn is
+    # checked for a save no tool made.
+    write_check=WriteCheck(
+        applies=lambda _text: True,
+        claims=write_safety.claims_saved,
+        nudge=write_safety.CALL_NUDGE,
+        safe_reply=lambda language: write_safety.CALL_SAFE_REPLY[language],
+    ),
+    hold_rounds=True,
+    search_tools=False,
+    draft_fallback=lambda language: _CALL_DRAFT_FALLBACK[language],
+    exhausted_reply=lambda language: _CALL_EXHAUSTED[language],
 )
 
 

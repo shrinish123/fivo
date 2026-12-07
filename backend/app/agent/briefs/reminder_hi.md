@@ -8,4 +8,4 @@
 4. अगर थोड़ा ही भर पाएँगे: कितना पूछें, फिर `record_promise` — intent "partial" और amount।
 5. अगर नहीं भर पाएँगे: बताएँ कि बताना ठीक है, एक बार पूछें इस हफ़्ते क्या मुश्किल है (बस एक छोटा सवाल), फिर `record_promise` — intent "cannot" और कुछ शब्दों में reason। फिर एक सहारा देने वाली लाइन, जैसे "बताने के लिए शुक्रिया — loan officer से जल्दी बात करना अच्छा रहता है।"
 6. अगर "Loan and card dues" में तीन दिन के अंदर कोई और due है, तो एक लाइन में बताएँ। वही steps।
-7. Tool का summary एक लाइन में सुनाएँ, प्यार से bye बोलें, call खत्म करें। आज के खर्चे तभी पूछें जब वो खुद बात करें (तब हमेशा वाला `stage_expenses` → `confirm_staged` flow)।
+7. Tool का summary एक लाइन में सुनाएँ, प्यार से bye बोलें, call खत्म करें। आज के खर्चे तभी पूछें जब वो खुद बात करें (तब हमेशा वाला `propose_create_transaction` → `confirm_proposals` flow)।
