@@ -2,7 +2,6 @@ from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.chat import ChatMessage, ChatSession
-from app.models.embedding import TransactionEmbedding
 from app.models.insight import Insight
 from app.models.lender import BorrowerLink, Lender
 from app.models.llm_call import LLMCall
@@ -27,7 +26,6 @@ __all__ = [
     "Insight",
     "VoiceRecord",
     "VoiceCall",
-    "TransactionEmbedding",
     "RecurringTransaction",
     "TransactionAllocation",
     "WeeklyGoal",

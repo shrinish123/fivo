@@ -35,22 +35,6 @@ def _to_response(txn: Transaction) -> TransactionResponse:
     return response
 
 
-async def _embed_transaction(session: AsyncSession, transaction_id: uuid.UUID) -> None:
-    """Index/refresh the embedding row for a transaction.
-
-    Runs inline in the request's session so a freshly-created transaction is
-    immediately searchable. Soft-fails: a stub-backend or embedding-import
-    error must never break a transaction write — manual `/rag/reindex` is the
-    fallback. For bulk reindex (thousands of rows), the Celery worker path
-    via `/rag/reindex` is still preferred."""
-    try:
-        from app.rag import indexer
-
-        await indexer.index_transaction(session, transaction_id)
-    except Exception:  # noqa: BLE001
-        logger.warning("inline embedding failed for transaction %s", transaction_id, exc_info=True)
-
-
 async def list_transactions(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -213,7 +197,6 @@ async def create_transaction(
     await session.flush()
     await session.refresh(txn)
     await session.refresh(txn, ["category", "allocations"])
-    await _embed_transaction(session, txn.id)
     return _to_response(txn)
 
 
@@ -245,15 +228,6 @@ async def update_transaction(
     await session.flush()
     await session.refresh(txn)
     await session.refresh(txn, ["category", "allocations"])
-    # Re-embed if any of the embedded-text fields changed
-    if update_data.keys() & {
-        "merchant_name",
-        "description",
-        "category_id",
-        "transaction_type",
-        "payment_method",
-    }:
-        await _embed_transaction(session, txn.id)
     return _to_response(txn)
 
 

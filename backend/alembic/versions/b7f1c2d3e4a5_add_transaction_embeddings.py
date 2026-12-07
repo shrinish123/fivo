@@ -8,12 +8,24 @@ from typing import Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
-from pgvector.sqlalchemy import Vector
 
 revision: str = "b7f1c2d3e4a5"
 down_revision: Union[str, None] = "ae46352ff0c4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
+
+
+class Vector(sa.types.UserDefinedType):
+    """The pgvector column type, spelled out here so this migration doesn't
+    need the pgvector package (the table is dropped again in u6p8r0t2o4q5)."""
+
+    cache_ok = True
+
+    def __init__(self, dim: int) -> None:
+        self.dim = dim
+
+    def get_col_spec(self, **kw: object) -> str:
+        return f"vector({self.dim})"
 
 
 def upgrade() -> None:

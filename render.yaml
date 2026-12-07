@@ -15,10 +15,9 @@
 #     ~10–20s to wake. Acceptable for personal use.
 #   - 512 MB RAM, 0.1 CPU. Tight but enough for our async FastAPI.
 #
-# Worker service is intentionally NOT included yet. RAG indexing already
-# happens inline in transaction_service; the only Celery-only path is the
-# manual /rag/reindex bulk job. We can add a worker service later if that
-# becomes routine — it would just add another `- type: worker` entry below.
+# Worker service is intentionally NOT included yet: nothing the app needs
+# runs only on Celery. Adding one later is another `- type: worker` entry
+# below.
 
 services:
   - type: web

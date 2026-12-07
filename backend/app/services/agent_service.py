@@ -43,7 +43,7 @@ async def create_session(
     *,
     title: str | None = None,
 ) -> ChatSession:
-    chat = ChatSession(user_id=user_id, title=title, kind="agent")
+    chat = ChatSession(user_id=user_id, title=title)
     session.add(chat)
     await session.flush()
     await session.refresh(chat)
@@ -53,7 +53,7 @@ async def create_session(
 async def list_agent_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[ChatSession]:
     result = await session.execute(
         select(ChatSession)
-        .where(ChatSession.user_id == user_id, ChatSession.kind == "agent")
+        .where(ChatSession.user_id == user_id)
         .order_by(desc(ChatSession.updated_at))
     )
     return list(result.scalars().all())
@@ -78,7 +78,6 @@ async def _get_agent_session(
         select(ChatSession).where(
             ChatSession.id == session_id,
             ChatSession.user_id == user_id,
-            ChatSession.kind == "agent",
         )
     )
     chat = result.scalar_one_or_none()

@@ -193,7 +193,7 @@ async def test_api_created_transaction_appears_in_all_downstream_surfaces(
     auth_client,
 ):
     """A transaction created through the standard API must propagate to every
-    user-visible surface: list, recent, summary, analytics, RAG."""
+    user-visible surface: list, recent, summary, analytics."""
     client, _ = auth_client
     account = await _create_primary_account(client, currency="USD")
 
@@ -217,45 +217,6 @@ async def test_api_created_transaction_appears_in_all_downstream_surfaces(
 
     summary = (await client.get("/api/v1/analytics/summary")).json()
     assert summary["expense"] >= 87.50
-
-    # RAG search should also find it — proves the auto-embed integration works
-    search = (await client.get("/api/v1/rag/search", params={"q": "whole foods"})).json()
-    assert any(h["transaction_id"] == txn_id for h in search["hits"])
-
-
-async def test_voice_command_makes_chat_assistant_aware(auth_client, monkeypatch):
-    """Voice command creates a txn → chat retrieval should surface it as
-    context to the assistant. Proves voice → rag → chat is one unbroken loop."""
-    from app.services import ai_service
-
-    client, _ = auth_client
-    await _create_primary_account(client, currency="INR")
-    await _mock_voice_transcript(monkeypatch, "spent 432 rupees at Dominos")
-
-    voice_resp = await _voice_command(client, audio=_wav())
-    assert voice_resp["transaction"] is not None
-
-    # Intercept what the chat actually sends to the LLM
-    captured: dict[str, str] = {}
-
-    async def fake_stream(messages, *, system=ai_service.SYSTEM_PROMPT, model=None, **_):
-        captured["system"] = system
-        yield "Confirmed."
-
-    monkeypatch.setattr(ai_service, "stream_chat", fake_stream)
-
-    sid = (await client.post("/api/v1/chat/sessions", json={})).json()["id"]
-    await client.post(
-        f"/api/v1/chat/sessions/{sid}/messages",
-        json={"content": "How much did I spend at Dominos?"},
-    )
-    async with client.stream("POST", f"/api/v1/chat/sessions/{sid}/stream") as r:
-        async for _ in r.aiter_lines():
-            pass
-
-    assert "Dominos" in captured.get("system", ""), (
-        "the voice-created transaction must show up as RAG context in chat"
-    )
 
 
 async def test_fresh_user_can_voice_log_without_setting_up_an_account(auth_client, monkeypatch):

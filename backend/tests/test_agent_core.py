@@ -52,7 +52,7 @@ async def _run(user_dict: dict, text: str) -> list[core.Event]:
 
     async with async_session_factory() as db:
         user = await db.get(User, uuid.UUID(user_dict["id"]))
-        chat = ChatSession(user_id=user.id, kind="agent")
+        chat = ChatSession(user_id=user.id)
         db.add(chat)
         await db.flush()
         turn = core.Turn(
@@ -126,7 +126,7 @@ async def test_a_failing_prompt_ends_the_turn_with_an_error_event(auth_client, m
 
     async with async_session_factory() as db:
         user = await db.get(User, uuid.UUID(user_dict["id"]))
-        chat = ChatSession(user_id=user.id, kind="agent")
+        chat = ChatSession(user_id=user.id)
         db.add(chat)
         await db.flush()
         turn = core.Turn(user=user, text="hi", history=[], session_id=chat.id)

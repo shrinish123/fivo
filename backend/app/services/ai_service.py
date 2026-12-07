@@ -1,20 +1,14 @@
-"""Model calls outside the chat agent: plain chat (old /chat), JSON
-extraction (voice-note intent, insights), receipt scan and speech to text.
+"""Model calls outside the agent core: JSON extraction (voice-note intent,
+insights), receipt scan and speech to text.
 All go through the model gateway (app/gateway); with no provider key set
 (local dev, tests) each returns a fixed stub so the app works offline."""
 
 import base64
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from app import gateway
-
-SYSTEM_PROMPT = (
-    "You are Fivo, a concise voice-first personal-finance assistant. "
-    "Answer in 1-3 short sentences unless asked for detail. "
-    "When unsure, say so plainly."
-)
 
 RECEIPT_SYSTEM = (
     "You extract a single financial transaction from a receipt, invoice, or "
@@ -63,29 +57,6 @@ async def _json(req: gateway.Request, stub: object) -> object:
         return json.loads(result.text)
     except json.JSONDecodeError as exc:
         raise AIServiceError(f"model returned non-JSON content: {result.text[:200]}") from exc
-
-
-async def stream_chat(
-    messages: Sequence[dict[str, str]],
-    *,
-    system: str = SYSTEM_PROMPT,
-    user_id: object = None,
-) -> AsyncIterator[str]:
-    """Stream reply text for ``messages`` ({"role", "content"} dicts)."""
-    last = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
-    req = gateway.Request(
-        route="chat.agent",
-        messages=[{"role": "system", "content": system}, *messages],
-        stream=True,
-        user_id=_uid(user_id),
-        surface="chat_legacy",
-    )
-    try:
-        async for kind, value in gateway.stream(req, stub_text=f"[dev-stub] You asked: {last}"):
-            if kind == "text":
-                yield value
-    except gateway.GatewayError as exc:
-        raise AIServiceError(f"model gateway: {exc}") from exc
 
 
 async def complete_json(
