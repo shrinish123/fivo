@@ -938,37 +938,37 @@ async def test_prefixed_and_broken_tool_calls(auth_client, monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_last_round_asks_for_an_answer(auth_client, monkeypatch) -> None:
     """A model that keeps calling tools still ends with an answer: after
-    MAX_TOOL_ROUNDS the last round is told to answer from what it has."""
-    from app.services import agent_service
+    the surface's max rounds the last round is told to answer from what it has."""
+    from app.agent import core
+    from app.agent.surfaces import CHAT
 
     client, _ = auth_client
-    rounds: list[Any] = [
-        [_call("list_categories", {}, f"c{i}")] for i in range(agent_service.MAX_TOOL_ROUNDS)
-    ]
+    rounds: list[Any] = [[_call("list_categories", {}, f"c{i}")] for i in range(CHAT.max_rounds)]
     sent = _script_rounds(monkeypatch, [*rounds, [("text", "Enough looking.")]])
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
     assert "Enough looking." in resp.text
-    assert len(sent) == agent_service.MAX_TOOL_ROUNDS + 1
-    assert sent[-1]["messages"][-1] == agent_service.ANSWER_NOW
-    assert agent_service.ANSWER_NOW not in sent[-2]["messages"]
+    assert len(sent) == CHAT.max_rounds + 1
+    assert sent[-1]["messages"][-1] == core.ANSWER_NOW
+    assert core.ANSWER_NOW not in sent[-2]["messages"]
 
 
 @pytest.mark.asyncio
 async def test_tool_call_on_the_last_round_is_not_run(auth_client, monkeypatch) -> None:
-    from app.services import agent_service
+    from app.agent import core
+    from app.agent.surfaces import CHAT
 
     client, _ = auth_client
     rounds: list[Any] = [
-        [_call("list_categories", {}, f"c{i}")] for i in range(agent_service.MAX_TOOL_ROUNDS + 1)
+        [_call("list_categories", {}, f"c{i}")] for i in range(CHAT.max_rounds + 1)
     ]
     _script_rounds(monkeypatch, rounds)
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
     events = _events(resp.text)
-    assert len([n for n, _ in events if n == "tool.start"]) == agent_service.MAX_TOOL_ROUNDS
+    assert len([n for n, _ in events if n == "tool.start"]) == CHAT.max_rounds
     text = "".join(d["delta"] for n, d in events if n == "text.delta")
-    assert text == agent_service.ROUNDS_EXHAUSTED_REPLY
+    assert text == core.ROUNDS_EXHAUSTED_REPLY
     assert "done" in [n for n, _ in events]
 
 
