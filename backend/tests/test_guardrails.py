@@ -325,7 +325,7 @@ def test_a_word_that_only_contains_a_model_name_is_fine(sentence: str) -> None:
 
 def test_a_gpt_version_stops_at_its_number() -> None:
     allowed = identity.names_in("Are you GPT-4?")
-    assert allowed == {"gpt-4"}
+    assert "gpt-4" in allowed
     assert not identity.breaks_identity("Your GPT-4 plan is ₹1,650.", allowed)
     assert identity.breaks_identity("Yes, GPT-4 powers this assistant.", allowed)  # a claim
 
@@ -352,3 +352,12 @@ def test_the_agent_prompt_names_no_model_company() -> None:
 )
 def test_a_change_asked_as_a_question_is_still_a_change_request(text: str) -> None:
     assert write_safety.wants_change(text)
+
+
+def test_a_named_product_allows_the_company_behind_it_but_no_claim() -> None:
+    allowed = identity.names_in("how much did I spend on ChatGPT?")
+    assert not identity.breaks_identity("It may be billed as OpenAI on your statement.", allowed)
+    assert not identity.breaks_identity("Your GPT-4 add-on is separate.", allowed)
+    assert identity.breaks_identity("I'm built on OpenAI's models.", allowed)
+    # Another company's name is still not allowed.
+    assert identity.breaks_identity("Anthropic bills its plans the same way.", allowed)
