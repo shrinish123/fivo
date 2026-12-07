@@ -24,8 +24,8 @@ from app.agent.tool_schemas import tool_definition
 
 def _script_rounds(monkeypatch: Any, rounds: list[Any]) -> list[dict[str, Any]]:
     """Replace the model gateway with a script: one item per round, each a
-    list of ``(kind, value)`` events or an exception to raise. Returns what
-    each round was sent."""
+    list of ``(kind, value)`` events (an exception in the list is raised at
+    that point) or an exception to raise. Returns what each round was sent."""
     from app import gateway
 
     sent: list[dict[str, Any]] = []
@@ -37,6 +37,8 @@ def _script_rounds(monkeypatch: Any, rounds: list[Any]) -> list[dict[str, Any]]:
         if isinstance(step, Exception):
             raise step
         for event in step:
+            if isinstance(event, Exception):
+                raise event  # a failure part-way through a round
             yield event
         yield ("done", gateway.Result(target="scripted"))
 
@@ -1997,3 +1999,132 @@ async def test_today_is_the_users_own_date(auth_client, monkeypatch) -> None:
     local = datetime.now(ZoneInfo(zone)).date()
     assert local != datetime.now(UTC).date()
     assert f"- Today: {local.isoformat()}" in sent[0]["messages"][0]["content"]
+
+
+# ---------------------------------------------------------------- PR #1 review fixes
+
+
+def _text(body: str) -> str:
+    return "".join(d["delta"] for n, d in _events(body) if n == "text.delta")
+
+
+@pytest.mark.asyncio
+async def test_an_event_that_cannot_be_sent_ends_with_an_error_event(
+    auth_client, monkeypatch
+) -> None:
+    """A failure while turning the core's events into SSE still ends the
+    stream with an error event instead of cutting it off."""
+    from app.agent import core
+
+    async def fake_run_turn(db, surface, turn):
+        yield core.ToolResult("t1", "Done", True, {"not_json": object()})
+
+    monkeypatch.setattr(core, "run_turn", fake_run_turn)
+    client, _ = auth_client
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "hi"})
+    events = _events(resp.text)
+    assert [n for n, _ in events] == ["message.created", "error"]
+    assert events[-1][1]["code"] == "internal"
+
+
+@pytest.mark.asyncio
+async def test_failure_after_a_draft_keeps_text_already_shown(auth_client, monkeypatch) -> None:
+    """Text shown before the draft, and text the failed round already showed,
+    stay in the reply; the stock line ends it. Shown and stored text match."""
+    from app import gateway
+
+    client, _ = auth_client
+    await _make_account(client)
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                ("text", "Sure, drafting that."),
+                _call("propose_create_transaction", {"merchant": "Subway", "amount": 250}),
+            ],
+            [("text", "Here's your draft for"), gateway.Unavailable("dropped")],
+        ],
+    )
+
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "log 250 for lunch at Subway"}
+    )
+    events = _events(resp.text)
+    names = [n for n, _ in events]
+    assert "error" not in names and "card.proposal" in names and "done" in names
+    shown = _text(resp.text)
+    assert shown == (
+        "Sure, drafting that. Here's your draft for "
+        "Here's the draft. Check it and save when it looks right."
+    )
+    session_id = events[0][1]["session_id"]
+    stored = (await client.get(f"/api/v1/agent/sessions/{session_id}/messages")).json()
+    assert stored["messages"][-1]["content"] == shown
+
+
+@pytest.mark.asyncio
+async def test_every_draft_in_a_turn_is_linked_to_the_reply(auth_client, monkeypatch) -> None:
+    from sqlalchemy import select
+
+    from app.core.database import async_session_factory
+    from app.models.agent_proposal import AgentProposal
+
+    client, _ = auth_client
+    await _make_account(client)
+    coffee = _call("propose_create_transaction", {"merchant": "Cafe", "amount": 200}, "a")
+    lunch = _call("propose_create_transaction", {"merchant": "Subway", "amount": 500}, "b")
+    _script_rounds(
+        monkeypatch,
+        [[("tool_calls", [*coffee[1], *lunch[1]])], [("text", "Both drafts are ready.")]],
+    )
+
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "add 200 for coffee and 500 for lunch"}
+    )
+    events = _events(resp.text)
+    ids = [d["proposal_id"] for n, d in events if n == "card.proposal"]
+    message_id = next(d["message_id"] for n, d in events if n == "done")
+    assert len(ids) == 2
+    async with async_session_factory() as db:
+        rows = (
+            await db.execute(
+                select(AgentProposal).where(AgentProposal.id.in_([uuid.UUID(i) for i in ids]))
+            )
+        ).scalars()
+        assert {str(p.message_id) for p in rows} == {message_id}
+
+
+@pytest.mark.asyncio
+async def test_claim_made_alongside_a_tool_call_is_not_shown(auth_client, monkeypatch) -> None:
+    """On a change request, a round that claims the change and calls a
+    lookup tool (not a draft) doesn't get to show the claim."""
+    client, _ = auth_client
+    await _make_account(client)
+    _script_rounds(
+        monkeypatch,
+        [
+            [("text", "Done, I've added it."), _call("list_categories", {})],
+            [_call("propose_create_transaction", {"merchant": "Subway", "amount": 250}, "c2")],
+            [("text", "The draft is ready to review.")],
+        ],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "add 250 for Subway"})
+    assert "added it" not in _text(resp.text)
+    assert _text(resp.text) == "The draft is ready to review."
+
+
+@pytest.mark.asyncio
+async def test_text_from_two_rounds_is_spaced(auth_client, monkeypatch) -> None:
+    client, _ = auth_client
+    _script_rounds(
+        monkeypatch,
+        [
+            [("text", "Let me check."), _call("list_categories", {})],
+            [("text", "You have a few.")],
+        ],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
+    assert _text(resp.text) == "Let me check. You have a few."
