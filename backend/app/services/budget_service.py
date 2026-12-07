@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 
@@ -186,36 +187,66 @@ async def _get_budget_or_404(
     return budget
 
 
+def current_budget(rows: Sequence[Budget], period: str) -> Budget | None:
+    """The budget row for a period among one category's rows: the active
+    one, else the latest. The overall budget (no category) can have several
+    rows for a period, since the unique key doesn't cover a NULL category."""
+    matching = sorted(
+        (b for b in rows if b.period == period),
+        key=lambda b: (b.is_active, b.start_date, b.created_at),
+        reverse=True,
+    )
+    return matching[0] if matching else None
+
+
+async def category_budgets(
+    session: AsyncSession, user_id: uuid.UUID, category_id: uuid.UUID | None
+) -> Sequence[Budget]:
+    """Every budget row, active or not, for a category (None: overall)."""
+    return (
+        (
+            await session.execute(
+                select(Budget).where(
+                    Budget.user_id == user_id,
+                    Budget.category_id == category_id
+                    if category_id
+                    else Budget.category_id.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
 async def set_budget(
     session: AsyncSession,
     user_id: uuid.UUID,
     *,
     category_id: uuid.UUID | None,
-    amount: Decimal,
+    amount: Decimal | str,
     period: str = "monthly",
     start_date: date,
 ) -> BudgetResponse:
     """Create the budget for a category and period, or give the one that
     exists its new amount. ``category_id`` None is the overall budget.
 
-    Inactive rows count too, and come back to life: (user, category,
-    period) is unique.
+    A deleted budget still holds its row ((user, category, period) is
+    unique), so it comes back to life, starting on ``start_date``. Raises
+    ValueError (pydantic's) for an amount that isn't above zero or doesn't
+    fit the column.
     """
-    budget = (
-        await session.execute(
-            select(Budget).where(
-                Budget.user_id == user_id,
-                Budget.category_id == category_id if category_id else Budget.category_id.is_(None),
-                Budget.period == period,
-            )
-        )
-    ).scalar_one_or_none()
+    checked = BudgetUpdate.model_validate({"amount": amount}).amount
+    assert checked is not None
+    budget = current_budget(await category_budgets(session, user_id, category_id), period)
     if budget is None:
         budget = Budget(
             user_id=user_id, category_id=category_id, period=period, start_date=start_date
         )
         session.add(budget)
-    budget.amount = float(amount)
+    elif not budget.is_active:
+        budget.start_date = start_date
+    budget.amount = float(checked)
     budget.is_active = True
     await session.flush()
     await session.refresh(budget)

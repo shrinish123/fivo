@@ -599,7 +599,7 @@ async def _commit_budget(
         session,
         user_id,
         category_id=uuid.UUID(category_id) if category_id else None,
-        amount=Decimal(str(payload["amount"])),
+        amount=str(payload["amount"]).strip(),
         period=BudgetPeriod(payload.get("period", "monthly")).value,
         start_date=sd,
     )

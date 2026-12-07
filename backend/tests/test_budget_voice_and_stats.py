@@ -122,7 +122,11 @@ async def test_set_budget_creates_then_changes(auth_client) -> None:
     bad = await _tool(
         client, "set_budget", {"fivo_call_id": call_id, "category": "crypto", "amount": 10}
     )
-    assert bad["ok"] is False
+    assert bad["ok"] is False and bad["error"].startswith("No category matches 'crypto'")
+    zero = await _tool(
+        client, "set_budget", {"fivo_call_id": call_id, "category": "food", "amount": "0"}
+    )
+    assert zero == {"ok": False, "error": "The budget needs an amount above zero"}
 
 
 @pytest.mark.asyncio

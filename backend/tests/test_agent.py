@@ -2003,6 +2003,134 @@ async def test_propose_budget_brings_a_deleted_one_back(auth_client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_budget_card_cannot_save_a_bad_amount(auth_client) -> None:
+    """The card's amount is free text: zero, a negative number, one too big
+    for the column or not a number are refused, and nothing is saved."""
+    client, user_dict = auth_client
+    await _make_account(client)
+    target = (await client.get("/api/v1/categories")).json()[0]
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    draft = await _propose(
+        user_id, session_id, "propose_set_budget", {"category": target["name"], "amount": 8000}
+    )
+    for amount in ("0", "-500", "1e20", "12.345", "lots"):
+        resp = await client.post(
+            f"/api/v1/agent/proposals/{draft['proposal_id']}/commit",
+            json={"edits": {"amount": amount}},
+        )
+        assert resp.status_code == 422, (amount, resp.text)
+    assert (await client.get("/api/v1/budgets")).json() == []
+
+    resp = await client.post(
+        f"/api/v1/agent/proposals/{draft['proposal_id']}/commit",
+        json={"edits": {"amount": " 8500.50 "}},
+    )
+    assert resp.status_code == 200, resp.text
+    assert [float(b["amount"]) for b in (await client.get("/api/v1/budgets")).json()] == [8500.5]
+
+
+@pytest.mark.asyncio
+async def test_overall_budget_set_twice_in_onboarding_can_still_be_changed(auth_client) -> None:
+    """Onboarding leaves a row behind each time the overall budget is set
+    (the unique key doesn't cover a NULL category): the draft is a change
+    to the live one, and saving it doesn't trip over the old rows."""
+    client, user_dict = auth_client
+    for amount in ("5000", "6000", "7000"):
+        resp = await client.post(
+            "/api/v1/onboarding/complete",
+            json={"opening_balance": "0", "monthly_budget_amount": amount},
+        )
+        assert resp.status_code == 200, resp.text
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    draft = await _propose(user_id, session_id, "propose_set_budget", {"amount": 40000})
+    assert draft["ok"] is True, draft
+    assert draft["payload"]["op"] == "update"
+    assert draft["payload"]["previous_amount"] == "7000.00"
+    resp = await client.post(f"/api/v1/agent/proposals/{draft['proposal_id']}/commit")
+    assert resp.status_code == 200, resp.text
+    budgets = (await client.get("/api/v1/budgets")).json()
+    assert [float(b["amount"]) for b in budgets] == [40000.0]
+
+
+@pytest.mark.asyncio
+async def test_a_new_budget_starts_on_the_users_own_first_of_the_month(
+    auth_client, monkeypatch
+) -> None:
+    """At 1 am on 1 January in India it is still 31 December in UTC: the
+    budget starts in January, not a month early."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.services import voice_call_service
+
+    client, user_dict = auth_client
+    await _make_account(client)
+    target = (await client.get("/api/v1/categories")).json()[0]
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+    monkeypatch.setattr(
+        voice_call_service,
+        "local_now",
+        lambda user, now=None: datetime(2027, 1, 1, 1, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+    )
+
+    draft = await _propose(
+        user_id, session_id, "propose_set_budget", {"category": target["name"], "amount": 8000}
+    )
+    assert draft["payload"]["start_date"] == "2027-01-01"
+
+
+@pytest.mark.asyncio
+async def test_a_budget_brought_back_starts_when_asked(auth_client) -> None:
+    """A deleted budget's row is reused; the new budget starts on the date
+    on the card, not on the old budget's."""
+    from sqlalchemy import select, update
+
+    from app.core.database import async_session_factory
+    from app.models.budget import Budget
+
+    client, user_dict = auth_client
+    await _make_account(client)
+    target = (await client.get("/api/v1/categories")).json()[0]
+    user_id = uuid.UUID(user_dict["id"])
+    session_id = await _agent_session(user_id)
+
+    first = await _propose(
+        user_id,
+        session_id,
+        "propose_set_budget",
+        {"category": target["name"], "amount": 8000, "start_date": "2026-03-01"},
+    )
+    await client.post(f"/api/v1/agent/proposals/{first['proposal_id']}/commit")
+    async with async_session_factory() as db:
+        await db.execute(update(Budget).where(Budget.user_id == user_id).values(is_active=False))
+        await db.commit()
+
+    again = await _propose(
+        user_id,
+        session_id,
+        "propose_set_budget",
+        {"category": target["name"], "amount": 7000, "start_date": "2027-01-01"},
+    )
+    assert again["payload"]["op"] == "create"
+    assert again["payload"]["start_date"] == "2027-01-01"
+    resp = await client.post(
+        f"/api/v1/agent/proposals/{again['proposal_id']}/commit",
+        json={"edits": {"start_date": "2027-02-01"}},
+    )
+    assert resp.status_code == 200, resp.text
+    async with async_session_factory() as db:
+        rows = (await db.execute(select(Budget).where(Budget.user_id == user_id))).scalars().all()
+    assert [(float(b.amount), b.start_date.isoformat(), b.is_active) for b in rows] == [
+        (7000.0, "2027-02-01", True)
+    ]
+
+
+@pytest.mark.asyncio
 async def test_propose_budget_unknown_category_is_actionable(auth_client) -> None:
     client, user_dict = auth_client
     await _make_account(client)

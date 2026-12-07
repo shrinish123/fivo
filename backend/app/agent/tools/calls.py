@@ -168,12 +168,18 @@ async def confirm_proposals(
     user = await _user(session, user_id)
     pending = await pending_drafts(session, session_id)
     if not pending:
-        already = await session.scalar(
-            select(func.count())
-            .select_from(AgentProposal)
-            .where(AgentProposal.session_id == session_id, AgentProposal.status == "committed")
+        # A second yes to drafts just saved, or nothing to say yes to? The
+        # latest draft tells: saved, or dropped (or there never was one).
+        latest = await session.scalar(
+            select(AgentProposal.status)
+            .where(
+                AgentProposal.session_id == session_id,
+                AgentProposal.kind.in_(SPOKEN_KINDS),
+            )
+            .order_by(AgentProposal.created_at.desc(), AgentProposal.id.desc())
+            .limit(1)
         )
-        if already:
+        if latest == "committed":
             return {"summary": "Already saved. Nothing new to save.", "saved": []}
         return {"summary": "Nothing was staged, so nothing to save.", "saved": []}
 

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.tools import calls, reads, writes
 from app.agent.tools.errors import ToolError
+from app.models.user import User
 
 if TYPE_CHECKING:
     from app.models.voice_call import VoiceCall
@@ -48,6 +49,9 @@ class ToolSpec:
     # Changes something at once, with no draft of its own.
     commits: bool = False
     surfaces: frozenset[str] = _CHAT_ONLY
+    # On a call, the tool runs only while this setting of the user's is on:
+    # (the User field, what to tell them when it's off).
+    call_setting: tuple[str, str] | None = None
 
     @property
     def writes(self) -> bool:
@@ -416,6 +420,10 @@ register(
         handler=writes.propose_set_budget,
         returns_proposal=True,
         surfaces=_EVERYWHERE,
+        call_setting=(
+            "call_budget_edits",
+            "Changing budgets on calls is off. They can turn it on in Settings, Fivo calls.",
+        ),
     )
 )
 
@@ -535,6 +543,11 @@ async def dispatch(
             "ok": False,
             "error": f"unknown tool '{name}'. valid tools: {', '.join(on_surface(surface))}",
         }
+    if surface == VOICE_CALL and spec.call_setting is not None:
+        setting, when_off = spec.call_setting
+        user = await session.get(User, user_id)
+        if user is None or not getattr(user, setting):
+            return {"ok": False, "error": when_off}
     try:
         parsed = spec.args_model.model_validate(args)
     except Exception as exc:  # pydantic ValidationError — bubble as data
