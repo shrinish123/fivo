@@ -7,6 +7,7 @@ import {
   type AccountResponse,
   type UserResponse,
 } from "@fivo/api";
+import { useAgentStore } from "@fivo/store";
 import { Stack, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
@@ -129,6 +130,8 @@ export default function SettingsScreen() {
 
   function onSignOut() {
     logout();
+    // The Assistant chat belongs to the user who is leaving.
+    useAgentStore.getState().reset();
     // Reset the gate cache so the next signed-in user (could be a fresh
     // signup) gets re-evaluated for onboarding instead of inheriting our
     // "already onboarded" state.

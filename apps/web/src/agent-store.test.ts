@@ -317,6 +317,7 @@ describe("agent store reducer", () => {
           content: "what did I spend?",
           tool_uses: null,
           tool_results: null,
+          proposals: [],
           created_at: "2026-06-14T10:00:00Z",
         },
         {
@@ -339,6 +340,14 @@ describe("agent store reducer", () => {
               ok: true,
             },
           ],
+          proposals: [
+            {
+              id: "00000000-0000-0000-0000-000000000444",
+              kind: "transaction",
+              payload: { merchant_name: "Subway" },
+              status: "committed",
+            },
+          ],
           created_at: "2026-06-14T10:00:05Z",
         },
       ],
@@ -358,6 +367,144 @@ describe("agent store reducer", () => {
       name: "list_transactions",
       status: "ok",
       resultSummary: "Found 3 transactions",
+    });
+    // The turn's drafts come back with their state, so a reload shows
+    // the cards again.
+    expect(state.messages[1].proposals).toEqual([
+      {
+        proposalId: "00000000-0000-0000-0000-000000000444",
+        kind: "transaction",
+        payload: { merchant_name: "Subway" },
+        status: "committed",
+      },
+    ]);
+  });
+
+  it("marks a turn whose stream ends without done or error as cut off", async () => {
+    driveStream([{ type: "text.delta", delta: "Half a rep" }]);
+
+    await act(async () => {
+      await useAgentStore.getState().startTurn("hello");
+    });
+
+    const turn = useAgentStore.getState().currentTurn;
+    expect(turn?.text).toBe("Half a rep");
+    expect(turn?.error?.message).toMatch(/cut off/i);
+  });
+
+  it("ignores a stale stream once a new turn has started", async () => {
+    let oldHandlers: AgentStreamHandlers | undefined;
+    let releaseOld: () => void = () => {};
+    mockedStream.mockImplementationOnce(async (_req, handlers) => {
+      oldHandlers = handlers;
+      await new Promise<void>((resolve) => {
+        releaseOld = resolve;
+      });
+    });
+    let first: Promise<void> = Promise.resolve();
+    act(() => {
+      first = useAgentStore.getState().startTurn("first question");
+    });
+    expect(oldHandlers?.signal?.aborted).toBe(false);
+
+    // A voice note is handed to the agent while the first reply streams.
+    driveStream([
+      { type: "text.delta", delta: "Answer to the second." },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000999" },
+    ]);
+    await act(async () => {
+      useAgentStore.getState().newSession();
+      await useAgentStore.getState().startTurn("second question");
+    });
+    expect(oldHandlers?.signal?.aborted).toBe(true);
+
+    // The first stream's late events must not reach the new conversation.
+    await act(async () => {
+      oldHandlers?.onEvent({ type: "text.delta", delta: "stale text" });
+      oldHandlers?.onEvent({
+        type: "done",
+        message_id: "00000000-0000-0000-0000-000000000888",
+      });
+      releaseOld();
+      await first;
+    });
+
+    const state = useAgentStore.getState();
+    expect(state.currentTurn).toBeNull();
+    expect(state.messages.map((m) => m.content)).toEqual([
+      "second question",
+      "Answer to the second.",
+    ]);
+  });
+
+  it("does not replace a turn that started while a session was loading", async () => {
+    let release: (v: Awaited<ReturnType<typeof listAgentMessages>>) => void =
+      () => {};
+    mockedList.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    let loading: Promise<void> = Promise.resolve();
+    act(() => {
+      loading = useAgentStore
+        .getState()
+        .loadSession("00000000-0000-0000-0000-000000000111");
+    });
+
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000aaa",
+        session_id: "00000000-0000-0000-0000-000000000bbb",
+      },
+    ]);
+    await act(async () => {
+      await useAgentStore.getState().startTurn("from a voice note");
+      release({
+        session_id: "00000000-0000-0000-0000-000000000111",
+        messages: [],
+      });
+      await loading;
+    });
+
+    const state = useAgentStore.getState();
+    expect(state.sessionId).toBe("00000000-0000-0000-0000-000000000bbb");
+    expect(state.messages.map((m) => m.content)).toEqual(["from a voice note"]);
+  });
+
+  it("reset forgets the conversation and the session list", async () => {
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000aaa",
+        session_id: "00000000-0000-0000-0000-000000000bbb",
+      },
+      { type: "text.delta", delta: "Hi." },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000aaa" },
+    ]);
+    await act(async () => {
+      await useAgentStore.getState().startTurn("hello");
+    });
+    useAgentStore.setState({
+      sessions: [
+        {
+          id: "00000000-0000-0000-0000-000000000bbb",
+          title: "hello",
+          created_at: "2026-06-14T10:00:00Z",
+          updated_at: "2026-06-14T10:00:00Z",
+        },
+      ],
+    });
+
+    act(() => useAgentStore.getState().reset());
+
+    expect(useAgentStore.getState()).toMatchObject({
+      sessionId: null,
+      sessions: [],
+      messages: [],
+      currentTurn: null,
     });
   });
 });

@@ -2143,3 +2143,95 @@ async def test_sessions_can_be_created_and_listed_newest_first(auth_client) -> N
     assert listed.status_code == 200, listed.text
     assert [s["id"] for s in listed.json()] == [second.json()["id"], first.json()["id"]]
     assert set(listed.json()[0]) == {"id", "title", "created_at", "updated_at"}
+
+
+@pytest.mark.asyncio
+async def test_history_carries_each_turns_drafts_with_their_state(
+    auth_client, monkeypatch
+) -> None:
+    """Reloading a conversation shows its draft cards again: saved,
+    cancelled or still waiting."""
+    client, _ = auth_client
+    await _make_account(client)
+    coffee = _call("propose_create_transaction", {"merchant": "Cafe", "amount": 200}, "a")
+    lunch = _call("propose_create_transaction", {"merchant": "Subway", "amount": 500}, "b")
+    tea = _call("propose_create_transaction", {"merchant": "Chaayos", "amount": 120}, "c")
+    _script_rounds(
+        monkeypatch,
+        [
+            [("tool_calls", [*coffee[1], *lunch[1], *tea[1]])],
+            [("text", "Three drafts are ready.")],
+        ],
+    )
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "add 200 coffee, 500 lunch and 120 chai"}
+    )
+    events = _events(resp.text)
+    session_id = events[0][1]["session_id"]
+    ids = [d["proposal_id"] for n, d in events if n == "card.proposal"]
+    assert len(ids) == 3
+    assert (await client.post(f"/api/v1/agent/proposals/{ids[0]}/commit")).status_code == 200
+    assert (await client.post(f"/api/v1/agent/proposals/{ids[1]}/cancel")).status_code == 200
+
+    history = (await client.get(f"/api/v1/agent/sessions/{session_id}/messages")).json()
+    user_msg, reply = history["messages"]
+    assert user_msg["proposals"] == []
+    assert [(p["id"], p["status"]) for p in reply["proposals"]] == [
+        (ids[0], "committed"),
+        (ids[1], "cancelled"),
+        (ids[2], "proposed"),
+    ]
+    assert reply["proposals"][2]["kind"] == "transaction"
+    assert reply["proposals"][2]["payload"]["merchant_name"] == "Chaayos"
+    assert reply["proposals"][2]["payload"]["proposal_id"] == ids[2]
+
+
+@pytest.mark.asyncio
+async def test_a_draft_past_its_expiry_reads_as_expired_in_history(
+    auth_client, monkeypatch
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from app.core.database import async_session_factory
+    from app.models.agent_proposal import AgentProposal
+
+    client, _ = auth_client
+    await _make_account(client)
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("propose_create_transaction", {"merchant": "Cafe", "amount": 200})],
+            [("text", "Draft ready.")],
+        ],
+    )
+    resp = await client.post("/api/v1/agent/messages", json={"content": "add 200 for coffee"})
+    events = _events(resp.text)
+    session_id = events[0][1]["session_id"]
+    proposal_id = next(d["proposal_id"] for n, d in events if n == "card.proposal")
+    async with async_session_factory() as db:
+        await db.execute(
+            update(AgentProposal)
+            .where(AgentProposal.id == uuid.UUID(proposal_id))
+            .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await db.commit()
+
+    history = (await client.get(f"/api/v1/agent/sessions/{session_id}/messages")).json()
+    assert history["messages"][-1]["proposals"][0]["status"] == "expired"
+
+
+@pytest.mark.asyncio
+async def test_the_conversation_used_last_is_listed_first(auth_client, monkeypatch) -> None:
+    client, _ = auth_client
+    older = (await client.post("/api/v1/agent/sessions", json={"title": "Older"})).json()["id"]
+    newer = (await client.post("/api/v1/agent/sessions", json={"title": "Newer"})).json()["id"]
+    listed = (await client.get("/api/v1/agent/sessions")).json()
+    assert [s["id"] for s in listed] == [newer, older]
+
+    _script_rounds(monkeypatch, [[("text", "Hello again.")]])
+    await client.post("/api/v1/agent/messages", json={"content": "hi", "session_id": older})
+
+    listed = (await client.get("/api/v1/agent/sessions")).json()
+    assert [s["id"] for s in listed] == [older, newer]

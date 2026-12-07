@@ -69,6 +69,8 @@ export interface AgentMessage {
 // UI renders this alongside the finalized list and animates the
 // typewriter on `text`.
 interface CurrentTurn {
+  // Which startTurn this is: events from an earlier stream are ignored.
+  id: number;
   userText: string;
   messageId: string | null;
   text: string;
@@ -84,6 +86,8 @@ interface AgentState {
   currentTurn: CurrentTurn | null;
 
   newSession: () => void;
+  // Forget everything (sign-out, or another user signing in).
+  reset: () => void;
   loadSessions: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
   startTurn: (text: string) => Promise<void>;
@@ -94,8 +98,20 @@ interface AgentState {
   cancelProposal: (proposalId: string) => Promise<void>;
 }
 
+// The stream of the turn in flight, so a new turn, a new chat or a reset
+// can stop it.
+let activeStream: AbortController | null = null;
+let turnCounter = 0;
+
+function stopActiveStream(): void {
+  activeStream?.abort();
+  activeStream = null;
+}
+
 function emptyTurn(userText: string): CurrentTurn {
+  turnCounter += 1;
   return {
+    id: turnCounter,
     userText,
     messageId: null,
     text: "",
@@ -137,7 +153,12 @@ function hydrateMessage(row: AgentMessageResponse): AgentMessage {
     role: row.role,
     content: row.content,
     toolSteps,
-    proposals: [],
+    proposals: row.proposals.map((p) => ({
+      proposalId: p.id,
+      kind: p.kind,
+      payload: p.payload,
+      status: p.status,
+    })),
     createdAt: row.created_at,
   };
 }
@@ -148,7 +169,15 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   messages: [],
   currentTurn: null,
 
-  newSession: () => set({ sessionId: null, messages: [], currentTurn: null }),
+  newSession: () => {
+    stopActiveStream();
+    set({ sessionId: null, messages: [], currentTurn: null });
+  },
+
+  reset: () => {
+    stopActiveStream();
+    set({ sessionId: null, sessions: [], messages: [], currentTurn: null });
+  },
 
   loadSessions: async () => {
     const sessions = await listAgentSessions();
@@ -157,6 +186,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   loadSession: async (id) => {
     const res = await listAgentMessages(id);
+    // A turn that started while this was loading (a voice note handed to
+    // the agent) wins: don't replace it with the older conversation.
+    if (get().currentTurn) return;
     set({
       sessionId: id,
       messages: res.messages.map(hydrateMessage),
@@ -211,39 +243,48 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       proposals: [],
       createdAt: new Date().toISOString(),
     };
+    stopActiveStream();
+    const turn = emptyTurn(trimmed);
+    const stream = new AbortController();
+    activeStream = stream;
     set((s) => ({
       messages: [...s.messages, userMsg],
-      currentTurn: emptyTurn(trimmed),
+      currentTurn: turn,
     }));
 
     const request = {
       session_id: get().sessionId,
       content: trimmed,
     };
+    // Only this turn's own stream may touch it.
+    const fail = (message: string) =>
+      set((s) =>
+        s.currentTurn?.id === turn.id && !s.currentTurn.error
+          ? {
+              currentTurn: {
+                ...s.currentTurn,
+                error: { code: "stream_error", message, retriable: true },
+              },
+            }
+          : {},
+      );
 
     try {
       await streamAgentTurn(request, {
-        onEvent: (event) => handleEvent(set, get, event),
-        onError: (message) =>
-          set((s) => ({
-            currentTurn: s.currentTurn
-              ? {
-                  ...s.currentTurn,
-                  error: { code: "stream_error", message, retriable: true },
-                }
-              : s.currentTurn,
-          })),
+        signal: stream.signal,
+        onEvent: (event) => {
+          if (get().currentTurn?.id === turn.id) handleEvent(set, get, event);
+        },
+        onError: fail,
       });
+      // The stream ended with neither `done` nor `error` (a proxy or the
+      // server closed it): say so, or the composer would stay locked.
+      fail("The reply was cut off. Please try again.");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Stream failed";
-      set((s) => ({
-        currentTurn: s.currentTurn
-          ? {
-              ...s.currentTurn,
-              error: { code: "stream_error", message, retriable: true },
-            }
-          : s.currentTurn,
-      }));
+      if (stream.signal.aborted) return;
+      fail(err instanceof Error ? err.message : "Stream failed");
+    } finally {
+      if (activeStream === stream) activeStream = null;
     }
   },
 }));

@@ -417,9 +417,13 @@ function draftSummary(proposal: ProposalCard, steps: ToolStep[]): string | null 
   return summary ? summary.charAt(0).toUpperCase() + summary.slice(1) : null;
 }
 
-/** "2026-12-07T08:12:00+00:00" as "7 Dec 2026", on the device's own day. */
+/** "2026-12-07T08:12:00+00:00" as "7 Dec 2026", on the device's own day.
+ * A date with no time ("2026-12-07") is that calendar day everywhere. */
 function shortDate(iso: string): string | null {
-  const when = new Date(iso);
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const when = day
+    ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
+    : new Date(iso);
   return Number.isNaN(when.getTime())
     ? null
     : when.toLocaleDateString(undefined, {
@@ -429,36 +433,111 @@ function shortDate(iso: string): string | null {
       });
 }
 
-/** The fields worth checking before Save, for the kinds that have them. */
+const FREQUENCY_LABELS: Record<string, string> = {
+  daily: "day",
+  weekly: "week",
+  monthly: "month",
+  yearly: "year",
+};
+
+function everyLabel(frequency: unknown, interval: unknown): string | null {
+  if (typeof frequency !== "string") return null;
+  const unit = FREQUENCY_LABELS[frequency] ?? frequency;
+  const n = Number(interval ?? 1);
+  return n > 1 ? `Every ${n} ${unit}s` : `Every ${unit}`;
+}
+
+function money(value: unknown): string | null {
+  const n = Number(value);
+  return value != null && value !== "" && Number.isFinite(n)
+    ? n.toLocaleString()
+    : null;
+}
+
+function capitalised(value: unknown): string | null {
+  return typeof value === "string" && value
+    ? value.charAt(0).toUpperCase() + value.slice(1)
+    : null;
+}
+
+/** True when saving the draft removes something for good: a transaction
+ * delete, or cancelling recurring payments (which deletes their rules). */
+function isRemoval(proposal: ProposalCard): boolean {
+  const p = proposal.payload as { op?: string; action?: string };
+  return p.op === "delete" || (proposal.kind === "audit" && p.op === "cancel");
+}
+
+function draftTitle(proposal: ProposalCard): string {
+  const p = proposal.payload as { op?: string };
+  if (proposal.kind === "audit") {
+    return p.op === "cancel"
+      ? "Cancel recurring payments"
+      : "Pause recurring payments";
+  }
+  if (proposal.kind === "transaction" && p.op === "delete") {
+    return "Delete transaction";
+  }
+  if (proposal.kind === "distribute" && p.op === "clear") {
+    return "Undo spreading";
+  }
+  return KIND_TITLES[proposal.kind] ?? "Draft";
+}
+
+/** What to check before Save: every kind names what it will change. */
 function draftRows(proposal: ProposalCard): Array<[string, string]> {
   const p = proposal.payload as Record<string, unknown>;
   const rows: Array<[string, string]> = [];
   const add = (label: string, value: unknown) => {
     if (typeof value === "string" && value.trim()) rows.push([label, value]);
   };
-  const amount = (value: unknown) => {
-    const n = Number(value);
-    return value != null && value !== "" && Number.isFinite(n)
-      ? n.toLocaleString()
-      : null;
-  };
-  if (proposal.kind === "transaction") {
-    add("Merchant", p.merchant_name);
-    add("Amount", amount(p.amount));
-    add(
-      "Type",
-      typeof p.transaction_type === "string"
-        ? p.transaction_type.charAt(0).toUpperCase() + p.transaction_type.slice(1)
-        : null,
-    );
-    add("Date", typeof p.occurred_at === "string" ? shortDate(p.occurred_at) : null);
-    add(
-      "Paid by",
-      typeof p.payment_method === "string"
-        ? (PAYMENT_LABELS[p.payment_method] ?? p.payment_method)
-        : null,
-    );
-    add("Category", p.category_name);
+  switch (proposal.kind) {
+    case "transaction":
+      add("Merchant", p.merchant_name);
+      add("Amount", money(p.amount));
+      add("Type", capitalised(p.transaction_type));
+      add(
+        "Date",
+        typeof p.occurred_at === "string" ? shortDate(p.occurred_at) : null,
+      );
+      add(
+        "Paid by",
+        typeof p.payment_method === "string"
+          ? (PAYMENT_LABELS[p.payment_method] ?? p.payment_method)
+          : null,
+      );
+      add("Category", p.category_name);
+      break;
+    case "recurring":
+      add("Merchant", p.merchant_name);
+      add("Amount", money(p.amount));
+      add("Repeats", everyLabel(p.frequency, p.interval));
+      add(
+        "Starts",
+        typeof p.start_date === "string" ? shortDate(p.start_date) : null,
+      );
+      add("Category", p.category_name);
+      break;
+    case "budget":
+      add("Category", p.category_name);
+      add("Amount", money(p.amount));
+      add("Period", capitalised(p.period));
+      break;
+    case "distribute":
+      add("Merchant", p.merchant_name);
+      add("Total", money(p.total));
+      add("Months", p.months != null ? String(p.months) : null);
+      add("Per month", money(p.per_month));
+      break;
+    case "audit":
+      // Name every payment the draft touches.
+      for (const item of Array.isArray(p.items) ? p.items : []) {
+        const it = item as Record<string, unknown>;
+        const detail = [money(it.amount), everyLabel(it.frequency, it.interval)]
+          .filter(Boolean)
+          .join(" · ");
+        if (typeof it.merchant === "string") rows.push([it.merchant, detail]);
+      }
+      break;
   }
   return rows;
 }
@@ -480,7 +559,7 @@ function DraftCard({
   const rows = draftRows(proposal);
   // Kinds without their own rows are described by the tool's summary.
   const summary = rows.length === 0 ? draftSummary(proposal, steps) : null;
-  const removes = (proposal.payload as { op?: string }).op === "delete";
+  const removes = isRemoval(proposal);
   const open =
     proposal.status === "proposed" ||
     proposal.status === "committing" ||
@@ -496,12 +575,12 @@ function DraftCard({
     <Panel style={styles.card} testID="assistant-draft-card">
       <View style={styles.cardHeader}>
         <Text style={text.bodySemibold} numberOfLines={1}>
-          {KIND_TITLES[proposal.kind] ?? "Draft"}
+          {draftTitle(proposal)}
         </Text>
         {proposal.status === "committed" ? (
           <Chip>{removes ? "Deleted" : "Saved"}</Chip>
         ) : proposal.status === "cancelled" ? (
-          <Chip>Cancelled</Chip>
+          <Chip>Discarded</Chip>
         ) : proposal.status === "expired" ? (
           <Chip>Expired</Chip>
         ) : (
@@ -509,8 +588,8 @@ function DraftCard({
         )}
       </View>
       {summary ? <Text style={styles.cardSummary}>{summary}</Text> : null}
-      {rows.map(([label, value]) => (
-        <View key={label} style={styles.cardRow}>
+      {rows.map(([label, value], i) => (
+        <View key={`${i}-${label}`} style={styles.cardRow}>
           <Meta>{label}</Meta>
           <Text style={styles.cardValue} numberOfLines={1}>
             {value}
@@ -523,7 +602,9 @@ function DraftCard({
       {open ? (
         <View style={styles.cardActions}>
           <Button
-            title="Cancel"
+            // "Discard", not "Cancel": some drafts are themselves a
+            // cancellation (of recurring payments).
+            title="Discard"
             size="sm"
             onPress={() => void cancel(proposal.proposalId)}
             loading={proposal.status === "cancelling"}

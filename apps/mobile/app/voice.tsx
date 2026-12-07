@@ -361,7 +361,10 @@ export default function VoiceModal() {
       useAgentStore.setState({ sessionId: parsed.agent_session_id });
     }
     void agent.startTurn(parsed.transcript);
-    router.replace("/(tabs)/assistant");
+    // Close this sheet, then switch tab. Replacing the sheet with the tabs
+    // route would stack a second copy of the whole tab navigator.
+    router.back();
+    router.navigate("/(tabs)/assistant");
     return true;
   }
 
