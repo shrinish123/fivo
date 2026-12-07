@@ -31,7 +31,6 @@ dependencies = [
 
     # AI, RAG & Voice
     "anthropic>=0.42",
-    "voyageai>=0.2",
 
     # OAuth (Google sign-in)
     "google-auth>=2.35",
