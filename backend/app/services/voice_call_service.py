@@ -159,8 +159,10 @@ def _opener(context: dict[str, Any], language: str) -> str:
 
 
 async def call_context(session: AsyncSession, call: VoiceCall, user: User) -> tuple[str, str]:
-    """What the agent knows going into a turn of this call, and the
-    question the greeting opens with: (summary, opener). By kind: today's
+    """What the agent knows about the user for this call, and the question
+    the greeting opens with: (summary, opener). Kept between the call's
+    turns by app/agent/call_briefs.py, which must know what it is read
+    from (``_fingerprint`` there). By kind: today's
     spending, the week's recap, or the due the reminder is about."""
     from app.services import review_service  # imports this module
 
@@ -186,7 +188,7 @@ async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) ->
     variables for a Bolna agent that still runs the model itself."""
     summary, opener = await call_context(session, call, user)
     # The call's first turn arrives seconds from now: have its prompt ready.
-    await call_briefs.remember(session, call, summary)
+    await call_briefs.remember(session, call, user, summary)
     return {
         "fivo_call_id": str(call.id),
         "user_name": user.first_name,
