@@ -18,7 +18,7 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from decimal import Decimal
 from typing import Any
 
@@ -205,7 +205,9 @@ async def complete(req: Request, *, stub: Result | None = None) -> Result:
     return await get().complete(req)
 
 
-async def stream(req: Request, *, stub_text: str | None = None) -> AsyncIterator[tuple[str, Any]]:
+async def stream(
+    req: Request, *, stub_text: str | None = None
+) -> AsyncGenerator[tuple[str, Any], None]:
     if stub_text is not None and _use_stub(req):
         for i in range(0, len(stub_text), 16):
             yield ("text", stub_text[i : i + 16])

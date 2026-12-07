@@ -18,7 +18,7 @@ async def _prompt(db, turn) -> str:
 
 TEST_SURFACE = core.Surface(
     name="test_surface",
-    route="chat.light",
+    route="guard.classify",
     max_rounds=2,
     temperature=0.7,
     prompt=_prompt,
@@ -83,7 +83,11 @@ async def test_a_turn_comes_back_as_events_with_the_surface_settings(auth_client
     assert done.record.text == "Here they are."
     assert [u["name"] for u in done.record.tool_uses] == ["list_categories"]
     first = sent[0]
-    assert (first.route, first.surface, first.temperature) == ("chat.light", "test_surface", 0.7)
+    assert (first.route, first.surface, first.temperature) == (
+        "guard.classify",
+        "test_surface",
+        0.7,
+    )
     assert first.messages[0] == {"role": "system", "content": "PROMPT for Test"}
     assert {t["function"]["name"] for t in first.tools} == {"list_categories", "search_tools"}
 
@@ -113,7 +117,7 @@ async def test_a_failing_prompt_ends_the_turn_with_an_error_event(auth_client, m
 
     surface = core.Surface(
         name="test_surface",
-        route="chat.light",
+        route="guard.classify",
         max_rounds=1,
         temperature=0.0,
         prompt=broken_prompt,
