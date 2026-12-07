@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
-from app.services.voice_call_service import _local_day_bounds, local_now
+from app.services.voice_call_service import local_day_bounds, local_now
 
 # How far back a streak (and the best one) is looked for.
 LOOKBACK_DAYS = 400
@@ -35,7 +35,7 @@ def is_off_day(user: User, day: date) -> bool:
 
 
 async def logged_days(session: AsyncSession, user: User, since: date) -> set[date]:
-    start, _ = _local_day_bounds(user, since)
+    start, _ = local_day_bounds(user, since)
     local_day = cast(func.timezone(user.timezone or "UTC", Transaction.occurred_at), Date)
     txn_days = await session.execute(
         select(local_day)

@@ -166,7 +166,7 @@ ROUNDS_EXHAUSTED_REPLY = (
 
 # Added to a propose_* result before the model reads it.
 DRAFT_NOTE = (
-    "This is a draft on a confirmation card on screen, NOT saved yet: describe "
+    "Each draft is on a confirmation card on screen, NOT saved yet: describe "
     "it as a draft to review and save, not as done."
 )
 
@@ -432,7 +432,8 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                 # One after another: the tools share one database session,
                 # which can't run two statements at once.
                 results = [
-                    await _run_tool(name, args, tool_names, db, turn) for name, args in parsed
+                    await _run_tool(name, args, tool_names, db, turn, surface)
+                    for name, args in parsed
                 ]
 
                 for use, result in zip(this_round_uses, results, strict=True):
@@ -456,19 +457,21 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         json.dumps(result, default=str, ensure_ascii=False)
                     )
                     model_view = result
-                    if result.get("ok") and result.get("proposal_id"):
-                        # The draft comes straight from the tool result, so
-                        # its proposal_id can't be made up by the model.
-                        proposal_ids.append(result["proposal_id"])
+                    made = tool_registry.drafts_in(result)
+                    if made:
+                        # The drafts come straight from the tool result, so
+                        # a proposal_id can't be made up by the model.
+                        proposal_ids.extend(d["proposal_id"] for d in made)
                         # A card's Save is live the moment it renders, while
                         # the reply may still be streaming. Commit first so
                         # the commit request finds the row.
                         await db.commit()
-                        yield ProposalMade(
-                            result["proposal_id"],
-                            result["kind"],
-                            {**result["payload"], "proposal_id": result["proposal_id"]},
-                        )
+                        for d in made:
+                            yield ProposalMade(
+                                d["proposal_id"],
+                                d["kind"],
+                                {**d["payload"], "proposal_id": d["proposal_id"]},
+                            )
                         model_view = {**result, "note": DRAFT_NOTE}
                     messages.append(
                         {
@@ -578,12 +581,13 @@ async def _run_tool(
     tool_names: list[str],
     db: AsyncSession,
     turn: Turn,
+    surface: Surface,
 ) -> dict[str, Any]:
     if args is None:
         return {"ok": False, "error": "Arguments were not a JSON object. Call the tool again."}
     if name == tool_routing.SEARCH_TOOLS:
         query = str(args.get("query", ""))
-        added = tool_routing.search_tools(query, tool_names)
+        added = tool_routing.search_tools(query, tool_names, surface.name)
         llm_usage.logger.info("agent search_tools %r -> %s", query, added)
         if not added:
             return {"ok": False, "error": "No other tools match. Try different words."}
@@ -592,5 +596,10 @@ async def _run_tool(
             "added": [{"name": n, "summary": tool_registry.REGISTRY[n].summary} for n in added],
         }
     return await tool_registry.dispatch(
-        name, args, session=db, user_id=turn.user.id, session_id=turn.session_id
+        name,
+        args,
+        session=db,
+        user_id=turn.user.id,
+        session_id=turn.session_id,
+        surface=surface.name,
     )

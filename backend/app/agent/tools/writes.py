@@ -27,7 +27,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +39,18 @@ from app.models.transaction import Transaction
 # Proposals expire 24h after creation. See plans/agent-plan.md §6.
 PROPOSAL_TTL = timedelta(hours=24)
 
+_last_drafted = datetime.min.replace(tzinfo=UTC)
+
+
+def _drafted_now() -> datetime:
+    """A creation time later than the one before it. The database default
+    is the transaction's start, so drafts made in one transaction would
+    share a time, and a call numbers its drafts in the order they were
+    made ("number 2 was 150")."""
+    global _last_drafted
+    _last_drafted = max(datetime.now(UTC), _last_drafted + timedelta(microseconds=1))
+    return _last_drafted
+
 
 async def _persist(
     session: AsyncSession,
@@ -49,13 +61,15 @@ async def _persist(
     payload: dict[str, Any],
 ) -> AgentProposal:
     """Insert the proposal row every propose_* tool ends with."""
+    now = _drafted_now()
     proposal = AgentProposal(
         user_id=user_id,
         session_id=session_id,
         kind=kind,
         payload=payload,
         status="proposed",
-        expires_at=datetime.now(UTC) + PROPOSAL_TTL,
+        created_at=now,
+        expires_at=now + PROPOSAL_TTL,
     )
     session.add(proposal)
     await session.flush()
@@ -384,7 +398,7 @@ async def propose_cancel_recurring(
 # ---------------------------------------------------------------------------
 
 
-class ProposeCreateTransactionArgs(BaseModel):
+class TransactionItem(BaseModel):
     merchant: str = Field(..., min_length=1, max_length=200)
     amount: float = Field(..., gt=0)
     transaction_type: str = Field(
@@ -409,6 +423,33 @@ class ProposeCreateTransactionArgs(BaseModel):
     )
 
 
+MAX_ITEMS = 10
+
+
+class ProposeCreateTransactionArgs(BaseModel):
+    items: list[TransactionItem] = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_ITEMS,
+        description=(
+            "One entry per transaction, in the order the user gave them. Put "
+            "every transaction from the user's message in this one call."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_item_without_the_list(cls, data: Any) -> Any:
+        """Models drop the list for a single item: ``{"merchant": ...}`` or
+        ``{"items": {...}}`` both mean one transaction."""
+        if isinstance(data, dict):
+            if "items" not in data and "merchant" in data:
+                return {"items": [data]}
+            if isinstance(data.get("items"), dict):
+                return {**data, "items": [data["items"]]}
+        return data
+
+
 async def propose_create_transaction(
     args: ProposeCreateTransactionArgs,
     *,
@@ -416,54 +457,52 @@ async def propose_create_transaction(
     user_id: uuid.UUID,
     session_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Draft an ad-hoc transaction (one-off expense or income).
-
-    Closes the gap exposed by "add a transaction for X and distribute" —
-    the agent was previously unable to *create* a transaction, only
-    distribute an existing one. With this tool it can chain: propose
-    create → user saves → user asks to distribute → propose distribute.
-    """
+    """Draft one-off transactions (expenses or income), one draft each, so
+    each can be saved, edited or dropped on its own."""
     account = await resolve_account(session, user_id)
     if account is None:
         return {
             "ok": False,
             "error": ("User has no active account; can't create a transaction without one."),
         }
-    category = await resolve_category(session, user_id, args.category)
-    occurred = args.occurred_at or datetime.now(UTC)
 
-    payload: dict[str, Any] = {
-        "op": "create",
-        "merchant_name": args.merchant,
-        "amount": str(_round_money(args.amount)),
-        "transaction_type": args.transaction_type,
-        "category_id": str(category.id) if category else None,
-        "category_name": category.name if category else args.category,
-        "account_id": str(account.id),
-        "account_name": account.name,
-        "occurred_at": occurred.isoformat(),
-        "description": args.description,
-        "payment_method": args.payment_method,
-    }
+    proposals: list[dict[str, Any]] = []
+    lines: list[str] = []
+    for item in args.items:
+        category = await resolve_category(session, user_id, item.category)
+        occurred = item.occurred_at or datetime.now(UTC)
+        payload: dict[str, Any] = {
+            "op": "create",
+            "merchant_name": item.merchant,
+            "amount": str(_round_money(item.amount)),
+            "transaction_type": item.transaction_type,
+            "category_id": str(category.id) if category else None,
+            "category_name": category.name if category else item.category,
+            "account_id": str(account.id),
+            "account_name": account.name,
+            "occurred_at": occurred.isoformat(),
+            "description": item.description,
+            "payment_method": item.payment_method,
+        }
+        proposal = await _persist(
+            session,
+            user_id=user_id,
+            session_id=session_id,
+            kind="transaction",
+            payload=payload,
+        )
+        proposals.append(
+            {"proposal_id": str(proposal.id), "kind": "transaction", "payload": payload}
+        )
+        lines.append(
+            f"{item.merchant} · {item.transaction_type} · {_round_money(item.amount):.2f}"
+        )
 
-    proposal = await _persist(
-        session,
-        user_id=user_id,
-        session_id=session_id,
-        kind="transaction",
-        payload=payload,
-    )
-
-    summary = (
-        f"Drafted transaction: {args.merchant} · "
-        f"{args.transaction_type} · {_round_money(args.amount):.2f}"
-    )
-    return {
-        "summary": summary,
-        "proposal_id": str(proposal.id),
-        "kind": "transaction",
-        "payload": payload,
-    }
+    if len(lines) == 1:
+        summary = f"Drafted transaction: {lines[0]}"
+    else:
+        summary = f"Drafted {len(lines)} transactions: " + "; ".join(lines)
+    return {"summary": summary, "proposals": proposals}
 
 
 # ---------------------------------------------------------------------------
@@ -813,19 +852,22 @@ async def propose_clear_distribution(
 
 
 # ---------------------------------------------------------------------------
-# propose_create_budget
+# propose_set_budget
 # ---------------------------------------------------------------------------
 
+# What people say for the budget across every category.
+OVERALL_NAMES = frozenset({"all", "overall", "total", "everything", "all spending", "none"})
+OVERALL_LABEL = "Overall"
 
-class ProposeCreateBudgetArgs(BaseModel):
-    category: str = Field(
-        ...,
-        min_length=1,
+
+class ProposeSetBudgetArgs(BaseModel):
+    category: str | None = Field(
+        default=None,
         description=(
-            "Category to budget for. Part of the name is enough ('food' "
+            "Category the budget is for. Part of the name is enough ('food' "
             "matches 'Food & Dining'), so don't look categories up first. "
-            "Required — the cross-category overall budget is set during "
-            "onboarding, not by the agent."
+            "Leave out, or pass 'all', for the overall budget across every "
+            "category."
         ),
     )
     amount: float = Field(..., gt=0)
@@ -835,26 +877,27 @@ class ProposeCreateBudgetArgs(BaseModel):
     )
     start_date: date | None = Field(
         default=None,
-        description=("First day the budget applies. Defaults to the first of the current month."),
+        description=("First day a new budget applies. Defaults to the first of this month."),
     )
 
 
 _BUDGET_PERIODS = {"monthly", "quarterly", "yearly"}
 
 
-async def propose_create_budget(
-    args: ProposeCreateBudgetArgs,
+async def propose_set_budget(
+    args: ProposeSetBudgetArgs,
     *,
     session: AsyncSession,
     user_id: uuid.UUID,
     session_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Draft a category budget.
+    """Draft a budget: a new one, or a new amount for the one that exists.
 
-    Guards against a duplicate: if an active budget already exists for the
-    category, the right move is to edit the existing one, so we return an
-    error the planner can act on rather than stacking a second bar.
+    One budget per category: a category that already has an active budget
+    for another period gets an error naming it, not a second bar.
     """
+    from app.models.budget import Budget
+
     period = args.period.strip().lower()
     if period not in _BUDGET_PERIODS:
         return {
@@ -864,44 +907,62 @@ async def propose_create_budget(
             ),
         }
 
-    category = await resolve_category(session, user_id, args.category)
-    if category is None:
-        return {
-            "ok": False,
-            "error": (
-                f"No category matches '{args.category}'. Call "
-                "list_categories to see the valid names, then retry."
-            ),
-        }
+    hint = (args.category or "").strip()
+    category = None
+    if hint and hint.lower() not in OVERALL_NAMES:
+        category = await resolve_category(session, user_id, hint)
+        if category is None:
+            return {
+                "ok": False,
+                "error": (
+                    f"No category matches '{args.category}'. Ask which category "
+                    "they mean (list_categories has the names)."
+                ),
+            }
+    name = category.name if category else OVERALL_LABEL
 
-    from app.models.budget import Budget
-
-    existing_stmt = select(Budget).where(
-        Budget.user_id == user_id,
-        Budget.category_id == category.id,
-        Budget.is_active.is_(True),
+    # Inactive rows count too: (user, category, period) is unique.
+    rows = (
+        (
+            await session.execute(
+                select(Budget).where(
+                    Budget.user_id == user_id,
+                    Budget.category_id == category.id
+                    if category
+                    else Budget.category_id.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
     )
-    existing = (await session.execute(existing_stmt)).scalars().first()
-    if existing is not None:
+    other = next((b for b in rows if b.is_active and b.period != period), None)
+    if other is not None:
         return {
             "ok": False,
             "error": (
-                f"An active budget for '{category.name}' already exists "
-                f"({Decimal(str(existing.amount)):.2f} per "
-                f"{existing.period}). Tell the user rather than creating a "
-                "second one."
+                f"'{name}' already has a {other.period} budget of "
+                f"{Decimal(str(other.amount)):.2f}. Tell the user, and change that one "
+                f"(period='{other.period}') if they want a new amount."
             ),
         }
+    existing = next((b for b in rows if b.period == period), None)
+    previous = (
+        _round_money(float(existing.amount))
+        if existing is not None and existing.is_active
+        else None
+    )
 
     sd = args.start_date or datetime.now(UTC).date().replace(day=1)
-
+    amount = _round_money(args.amount)
     payload: dict[str, Any] = {
-        "op": "create",
-        "category_id": str(category.id),
-        "category_name": category.name,
-        "amount": str(_round_money(args.amount)),
+        "op": "update" if previous is not None else "create",
+        "category_id": str(category.id) if category else None,
+        "category_name": name,
+        "amount": str(amount),
         "period": period,
-        "start_date": sd.isoformat(),
+        "start_date": (existing.start_date if existing is not None else sd).isoformat(),
+        "previous_amount": str(previous) if previous is not None else None,
     }
     proposal = await _persist(
         session,
@@ -912,10 +973,12 @@ async def propose_create_budget(
     )
     # "monthly" → "month", "quarterly" → "quarter", "yearly" → "year".
     unit = period[:-2]
+    if previous is None:
+        summary = f"Drafted budget: {name} · {amount:.2f} per {unit}"
+    else:
+        summary = f"Drafted budget change: {name} · {previous:.2f} to {amount:.2f} per {unit}"
     return {
-        "summary": (
-            f"Drafted budget: {category.name} · {_round_money(args.amount):.2f} per {unit}"
-        ),
+        "summary": summary,
         "proposal_id": str(proposal.id),
         "kind": "budget",
         "payload": payload,

@@ -243,6 +243,196 @@ async def test_discard_out_of_range_number(auth_client) -> None:
     assert out["ok"] is False
 
 
+@pytest.mark.asyncio
+async def test_confirming_twice_saves_once(auth_client) -> None:
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+    await _tool(
+        client,
+        "stage_expenses",
+        {"fivo_call_id": call_id, "expenses": "merchant:Auto|amount:240; merchant:Chai|amount:30"},
+    )
+
+    first = await _tool(client, "confirm_staged", {"fivo_call_id": call_id, "which": "all"})
+    assert first["saved"] == ["Auto 240", "Chai 30"]
+    again = await _tool(client, "confirm_staged", {"fivo_call_id": call_id, "which": "all"})
+    assert again["ok"] is True
+    assert again["saved"] == []
+    assert again["summary"] == "Already saved. Nothing new to save."
+
+    async with async_session_factory() as session:
+        saved = (
+            (
+                await session.execute(
+                    select(Transaction).where(Transaction.user_id == uuid.UUID(user["id"]))
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert sorted(t.merchant_name for t in saved) == ["Auto", "Chai"]
+
+
+@pytest.mark.asyncio
+async def test_confirm_with_nothing_staged_and_bad_numbers(auth_client) -> None:
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+
+    none = await _tool(client, "confirm_staged", {"fivo_call_id": call_id})
+    assert none["summary"] == "Nothing was staged, so nothing to save."
+
+    await _tool(
+        client, "stage_expenses", {"fivo_call_id": call_id, "expenses": "merchant:Auto|amount:240"}
+    )
+    for which in ("two", "1,x", "3"):
+        out = await _tool(client, "confirm_staged", {"fivo_call_id": call_id, "which": which})
+        assert out["ok"] is False, which
+        assert "No staged expense number" in out["error"]
+    ctx = await _tool(client, "get_today_context", {"fivo_call_id": call_id})
+    assert ctx["logged_today"] == [] and len(ctx["staged"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_staged_order_holds_across_requests(auth_client) -> None:
+    """The read-back numbers drafts in the order they were spoken, within
+    one request and across several."""
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+
+    await _tool(
+        client,
+        "stage_expenses",
+        {
+            "fivo_call_id": call_id,
+            "expenses": "; ".join(f"merchant:M{i}|amount:{i}" for i in range(1, 7)),
+        },
+    )
+    out = await _tool(
+        client,
+        "stage_expenses",
+        {"fivo_call_id": call_id, "expenses": "merchant:M7|amount:7; merchant:M8|amount:8"},
+    )
+    assert [s["merchant"] for s in out["staged"]] == [f"M{i}" for i in range(1, 9)]
+    assert [s["number"] for s in out["staged"]] == list(range(1, 9))
+    assert out["summary"].startswith(
+        "Staged, not saved yet. Read back and ask to confirm: 1. M1 1; 2. M2 2;"
+    )
+
+    out = await _tool(client, "confirm_staged", {"fivo_call_id": call_id, "which": "8, 2"})
+    assert out["saved"] == ["M8 8", "M2 2"]
+
+
+# --- the registry, on the voice_call surface -----------------------------------
+
+
+async def _on_call(call_id: str, name: str, args: dict[str, Any], **overrides: Any) -> dict:
+    from app.agent import tool_registry
+
+    async with async_session_factory() as session:
+        call, user = await voice_call_service.resolve_call(session, call_id)
+        context: dict[str, Any] = {
+            "session": session,
+            "user_id": user.id,
+            "session_id": call.session_id,
+            "surface": tool_registry.VOICE_CALL,
+            "call": call,
+            **overrides,
+        }
+        result = await tool_registry.dispatch(name, args, **context)
+        await session.commit()
+        return result
+
+
+@pytest.mark.asyncio
+async def test_a_call_reads_back_every_draft_and_saves_the_ones_named(auth_client) -> None:
+    """The tools a call uses, straight from the registry: an expense and a
+    budget are both drafts, read back by number, saved after a yes."""
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+
+    drafted = await _on_call(
+        call_id,
+        "propose_create_transaction",
+        {"items": [{"merchant": "Auto", "amount": 240, "category": "Transport"}]},
+    )
+    assert drafted["ok"] is True, drafted
+    assert drafted["summary"] == (
+        "Staged, not saved yet. Read back and ask to confirm: 1. Auto 240 (Transport)"
+    )
+
+    budget = await _on_call(call_id, "propose_set_budget", {"category": "food", "amount": 8000})
+    assert budget["summary"].endswith(
+        "1. Auto 240 (Transport); 2. Food & Dining budget 8000 a month"
+    )
+    assert [(s["number"], s["kind"]) for s in budget["staged"]] == [
+        (1, "transaction"),
+        (2, "budget"),
+    ]
+
+    saved = await _on_call(call_id, "confirm_proposals", {"numbers": [2]})
+    assert saved["saved"] == ["Food & Dining budget 8000 a month"]
+    ctx = await _tool(client, "get_today_context", {"fivo_call_id": call_id})
+    assert [s["merchant"] for s in ctx["staged"]] == ["Auto"]  # still waiting for its yes
+    assert ctx["logged_today"] == []
+
+    dropped = await _on_call(call_id, "discard_proposals", {"numbers": []})
+    assert dropped["summary"] == "Discarded. Still staged: Nothing staged."
+
+
+@pytest.mark.asyncio
+async def test_call_tools_need_the_call(auth_client) -> None:
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+
+    for name, args in (
+        ("confirm_proposals", {}),
+        ("spending_summary", {"period": "today"}),
+        ("mark_due_paid", {"which": 1}),
+    ):
+        out = await _on_call(call_id, name, args, call=None)
+        assert out == {"ok": False, "error": f"tool '{name}' runs only on a call"}
+        out = await _on_call(call_id, name, args, surface="chat")
+        assert out["ok"] is False and out["error"].startswith(f"unknown tool '{name}'")
+
+    # A chat-only tool doesn't exist on a call.
+    out = await _on_call(call_id, "list_transactions", {})
+    assert out["ok"] is False and out["error"].startswith("unknown tool 'list_transactions'")
+    assert "confirm_proposals" in out["error"]
+
+
+@pytest.mark.asyncio
+async def test_set_budget_on_a_call_leaves_staged_expenses_alone(auth_client) -> None:
+    """Bolna's set_budget drafts and saves in one request; an expense
+    waiting for its yes must not be saved along with it."""
+    client, user = auth_client
+    await _make_account(client)
+    resp = await client.patch("/api/v1/users/me", json={"call_budget_edits": True})
+    assert resp.status_code == 200
+    call_id = await _new_call(user["id"])
+
+    await _tool(
+        client, "stage_expenses", {"fivo_call_id": call_id, "expenses": "merchant:Auto|amount:240"}
+    )
+    made = await _tool(
+        client, "set_budget", {"fivo_call_id": call_id, "category": "food", "amount": "3000"}
+    )
+    assert made == {
+        "ok": True,
+        "budget": "Food & Dining budget",
+        "amount": 3000.0,
+        "previous": None,
+        "summary": "Food & Dining budget set to 3000 a month.",
+    }
+    ctx = await _tool(client, "get_today_context", {"fivo_call_id": call_id})
+    assert [s["merchant"] for s in ctx["staged"]] == ["Auto"]
+    assert ctx["logged_today"] == []
+
+
 # --- webhook -----------------------------------------------------------------
 
 

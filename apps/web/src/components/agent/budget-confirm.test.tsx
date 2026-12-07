@@ -84,4 +84,40 @@ describe("BudgetConfirm", () => {
     expect(screen.getByText(/Budget set:/i)).toBeInTheDocument();
     expect(screen.getByText("Food")).toBeInTheDocument();
   });
+
+  describe("a change to a budget that exists", () => {
+    const CHANGE: ProposalCard = {
+      ...PROPOSAL,
+      payload: {
+        ...PROPOSAL.payload,
+        op: "update",
+        amount: "9000.00",
+        previous_amount: "8000.00",
+      },
+    };
+
+    it("shows the amount now and edits only the new amount", () => {
+      render(<BudgetConfirm proposal={CHANGE} />);
+      expect(screen.getByText(/Change budget · Food/)).toBeInTheDocument();
+      expect(screen.getByText(/8,000 per month/)).toBeInTheDocument();
+      expect(screen.queryByDisplayValue("Monthly")).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("2026-07-01")).not.toBeInTheDocument();
+    });
+
+    it("Save → sends the amount alone", () => {
+      render(<BudgetConfirm proposal={CHANGE} />);
+      fireEvent.change(screen.getByDisplayValue("9000.00"), {
+        target: { value: "9500.00" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /save/i }));
+      expect(mockedCommit).toHaveBeenCalledWith(CHANGE.proposalId, {
+        amount: "9500.00",
+      });
+    });
+
+    it("says it was changed once saved", () => {
+      render(<BudgetConfirm proposal={{ ...CHANGE, status: "committed" }} />);
+      expect(screen.getByText(/Budget changed:/i)).toBeInTheDocument();
+    });
+  });
 });

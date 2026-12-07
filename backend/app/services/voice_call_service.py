@@ -9,11 +9,12 @@ Flow of one call:
    else?" without a tool round-trip.
 2. During the conversation Bolna calls the tool endpoints. Each request
    carries ``fivo_call_id`` back; ``resolve_call`` turns it into the call
-   row + user. Writes reuse the agent's proposal machinery: expenses are
-   *staged* as ``agent_proposals`` rows in the call's chat session and
-   only committed when the user says yes (``confirm_staged``). That keeps
-   the app's "nothing money-changing without explicit confirmation" rule —
-   the confirmation is just spoken instead of clicked.
+   row + user, and the endpoint runs a tool from the agent's registry
+   (app/agent/tools/calls.py holds the ones only a call uses). Expenses
+   are *staged* as ``agent_proposals`` rows in the call's chat session and
+   only committed when the user says yes (``confirm_proposals``). That
+   keeps the app's "nothing money-changing without explicit confirmation"
+   rule — the confirmation is just spoken instead of clicked.
 3. When the call ends Bolna posts the execution to the webhook;
    ``ingest_webhook`` stores status/cost/recording and copies the
    transcript into the chat session so the call reads like any other
@@ -21,6 +22,9 @@ Flow of one call:
 
 Tool results are compact dicts meant to be *spoken from*, so they carry a
 pre-rendered ``summary`` line next to the raw fields.
+
+This module keeps the call's lifecycle, the context spoken at its start,
+and Bolna's wire format for expenses.
 """
 
 from __future__ import annotations
@@ -40,14 +44,14 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import call_briefs, languages
-from app.agent.tools import reads, writes
-from app.models.agent_proposal import AgentProposal
+from app.agent.tools import calls, reads
+from app.agent.tools.errors import ToolError
 from app.models.category import Category
 from app.models.chat import ChatMessage, ChatSession
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
-from app.services import agent_service, bolna_client
+from app.services import bolna_client
 
 logger = logging.getLogger(__name__)
 
@@ -76,11 +80,6 @@ WEB_CALL_NEVER_CONNECTED = "The web call never connected"
 CALL_NEVER_STARTED = "The call never started"
 
 
-class CallToolError(Exception):
-    """A tool request that can't be served. The message is spoken-safe:
-    the endpoint hands it back to the agent as ``{"ok": false, "error"}``."""
-
-
 # ---------------------------------------------------------------------------
 # Time helpers
 # ---------------------------------------------------------------------------
@@ -97,17 +96,11 @@ def local_now(user: User, now: datetime | None = None) -> datetime:
     return (now or datetime.now(UTC)).astimezone(user_tz(user))
 
 
-def _local_day_bounds(user: User, day: date) -> tuple[datetime, datetime]:
+def local_day_bounds(user: User, day: date) -> tuple[datetime, datetime]:
     """[start, end) of a local calendar day, as aware datetimes."""
     tz = user_tz(user)
     start = datetime.combine(day, time.min, tzinfo=tz)
     return start, start + timedelta(days=1)
-
-
-def _money(amount: float | Decimal) -> str:
-    """Speakable amount: 240 not 240.00, 99.5 stays 99.50."""
-    value = Decimal(str(amount)).quantize(Decimal("0.01"))
-    return str(value.quantize(Decimal(1))) if value == value.to_integral() else str(value)
 
 
 # ---------------------------------------------------------------------------
@@ -274,7 +267,7 @@ async def cancel_web_call(
     rather than wait for Bolna to time the session out."""
     call = await get_call(session, user_id, call_id)
     if call.trigger != "web":
-        raise CallToolError("Only web calls can be cancelled")
+        raise ToolError("Only web calls can be cancelled")
     if call.status not in FINAL_STATUSES:
         call.status = "canceled"
         call.error = WEB_CALL_NEVER_CONNECTED
@@ -290,16 +283,16 @@ async def resolve_call(session: AsyncSession, fivo_call_id: str) -> tuple[VoiceC
     try:
         call_id = uuid.UUID(fivo_call_id.strip())
     except (ValueError, AttributeError):
-        raise CallToolError("Unknown call — fivo_call_id missing or malformed") from None
+        raise ToolError("Unknown call — fivo_call_id missing or malformed") from None
 
     call = await session.get(VoiceCall, call_id)
     if call is None:
-        raise CallToolError("Unknown call — no such fivo_call_id")
+        raise ToolError("Unknown call — no such fivo_call_id")
     user = await session.get(User, call.user_id)
     if user is None or not user.is_active:
-        raise CallToolError("The user for this call no longer exists")
+        raise ToolError("The user for this call no longer exists")
     if call.session_id is None:
-        raise CallToolError("This call has no chat session to stage expenses in")
+        raise ToolError("This call has no chat session to stage expenses in")
     return call, user
 
 
@@ -308,8 +301,8 @@ async def resolve_call(session: AsyncSession, fivo_call_id: str) -> tuple[VoiceC
 # ---------------------------------------------------------------------------
 
 
-async def _todays_transactions(session: AsyncSession, user: User) -> list[dict[str, Any]]:
-    start, end = _local_day_bounds(user, local_now(user).date())
+async def todays_transactions(session: AsyncSession, user: User) -> list[dict[str, Any]]:
+    start, end = local_day_bounds(user, local_now(user).date())
     rows = (
         await session.execute(
             select(
@@ -388,13 +381,13 @@ async def _due_soon(session: AsyncSession, user: User) -> list[dict[str, Any]]:
     return due
 
 
-async def _call_budget_alerts(session: AsyncSession, user: User) -> list[dict[str, Any]]:
+async def call_budget_alerts(session: AsyncSession, user: User) -> list[dict[str, Any]]:
     """The budget heads-up calls volunteer — none if the user turned it off.
     (Asked outright, spending_summary still answers with budgets.)"""
-    return await _budget_alerts(session, user) if user.call_budget_alerts else []
+    return await budget_alerts(session, user) if user.call_budget_alerts else []
 
 
-async def _budget_alerts(session: AsyncSession, user: User) -> list[dict[str, Any]]:
+async def budget_alerts(session: AsyncSession, user: User) -> list[dict[str, Any]]:
     result = await reads.list_budgets(reads.ListBudgetsArgs(), session=session, user_id=user.id)
     return [
         {
@@ -411,17 +404,18 @@ async def _budget_alerts(session: AsyncSession, user: User) -> list[dict[str, An
 async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
     from app.services import loan_service, review_service, streak_service  # import this module
 
-    logged = await _todays_transactions(session, user)
-    staged = await _staged_items(session, call)
+    logged = await todays_transactions(session, user)
+    assert call.session_id is not None  # guaranteed by resolve_call
+    staged = await calls.staged(session, call.session_id)
     usual = await _usual_merchants(session, user)
     due = await _due_soon(session, user)
-    alerts = await _call_budget_alerts(session, user)
+    alerts = await call_budget_alerts(session, user)
 
     spent = sum(t["amount"] for t in logged if t["type"] == "expense")
     parts = []
     if logged:
-        listed = ", ".join(f"{t['merchant']} {_money(t['amount'])}" for t in logged)
-        parts.append(f"Already logged today: {listed} (total spent {_money(spent)}).")
+        listed = ", ".join(f"{t['merchant']} {calls.money(t['amount'])}" for t in logged)
+        parts.append(f"Already logged today: {listed} (total spent {calls.money(spent)}).")
     else:
         parts.append("Nothing logged yet today.")
     if staged:
@@ -430,7 +424,9 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
         parts.append("Usual spends: " + ", ".join(u["merchant"] for u in usual) + ".")
     if due:
         parts.append(
-            "Due soon: " + ", ".join(f"{d['merchant']} {_money(d['amount'])}" for d in due) + "."
+            "Due soon: "
+            + ", ".join(f"{d['merchant']} {calls.money(d['amount'])}" for d in due)
+            + "."
         )
     goal = await review_service.goal_line(session, user) if user.call_goal_updates else None
     streak = await streak_service.streak_line(session, user) if user.streaks_enabled else None
@@ -475,7 +471,7 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
 
 
 # ---------------------------------------------------------------------------
-# Tools: stage_expenses / confirm_staged / discard_staged
+# Bolna's wire format for spoken expenses
 # ---------------------------------------------------------------------------
 
 
@@ -534,11 +530,11 @@ def _parse_expenses(text: str) -> list[SpokenExpense]:
     if isinstance(raw, dict):
         raw = raw.get("expenses", [raw])
     if not isinstance(raw, list) or not raw:
-        raise CallToolError("expenses is empty — nothing to stage")
+        raise ToolError("expenses is empty — nothing to stage")
     try:
         return [SpokenExpense.model_validate(item) for item in raw]
     except PydanticValidationError as exc:
-        raise CallToolError(f"Invalid expense: {exc.errors()[0]['msg']}") from None
+        raise ToolError(f"Invalid expense: {exc.errors()[0]['msg']}") from None
 
 
 def _occurred_at(user: User, day: str) -> datetime:
@@ -550,198 +546,21 @@ def _occurred_at(user: User, day: str) -> datetime:
     return now
 
 
-async def _call_proposals(session: AsyncSession, call: VoiceCall) -> list[AgentProposal]:
-    """Every transaction proposal on this call, in staging order.
-
-    Ordered by the ``call_seq`` stamped at staging time, not created_at:
-    rows staged in one request share a transaction timestamp, and the
-    user corrects by number ("number 2 was 150"), so the order must be
-    exactly the order they were spoken.
-    """
-    rows = (
-        (
-            await session.execute(
-                select(AgentProposal).where(
-                    AgentProposal.session_id == call.session_id,
-                    AgentProposal.kind == "transaction",
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return sorted(rows, key=lambda p: int(p.payload.get("call_seq", 0)))
-
-
-async def _pending_proposals(session: AsyncSession, call: VoiceCall) -> list[AgentProposal]:
-    return [p for p in await _call_proposals(session, call) if p.status == "proposed"]
-
-
-async def _staged_items(session: AsyncSession, call: VoiceCall) -> list[dict[str, Any]]:
-    """Pending proposals numbered from 1 — the numbering the agent reads
-    back and the user corrects against ("number 2 was 150")."""
+def spoken_items(user: User, expenses: str) -> list[dict[str, Any]]:
+    """Bolna's ``expenses`` string as the items propose_create_transaction
+    takes, in the order they were spoken."""
     return [
         {
-            "number": i,
-            "merchant": p.payload["merchant_name"],
-            "amount": float(p.payload["amount"]),
-            "category": p.payload.get("category_name"),
-            "type": p.payload["transaction_type"],
+            "merchant": e.merchant,
+            "amount": e.amount,
+            "transaction_type": e.type,
+            "category": e.category,
+            "occurred_at": _occurred_at(user, e.day).isoformat(),
+            "description": e.note,
+            "payment_method": e.payment_method,
         }
-        for i, p in enumerate(await _pending_proposals(session, call), start=1)
+        for e in _parse_expenses(expenses)
     ]
-
-
-def _readback(items: list[dict[str, Any]]) -> str:
-    if not items:
-        return "Nothing staged."
-    return "; ".join(
-        f"{i['number']}. {i['merchant']} {_money(i['amount'])}"
-        + (f" ({i['category']})" if i["category"] else "")
-        + (" income" if i["type"] == "income" else "")
-        for i in items
-    )
-
-
-async def stage_expenses(
-    session: AsyncSession, call: VoiceCall, user: User, expenses: str
-) -> dict[str, Any]:
-    spoken = _parse_expenses(expenses)
-    assert call.session_id is not None  # guaranteed by resolve_call
-    seq = len(await _call_proposals(session, call))
-    for e in spoken:
-        result = await writes.propose_create_transaction(
-            writes.ProposeCreateTransactionArgs(
-                merchant=e.merchant,
-                amount=e.amount,
-                transaction_type=e.type,
-                category=e.category,
-                occurred_at=_occurred_at(user, e.day),
-                description=e.note,
-                payment_method=e.payment_method,
-            ),
-            session=session,
-            user_id=user.id,
-            session_id=call.session_id,
-        )
-        if result.get("ok") is False:
-            raise CallToolError(str(result.get("error")))
-        # commit_proposal reads only named payload keys, so the extra
-        # ordering key rides along harmlessly.
-        seq += 1
-        proposal = await session.get(AgentProposal, uuid.UUID(result["proposal_id"]))
-        assert proposal is not None
-        proposal.payload = {**proposal.payload, "call_seq": seq}
-    await session.flush()
-
-    staged = await _staged_items(session, call)
-    return {
-        "summary": f"Staged, not saved yet. Read back and ask to confirm: {_readback(staged)}",
-        "staged": staged,
-    }
-
-
-def _select(items: list[AgentProposal], which: str) -> list[AgentProposal]:
-    """'all' or comma-separated 1-based numbers from the readback."""
-    if which.strip().lower() in ("", "all"):
-        return items
-    picked: list[AgentProposal] = []
-    for token in which.replace(" ", "").split(","):
-        if not token.isdigit() or not 1 <= int(token) <= len(items):
-            raise CallToolError(f"No staged expense number {token}; there are {len(items)}")
-        picked.append(items[int(token) - 1])
-    return picked
-
-
-async def confirm_staged(
-    session: AsyncSession, call: VoiceCall, user: User, which: str = "all"
-) -> dict[str, Any]:
-    pending = await _pending_proposals(session, call)
-    if not pending:
-        return {"summary": "Nothing was staged, so nothing to save.", "saved": []}
-
-    saved: list[str] = []
-    for p in _select(pending, which):
-        result = await agent_service.commit_proposal(session, user.id, p.id)
-        txn_id = (result.get("resource") or {}).get("id")
-        if txn_id:
-            txn = await session.get(Transaction, uuid.UUID(str(txn_id)))
-            if txn is not None:
-                txn.voice_call_id = call.id
-        saved.append(f"{p.payload['merchant_name']} {_money(Decimal(p.payload['amount']))}")
-
-    logged = await _todays_transactions(session, user)
-    spent = sum(t["amount"] for t in logged if t["type"] == "expense")
-    alerts = await _call_budget_alerts(session, user)
-    summary = f"Saved {len(saved)}: {', '.join(saved)}. Spent today: {_money(spent)}."
-    if alerts:
-        summary += " Budget heads-up: " + ", ".join(
-            f"{a['category']} at {a['percentage_used']}%" for a in alerts
-        )
-    return {"summary": summary, "saved": saved, "spent_today": spent, "budget_alerts": alerts}
-
-
-async def discard_staged(
-    session: AsyncSession, call: VoiceCall, user: User, which: str
-) -> dict[str, Any]:
-    pending = await _pending_proposals(session, call)
-    if not pending:
-        return {"summary": "Nothing was staged.", "staged": []}
-    for p in _select(pending, which):
-        await agent_service.cancel_proposal(session, user.id, p.id)
-    staged = await _staged_items(session, call)
-    return {"summary": f"Discarded. Still staged: {_readback(staged)}", "staged": staged}
-
-
-# ---------------------------------------------------------------------------
-# Tool: spending_summary
-# ---------------------------------------------------------------------------
-
-
-async def spending_summary(
-    session: AsyncSession, user: User, period: Literal["today", "week", "month"]
-) -> dict[str, Any]:
-    # Queried directly rather than via reads.category_breakdown: the
-    # analytics query behind that buckets by month, so a today/this-week
-    # window starting mid-month comes back empty.
-    today = local_now(user).date()
-    first_day = {
-        "today": today,
-        "week": today - timedelta(days=today.weekday()),
-        "month": today.replace(day=1),
-    }[period]
-    start, _ = _local_day_bounds(user, first_day)
-    _, end = _local_day_bounds(user, today)
-    total_col = func.sum(Transaction.amount).label("total")
-    rows = (
-        await session.execute(
-            select(func.coalesce(Category.name, "Uncategorized"), total_col)
-            .select_from(Transaction)
-            .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(
-                Transaction.user_id == user.id,
-                Transaction.transaction_type == "expense",
-                Transaction.occurred_at >= start,
-                Transaction.occurred_at < end,
-            )
-            .group_by(Category.name)
-            .order_by(desc(total_col))
-        )
-    ).all()
-    top: list[dict[str, Any]] = [
-        {"category": name, "amount": float(amount)} for name, amount in rows[:3]
-    ]
-    total = sum(float(amount) for _, amount in rows)
-    alerts = await _budget_alerts(session, user)
-    label = {"today": "Today", "week": "This week", "month": "This month"}[period]
-    summary = f"{label} you spent {_money(total)}."
-    if top:
-        summary += " Top: " + ", ".join(f"{c['category']} {_money(c['amount'])}" for c in top)
-    if alerts:
-        summary += ". Budgets near/over limit: " + ", ".join(
-            f"{a['category']} {a['percentage_used']}%" for a in alerts
-        )
-    return {"summary": summary, "total": total, "top_categories": top, "budget_alerts": alerts}
 
 
 # ---------------------------------------------------------------------------
@@ -871,7 +690,7 @@ def transcript_turns(call: VoiceCall) -> list[dict[str, str]]:
 async def get_call(session: AsyncSession, user_id: uuid.UUID, call_id: uuid.UUID) -> VoiceCall:
     call = await session.get(VoiceCall, call_id)
     if call is None or call.user_id != user_id:
-        raise CallToolError("Call not found")
+        raise ToolError("Call not found")
     return call
 
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.agent.tool_registry import REGISTRY
+from app.agent.tool_registry import CHAT, REGISTRY
 
 ALWAYS: tuple[str, ...] = ("list_transactions", "category_breakdown")
 
@@ -47,7 +47,7 @@ GROUPS: dict[str, tuple[tuple[str, ...], str]] = {
         r"wrong|kharch\w*|diya|liya|bhara)\b",
     ),
     "budget": (
-        ("list_budgets", "budget_contributions", "propose_create_budget"),
+        ("list_budgets", "budget_contributions", "propose_set_budget"),
         r"budget|limit|overspen|over spen|\bcap\b|on track",
     ),
     "recurring": (
@@ -106,14 +106,14 @@ def _words(text: str) -> set[str]:
     return {w.rstrip("s") for w in re.findall(r"[a-z]+", text.lower())} - _STOP
 
 
-def search_tools(query: str, offered: list[str], limit: int = 3) -> list[str]:
-    """Add the best ``limit`` matches for ``query`` among tools not yet
-    offered; returns the names added. A word in a tool's name counts three
-    times a word in its description."""
+def search_tools(query: str, offered: list[str], surface: str = CHAT, limit: int = 3) -> list[str]:
+    """Add the best ``limit`` matches for ``query`` among the surface's
+    tools not yet offered; returns the names added. A word in a tool's
+    name counts three times a word in its description."""
     words = _words(query)
     scored = []
     for name, spec in REGISTRY.items():
-        if name in offered:
+        if name in offered or surface not in spec.surfaces:
             continue
         score = 3 * len(words & _words(name.replace("_", " "))) + len(words & _words(spec.summary))
         if score:

@@ -30,7 +30,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.services import loan_service, streak_service
-from app.services.voice_call_service import _local_day_bounds, local_now
+from app.services.voice_call_service import local_day_bounds, local_now
 
 Severity = Literal["high", "medium", "info"]
 
@@ -61,8 +61,8 @@ async def _flows(
     session: AsyncSession, user: User, first: date, last: date
 ) -> tuple[float, float]:
     """(income, expense) over local days first..last inclusive."""
-    start, _ = _local_day_bounds(user, first)
-    _, end = _local_day_bounds(user, last)
+    start, _ = local_day_bounds(user, first)
+    _, end = local_day_bounds(user, last)
     rows = await session.execute(
         select(Transaction.transaction_type, func.coalesce(func.sum(Transaction.amount), 0))
         .where(

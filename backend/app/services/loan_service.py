@@ -13,6 +13,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.tools.errors import ToolError
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.category import Category
 from app.models.loan import Loan, LoanPayment, LoanPromise
@@ -30,7 +31,7 @@ from app.schemas.loan import (
 from app.schemas.transaction import PaymentMethod, TransactionCreate, TransactionType
 from app.services import transaction_service
 from app.services.recurring_service import _pick_default_account
-from app.services.voice_call_service import CallToolError, local_now, user_tz
+from app.services.voice_call_service import local_now, user_tz
 
 # "Due soon" — what the Home card and calls bring up.
 DUE_SOON_DAYS = 3
@@ -293,10 +294,10 @@ async def pay_by_voice(
             voice_call_id=call.id,
         )
     except NotFoundError as exc:
-        raise CallToolError(f"There's no due numbered {number}") from exc
+        raise ToolError(f"There's no due numbered {number}") from exc
     except (ConflictError, ValidationError) as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
-        raise CallToolError(str(detail["message"])) from exc
+        raise ToolError(str(detail["message"])) from exc
     last = paid.last_payment
     summary = f"Marked {name} paid: {_money(last.amount if last else Decimal(0))}."
     if paid.is_active:
@@ -323,7 +324,7 @@ async def record_promise(
     try:
         loan = await loan_by_number(session, user, number)
     except NotFoundError as exc:
-        raise CallToolError(f"There's no due numbered {number}") from exc
+        raise ToolError(f"There's no due numbered {number}") from exc
     today = local_now(user).date()
     by: date | None = None
     if pay_by:
@@ -338,7 +339,7 @@ async def record_promise(
             except ValueError:
                 by = None
     if intent == "partial" and not amount:
-        raise CallToolError("A partial payment needs the amount")
+        raise ToolError("A partial payment needs the amount")
     session.add(
         LoanPromise(
             loan_id=loan.id,

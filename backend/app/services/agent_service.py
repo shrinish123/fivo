@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import core, surfaces
+from app.agent import core, surfaces, tool_registry
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
@@ -124,7 +124,11 @@ def _in_drafting_order(
 ) -> list[AgentMessageProposal]:
     """Drafts made in one turn share a timestamp (one database transaction),
     so their order comes from the turn's tool trace."""
-    made = [str((r.get("result") or {}).get("proposal_id")) for r in tool_results or []]
+    made = [
+        str(d["proposal_id"])
+        for r in tool_results or []
+        for d in tool_registry.drafts_in(r.get("result") or {})
+    ]
     return sorted(drafts, key=lambda d: made.index(str(d.id)) if str(d.id) in made else len(made))
 
 
@@ -579,25 +583,25 @@ async def _commit_budget(
     user_id: uuid.UUID,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Dispatch a kind='budget' payload into budget_service.create_budget."""
+    """A kind='budget' payload: a new budget, or a new amount for the one
+    the category already has (budget_service.set_budget does either)."""
     from datetime import date as _date
 
-    from app.schemas.budget import BudgetCreate, BudgetPeriod
+    from app.schemas.budget import BudgetPeriod
     from app.services import budget_service
 
     sd = payload["start_date"]
     if isinstance(sd, str):
         sd = _date.fromisoformat(sd)
+    category_id = payload.get("category_id")
 
-    budget = await budget_service.create_budget(
+    budget = await budget_service.set_budget(
         session,
         user_id,
-        BudgetCreate(
-            category_id=uuid.UUID(payload["category_id"]),
-            amount=Decimal(str(payload["amount"])),
-            period=BudgetPeriod(payload.get("period", "monthly")),
-            start_date=sd,
-        ),
+        category_id=uuid.UUID(category_id) if category_id else None,
+        amount=Decimal(str(payload["amount"])),
+        period=BudgetPeriod(payload.get("period", "monthly")).value,
+        start_date=sd,
     )
     return budget.model_dump(mode="json")
 
