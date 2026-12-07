@@ -26,6 +26,7 @@ from app.agent import core, surfaces
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
+from app.schemas.agent import AgentMessageProposal, AgentMessageResponse
 
 logger = logging.getLogger(__name__)
 
@@ -61,14 +62,70 @@ async def list_agent_sessions(session: AsyncSession, user_id: uuid.UUID) -> list
 
 async def list_messages(
     session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
-) -> list[ChatMessage]:
+) -> list[AgentMessageResponse]:
+    """The conversation, oldest first; each reply carries the drafts its
+    turn made, with their state now."""
+    from app.models.agent_proposal import AgentProposal
+
     await _get_agent_session(session, user_id, session_id)
-    result = await session.execute(
-        select(ChatMessage)
-        .where(ChatMessage.session_id == session_id)
-        .order_by(ChatMessage.created_at)
+    rows = (
+        (
+            await session.execute(
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.created_at)
+            )
+        )
+        .scalars()
+        .all()
     )
-    return list(result.scalars().all())
+    drafts = (
+        (
+            await session.execute(
+                select(AgentProposal)
+                .where(AgentProposal.session_id == session_id)
+                .order_by(AgentProposal.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    now = datetime.now(UTC)
+    by_message: dict[uuid.UUID, list[AgentMessageProposal]] = {}
+    for d in drafts:
+        if d.message_id is None:
+            continue
+        expired = d.status == "proposed" and d.expires_at <= now
+        by_message.setdefault(d.message_id, []).append(
+            AgentMessageProposal(
+                id=d.id,
+                kind=d.kind,
+                payload={**d.payload, "proposal_id": str(d.id)},
+                status="expired" if expired else d.status,
+            )
+        )
+    return [
+        AgentMessageResponse(
+            id=m.id,
+            session_id=m.session_id,
+            role=m.role,
+            content=m.content,
+            tool_uses=m.tool_uses,
+            tool_results=m.tool_results,
+            proposals=_in_drafting_order(by_message.get(m.id, []), m.tool_results),
+            created_at=m.created_at,
+        )
+        for m in rows
+    ]
+
+
+def _in_drafting_order(
+    drafts: list[AgentMessageProposal], tool_results: list[dict[str, Any]] | None
+) -> list[AgentMessageProposal]:
+    """Drafts made in one turn share a timestamp (one database transaction),
+    so their order comes from the turn's tool trace."""
+    made = [str((r.get("result") or {}).get("proposal_id")) for r in tool_results or []]
+    return sorted(drafts, key=lambda d: made.index(str(d.id)) if str(d.id) in made else len(made))
 
 
 async def _get_agent_session(
@@ -128,7 +185,10 @@ async def run_turn(
         chat = await _get_agent_session(session, user.id, session_id)
         if chat.title is None:
             chat.title = _derive_title(user_text)
-            await session.flush()
+        # The session list is ordered by this: the conversation used last
+        # comes first.
+        chat.updated_at = datetime.now(UTC)
+        await session.flush()
 
     # Persist user message + commit so subsequent reads see it.
     user_msg = ChatMessage(session_id=chat.id, role="user", content=user_text.strip())

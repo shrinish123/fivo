@@ -20,7 +20,6 @@ from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.agent import (
     AgentMessageListResponse,
-    AgentMessageResponse,
     AgentSessionCreate,
     AgentSessionResponse,
     AgentTurnRequest,
@@ -59,10 +58,7 @@ async def list_agent_messages(
     session: AsyncSession = Depends(get_session),
 ) -> AgentMessageListResponse:
     messages = await agent_service.list_messages(session, user.id, session_id)
-    return AgentMessageListResponse(
-        session_id=session_id,
-        messages=[AgentMessageResponse.model_validate(m) for m in messages],
-    )
+    return AgentMessageListResponse(session_id=session_id, messages=messages)
 
 
 @router.post("/messages")

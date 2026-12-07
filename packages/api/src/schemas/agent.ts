@@ -32,6 +32,15 @@ export const agentToolResult = z.object({
 });
 export type AgentToolResult = z.infer<typeof agentToolResult>;
 
+// A draft made in a turn, as the conversation history shows it.
+export const agentMessageProposal = z.object({
+  id: z.string().uuid(),
+  kind: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+  status: z.enum(["proposed", "committed", "cancelled", "expired"]),
+});
+export type AgentMessageProposal = z.infer<typeof agentMessageProposal>;
+
 export const agentMessageResponse = z.object({
   id: z.string().uuid(),
   session_id: z.string().uuid(),
@@ -39,6 +48,7 @@ export const agentMessageResponse = z.object({
   content: z.string(),
   tool_uses: z.array(agentToolUse).nullable(),
   tool_results: z.array(agentToolResult).nullable(),
+  proposals: z.array(agentMessageProposal),
   created_at: z.string().datetime(),
 });
 export type AgentMessageResponse = z.infer<typeof agentMessageResponse>;

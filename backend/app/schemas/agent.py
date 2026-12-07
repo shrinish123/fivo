@@ -30,10 +30,20 @@ class AgentSessionResponse(BaseModel):
     updated_at: datetime
 
 
-class AgentMessageResponse(BaseModel):
-    """Full replay shape: the message plus the agent tool trace."""
+class AgentMessageProposal(BaseModel):
+    """A draft made in a turn, as the conversation history shows it."""
 
-    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    kind: str
+    payload: dict[str, Any]
+    # proposed | committed | cancelled | expired. A draft past its expiry
+    # reads as expired even before the nightly job flips its row.
+    status: str
+
+
+class AgentMessageResponse(BaseModel):
+    """Full replay shape: the message, the agent tool trace and the drafts
+    the turn made, in order."""
 
     id: uuid.UUID
     session_id: uuid.UUID
@@ -41,6 +51,7 @@ class AgentMessageResponse(BaseModel):
     content: str
     tool_uses: list[dict[str, Any]] | None
     tool_results: list[dict[str, Any]] | None
+    proposals: list[AgentMessageProposal]
     created_at: datetime
 
 
