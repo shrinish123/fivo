@@ -83,7 +83,7 @@ TARGETS = {
             "gemini/flash-lite",
             "gemini",
             "gemini-flash-lite-latest",
-            TEXT,
+            frozenset({TOOLS, CHAT, JSON, VISION}),
             extra=LOW_REASONING,
         ),
         Target(
@@ -95,13 +95,16 @@ TARGETS = {
             note="Counts 'three days ago' from its own clock (UTC)",
         ),
         Target(
-            "groq/llama-4-scout",
-            "groq",
-            "meta-llama/llama-4-scout-17b-16e-instruct",
-            frozenset({VISION, JSON}),
-        ),
-        Target(
             "groq/whisper-large-v3-turbo", "groq", "whisper-large-v3-turbo", frozenset({AUDIO})
+        ),
+        # Its own daily quota (2,000 requests), separate from turbo's.
+        Target("groq/whisper-large-v3", "groq", "whisper-large-v3", frozenset({AUDIO})),
+        Target(
+            "cloudflare/whisper-large-v3-turbo",
+            "cloudflare",
+            "@cf/openai/whisper-large-v3-turbo",
+            frozenset({AUDIO}),
+            adapter="cloudflare_run",
         ),
     )
 }
@@ -116,12 +119,15 @@ ROUTES = {
             TOOLS,
             (
                 RouteEntry("groq/gpt-oss-120b"),
+                # Its own Groq quota, separate from 120b's.
+                RouteEntry("groq/gpt-oss-20b"),
                 RouteEntry("gemini/flash-lite"),
                 RouteEntry("cloudflare/gpt-oss-120b"),
                 # First while its free credit lasts, then the last resort.
                 RouteEntry("anthropic/haiku-5-5", first_until=HAIKU_CREDIT_ENDS),
             ),
             time_budget_s=20,
+            max_attempts=5,
         ),
         Route(
             "chat.light",
@@ -129,26 +135,40 @@ ROUTES = {
             (RouteEntry("groq/gpt-oss-20b"), RouteEntry("gemini/flash-lite")),
             time_budget_s=15,
         ),
+        # Voice-note intent and insights. Eval 7 Dec (5 intents + insights,
+        # the app's own prompts): all five pass.
         Route(
             "json.extract",
             JSON,
-            (RouteEntry("groq/gpt-oss-120b"),),
+            (
+                RouteEntry("groq/gpt-oss-120b"),
+                RouteEntry("groq/gpt-oss-20b"),
+                RouteEntry("gemini/flash-lite"),
+                RouteEntry("cloudflare/gpt-oss-120b"),
+                RouteEntry("anthropic/haiku-5-5"),
+            ),
             time_budget_s=30,
-            max_attempts=2,
+            max_attempts=5,
         ),
+        # Receipt eval 7 Dec: Gemini and Haiku read a ₹693 bill right.
+        # (Groq retired Llama 4 Scout, the old receipt model.)
         Route(
             "vision.receipt",
             VISION,
-            (RouteEntry("groq/llama-4-scout"),),
+            (RouteEntry("gemini/flash-lite"), RouteEntry("anthropic/haiku-5-5")),
             time_budget_s=45,
-            max_attempts=2,
+            max_attempts=3,
         ),
         Route(
             "audio.transcribe",
             AUDIO,
-            (RouteEntry("groq/whisper-large-v3-turbo"),),
+            (
+                RouteEntry("groq/whisper-large-v3-turbo"),
+                RouteEntry("groq/whisper-large-v3"),
+                RouteEntry("cloudflare/whisper-large-v3-turbo"),
+            ),
             time_budget_s=90,
-            max_attempts=2,
+            max_attempts=4,
         ),
     )
 }

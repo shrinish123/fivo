@@ -646,3 +646,79 @@ def test_a_400_keeps_the_providers_message() -> None:
     e = openai_compat._error(_resp(400, body), body)
     assert isinstance(e, BadRequest)
     assert "missing a thought_signature" in str(e)
+
+
+# --- routes and the Cloudflare /ai/run adapter ----------------------------------------
+
+
+def test_every_route_has_a_second_provider_to_fall_back_to() -> None:
+    from app.gateway.catalogue import CATALOGUE
+
+    for route in CATALOGUE.routes.values():
+        providers = {CATALOGUE.targets[e.target].provider for e in route.entries}
+        assert len(route.entries) >= 2, route.id
+        if route.id != "chat.light":
+            assert len(providers) >= 2, f"{route.id} depends on one provider"
+
+
+async def test_a_target_can_use_its_own_adapter() -> None:
+    providers = {"fake": Provider("fake", "fake")}
+    target = Target("a", "fake", "m", CAPS, adapter="other")
+    cat = Catalogue(
+        providers, {"a": target}, {"chat.agent": Route("chat.agent", TOOLS, (RouteEntry("a"),))}
+    )
+    other = Script({"a": [[("text", "via other")]]})
+    gw = Gateway(
+        cat,
+        Health(MemoryStore()),
+        {"fake": Script({}), "other": other},
+        keys=lambda p, r: {"api_key": "k"},
+    )
+    assert (await gw.complete(_req())).text == "via other"
+
+
+async def test_cloudflare_run_transcribes(monkeypatch) -> None:
+    from app.gateway.core.adapters import cloudflare_run
+
+    seen: dict[str, Any] = {}
+
+    class FakeClient:
+        def __init__(self, *a: Any, **kw: Any) -> None: ...
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *a: Any) -> bool:
+            return False
+
+        async def post(
+            self, url: str, json: dict[str, Any], headers: dict[str, str]
+        ) -> httpx.Response:
+            seen["url"], seen["body"] = url, json
+            body = {
+                "result": {
+                    "text": " I spent 250. ",
+                    "transcription_info": {"language": "en", "duration": 3.4},
+                }
+            }
+            return httpx.Response(200, json=body)
+
+    monkeypatch.setattr(cloudflare_run.httpx, "AsyncClient", FakeClient)
+    target = Target(
+        "cloudflare/whisper",
+        "cloudflare",
+        "@cf/openai/whisper-large-v3-turbo",
+        frozenset({"audio"}),
+        adapter="cloudflare_run",
+    )
+    req = Request(route="audio.transcribe", messages=[], audio=("a.wav", b"RIFF", "audio/wav"))
+    end = await cloudflare_run.transcribe(
+        Provider("cloudflare", "openai_compat"),
+        target,
+        {"api_key": "k", "account_id": "acct"},
+        req,
+        30,
+    )
+    assert seen["url"].endswith("/accounts/acct/ai/run/@cf/openai/whisper-large-v3-turbo")
+    assert seen["body"]["audio"] == "UklGRg=="
+    assert end.text == "I spent 250."
+    assert end.extra == {"language": "en", "duration": 3.4}

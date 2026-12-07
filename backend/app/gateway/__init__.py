@@ -37,7 +37,7 @@ from app.gateway.core import (
     Unavailable,
     Usage,
 )
-from app.gateway.core.adapters import anthropic_sdk, openai_compat
+from app.gateway.core.adapters import anthropic_sdk, cloudflare_run, openai_compat
 from app.gateway.core.catalogue import CUSTOMER_SAFE, Provider, Target
 from app.gateway.core.health import FallbackStore, Health, MemoryStore, RedisStore
 from app.gateway.core.router import Gateway
@@ -176,7 +176,11 @@ def get() -> Gateway:
         _gateway = Gateway(
             CATALOGUE,
             Health(_store()),
-            {"openai_compat": openai_compat, "anthropic": anthropic_sdk},
+            {
+                "openai_compat": openai_compat,
+                "anthropic": anthropic_sdk,
+                "cloudflare_run": cloudflare_run,
+            },
             keys=_keys,
             sink=_sink,
             policy=_policy,

@@ -52,6 +52,9 @@ class Target:
     # Our own daily caps; the target is skipped at 90% of either.
     daily_budget_usd: float | None = None
     daily_requests: int | None = None
+    # A provider's other API for this model (e.g. Cloudflare's own /ai/run
+    # for Whisper, which its OpenAI-compatible API doesn't serve).
+    adapter: str | None = None
     note: str = ""
 
 

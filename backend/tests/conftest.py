@@ -59,6 +59,9 @@ async def _fresh_gateway() -> AsyncIterator[None]:
 
     gateway.set_for_tests(None)
     yield
+    # Ledger rows are written in the background; finish them before the
+    # test's cleanup touches the tables (else Postgres can deadlock).
+    await gateway.flush()
     gateway.set_for_tests(None)
 
 

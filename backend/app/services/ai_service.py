@@ -22,7 +22,8 @@ RECEIPT_VISION_SYSTEM = (
     "  merchant_name (string, required) — the business name on the receipt\n"
     "  amount (number, required) — the GRAND TOTAL paid, never an item price or subtotal\n"
     "  transaction_type ('expense' | 'income') — almost always 'expense'\n"
-    "  occurred_at (ISO8601 datetime string, optional) — only if visible on receipt\n"
+    "  occurred_at (ISO8601 datetime string, optional) — only if visible on receipt. "
+    "Indian receipts write dates day first: 06/12/2026 is 6 December 2026\n"
     "  payment_method ('card' | 'upi' | 'cash' | 'bank_transfer' | 'wallet', optional)\n"
     "  description (string, optional) — one short line describing what was purchased\n"
     "  confidence ('high' | 'medium' | 'low', required) — how sure you are about the extraction\n"
@@ -99,6 +100,8 @@ async def complete_json(
         messages=[{"role": "system", "content": system}, *messages],
         temperature=temperature,
         json_mode=True,
+        # Explicit: some hosts default to a short reply and cut JSON off.
+        max_output_tokens=2000,
         user_id=_uid(user_id),
         surface=surface,
     )
@@ -131,6 +134,7 @@ async def parse_receipt_image(
         ],
         temperature=0.1,
         json_mode=True,
+        max_output_tokens=1000,
         user_id=_uid(user_id),
         surface="receipt",
     )

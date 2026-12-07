@@ -125,7 +125,7 @@ class Gateway:
                     break
                 n += 1
                 tries_here += 1
-                adapter = self.adapters[provider.adapter]
+                adapter = self.adapters[target.adapter or provider.adapter]
                 since = time.monotonic()
                 first: int | None = None
                 shown = False
@@ -204,7 +204,7 @@ class Gateway:
                 try:
                     try:
                         end = await call(
-                            self.adapters[provider.adapter],
+                            self.adapters[target.adapter or provider.adapter],
                             provider,
                             target,
                             creds,
