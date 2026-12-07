@@ -17,6 +17,8 @@ Three parts, rendered fresh for every turn:
 
 from __future__ import annotations
 
+import time
+import uuid
 from datetime import timedelta
 from functools import cache
 from pathlib import Path
@@ -146,11 +148,40 @@ async def claim_cannot_be_true(session: AsyncSession, call: VoiceCall) -> bool:
     return bool(pending) or not saved
 
 
+# What a call knows (today's context and its own record), kept between its
+# turns. Working it out takes two dozen queries, and a caller waits in
+# silence for each of them on every turn; it only changes when a tool on
+# the call changes something, and then it is forgotten (``forget``). The
+# time limit covers what changes elsewhere, like an expense added in the
+# app mid-call. One process serves the calls, so a plain dict will do.
+KNOWN_FOR_S = 600.0
+_known: dict[uuid.UUID, tuple[float, str, str]] = {}
+
+
+async def remember(session: AsyncSession, call: VoiceCall, summary: str) -> None:
+    """Keep what the call knows, given its context summary. Called when the
+    call is set up, so its first turn doesn't wait for it."""
+    now = time.monotonic()
+    for call_id in [k for k, (at, _, _) in _known.items() if now - at > KNOWN_FOR_S]:
+        del _known[call_id]
+    _known[call.id] = (now, summary, await _call_state(session, call))
+
+
+def forget(call_id: uuid.UUID) -> None:
+    """A tool changed something on the call: what it knows is out of date."""
+    _known.pop(call_id, None)
+
+
 async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
     """The system prompt for one turn of ``call``."""
     from app.services import voice_call_service  # imports the agent's tools
 
-    summary, _opener = await voice_call_service.call_context(session, call, user)
+    known = _known.get(call.id)
+    if known is None or time.monotonic() - known[0] > KNOWN_FOR_S:
+        summary, _opener = await voice_call_service.call_context(session, call, user)
+        await remember(session, call, summary)
+        known = _known[call.id]
+    _at, summary, call_state = known
     now = voice_call_service.local_now(user)
     values = {
         "user_name": user.first_name,
@@ -159,7 +190,7 @@ async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
         "yesterday_iso": (now.date() - timedelta(days=1)).isoformat(),
         "call_brief": brief(call.kind, call.language),
         "today_context": summary,
-        "call_state": await _call_state(session, call),
+        "call_state": call_state,
     }
     prompt = _base(call.language)
     # Not str.format: the prompts and briefs hold braces of their own.
