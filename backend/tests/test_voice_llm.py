@@ -249,22 +249,132 @@ async def test_thinking_aloud_before_a_tool_is_not_spoken(auth_client, monkeypat
 
 @pytest.mark.asyncio
 async def test_a_save_claimed_twice_gets_the_plain_line(auth_client, monkeypatch) -> None:
+    """Told once, the model says "saved" again with no tool: a draft is
+    still waiting for its yes, so the caller is told it didn't save."""
     client, user = auth_client
     await _make_account(client)
     call_id = await _new_call(user["id"], kind="daily")
-    async with async_session_factory() as db:
-        call = await db.get(VoiceCall, uuid.UUID(call_id))
-        assert call is not None
-        call.language = "hi"
-        await db.commit()
     _script_rounds(
         monkeypatch,
-        [[("text", "ठीक है, save कर दिया।")], [("text", "Save हो गया।")]],
+        [
+            [
+                _tool(
+                    "propose_create_transaction", {"items": [{"merchant": "Auto", "amount": 240}]}
+                )
+            ],
+            [("text", "ऑटो 240। Save कर दूँ?")],
+            [("text", "ठीक है, save कर दिया।")],
+            [("text", "Save हो गया।")],
+        ],
     )
-    reply = await _say(client, call_id, ["हाँ कर दो"], language="hi")
+    said = ["ऑटो के 240"]
+    said += [await _say(client, call_id, said, language="hi"), "हाँ कर दो"]
+    reply = await _say(client, call_id, said, language="hi")
     assert reply == write_safety.CALL_SAFE_REPLY["hi"]
     async with async_session_factory() as db:
         assert (await db.execute(select(Transaction))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_saved_said_after_only_drafting_is_not_spoken(auth_client, monkeypatch) -> None:
+    """A draft is not a save: "Saved auto 240" after the draft tool alone
+    is held back, and the save is then really made."""
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [
+                _tool(
+                    "propose_create_transaction", {"items": [{"merchant": "Auto", "amount": 240}]}
+                )
+            ],
+            [("text", "Saved auto 240.")],
+            [_tool("confirm_proposals", {}, "c2")],
+            [("text", "Saved auto 240. Anything else?")],
+        ],
+    )
+    reply = await _say(client, call_id, ["auto 240, save it"])
+    assert reply == "Got it. Saved auto 240. Anything else?"
+    assert sent[2]["messages"][-1] == write_safety.CALL_NUDGE
+    async with async_session_factory() as db:
+        saved = (await db.execute(select(Transaction))).scalars().all()
+    # Nobody said how it was paid: on a call that means UPI, not a card.
+    assert [(t.merchant_name, t.payment_method) for t in saved] == [("Auto", "upi")]
+
+
+@pytest.mark.asyncio
+async def test_confirming_an_earlier_save_is_let_through(auth_client, monkeypatch) -> None:
+    """ "It's saved", about a save made earlier on the call: no tool runs
+    this turn, the model is asked once, says it again, and is believed,
+    since nothing is waiting for a yes. The caller must not hear "that
+    didn't save" (they'd save it twice)."""
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _tool(
+                    "propose_create_transaction", {"items": [{"merchant": "Auto", "amount": 240}]}
+                )
+            ],
+            [("text", "Auto 240. Save it?")],
+            [_tool("confirm_proposals", {})],
+            [("text", "Saved. Anything else?")],
+            [("text", "Yes, it's saved.")],
+            [("text", "Yes, auto 240 is saved from earlier on this call.")],
+        ],
+    )
+    said = ["auto 240"]
+    said += [await _say(client, call_id, said), "yes"]
+    said += [await _say(client, call_id, said), "it got saved, right?"]
+    reply = await _say(client, call_id, said)
+    assert reply == "Yes, auto 240 is saved from earlier on this call."
+    async with async_session_factory() as db:
+        assert len((await db.execute(select(Transaction))).scalars().all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_reply_failing_after_a_save_says_it_is_done(auth_client, monkeypatch) -> None:
+    """The model's stream fails after confirm_proposals saved: the caller
+    is told it's done, not asked to save a draft again or to repeat."""
+    from app import gateway
+
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _tool(
+                    "propose_create_transaction", {"items": [{"merchant": "Metro", "amount": 58}]}
+                )
+            ],
+            [_tool("confirm_proposals", {}, "c2")],
+            gateway.GatewayError("timed out"),
+        ],
+    )
+    reply = await _say(client, call_id, ["Metro 58, log it"])
+    assert reply == "Got it. That's done. Anything else?"
+    async with async_session_factory() as db:
+        assert len((await db.execute(select(Transaction))).scalars().all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_cannot_be_retried_ends_the_call_kindly(
+    auth_client, monkeypatch
+) -> None:
+    from app import gateway
+
+    client, user = auth_client
+    call_id = await _new_call(user["id"])
+    _script_rounds(monkeypatch, [gateway.QuotaExhausted("daily limit")])
+    reply = await _say(client, call_id, ["auto 240"])
+    assert reply.startswith("Sorry, I can't carry on right now.")
 
 
 @pytest.mark.asyncio
@@ -410,6 +520,16 @@ def test_only_what_was_said_is_read() -> None:
     assert asked.text == "haan"
 
 
+def test_the_filler_is_not_said_twice_and_words_are_not_cut() -> None:
+    trim = voice_llm_service._without_echo  # noqa: SLF001
+    assert trim("Got it: auto 240.", "Got it.") == "Auto 240."
+    assert trim("Got items for you.", "Got it.") == "Got items for you."
+    assert trim("Savings so far are 240.", "Saving.") == "Savings so far are 240."
+    assert trim("Saving. Saved both.", "Saving.") == "Saved both."
+    assert trim("ठीक है, ऑटो 240।", "ठीक है।") == "ऑटो 240।"
+    assert trim("ठीक हैं आप?", "ठीक है।") == "ठीक हैं आप?"
+
+
 def test_text_is_made_speakable() -> None:
     assert voice_llm_service.speakable("**Saved** `both`.\n- Auto\n- Chai") == (
         "Saved both.\nAuto\nChai"
@@ -487,6 +607,8 @@ async def test_usage_chunk_when_asked(auth_client, monkeypatch) -> None:
         "Done, saved.",
         "It's saved.",
         "I have marked the bike loan paid.",
+        "I've set your goal: food under 3,000.",
+        "I saved it.",
         "Noted, you'll pay by tomorrow.",
         "Save kar diya, aaj ka total 770 hai.",
         "Dono save ho gaye.",
@@ -511,6 +633,8 @@ def test_a_reply_that_says_it_saved(reply: str) -> None:
         "Your bike loan EMI is due tomorrow, already paid?",
         "Saved? Not yet, shall I?",
         "That's set for 3000, shall I change it to 2500?",
+        "Shall I set a goal of 3,000 for food this week?",
+        "Should I set that as your weekly goal?",
         "Done for today? Anything else?",
     ],
 )

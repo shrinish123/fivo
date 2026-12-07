@@ -22,6 +22,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 import uuid
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -96,6 +97,12 @@ _SORRY = {
     "en": "Sorry, I missed that. Could you say it again?",
     "hi": "माफ़ कीजिए, वो समझ नहीं आया। एक बार फिर बोलिए?",
     "hinglish": "Sorry, woh samajh nahi aaya. Ek baar phir boliye?",
+}
+# ...and when saying it again wouldn't help (the daily model limit).
+_CANT_GO_ON = {
+    "en": "Sorry, I can't carry on right now. Please add it in the Fivo app. Bye for now!",
+    "hi": "माफ़ कीजिए, अभी आगे बात नहीं हो पाएगी। इसे Fivo app में जोड़ लीजिए। फिर मिलते हैं!",
+    "hinglish": "Sorry, abhi aage baat nahi ho paayegi. Ise Fivo app mein add kar lijiye. Bye!",
 }
 _NO_CALL = "Sorry, something went wrong on my side. Please try again from the Fivo app."
 
@@ -180,7 +187,10 @@ def _without_echo(piece: str, filler: str) -> str:
     start = piece.lstrip()
     if not start.casefold().startswith(words):
         return piece
-    rest = start[len(words) :].lstrip(" .:,!।—-")
+    after = start[len(words) :]
+    if after[:1].isalnum() or (after[:1] and unicodedata.category(after[0]).startswith("M")):
+        return piece  # a longer word ("Savings ..."), not the filler
+    rest = after.lstrip(" .:,!।—-")
     return rest[:1].upper() + rest[1:]
 
 
@@ -191,6 +201,24 @@ def speakable(text: str) -> str:
 async def reply(body: dict[str, Any]) -> AsyncGenerator[str, None]:
     """The text to speak for one request, piece by piece."""
     asked = read(body)
+    # The request's shape, never its words: what Bolna sends differs
+    # between a call, its text chat and its own checks.
+    logger.info(
+        "voice_request %s",
+        json.dumps(
+            {
+                "call_id": str(asked.call_id) if asked.call_id else None,
+                "pointer": asked.has_pointer,
+                "language": asked.language,
+                "fields": sorted(k for k in body if k != "messages"),
+                "roles": "".join(
+                    str(m.get("role", "?"))[:1] if isinstance(m, dict) else "?"
+                    for m in body.get("messages") or []
+                ),
+                "stream": bool(body.get("stream")),
+            }
+        ),
+    )
     if not asked.has_pointer:
         async with aclosing(_side_request(body)) as pieces:
             async for piece in pieces:
@@ -265,9 +293,9 @@ async def _turn(db: AsyncSession, asked: Asked) -> AsyncGenerator[str, None]:
                                 said += len(filler)
                                 yield filler + " "
                         tools.append(name)
-                    case core.TurnError(code=code):
+                    case core.TurnError(code=code, retriable=retriable):
                         outcome = code
-                        yield _SORRY[language]
+                        yield (_SORRY if retriable else _CANT_GO_ON)[language]
         await db.commit()
     except (asyncio.CancelledError, GeneratorExit):
         outcome = "cut_off"  # the caller spoke over the reply

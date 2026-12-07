@@ -52,6 +52,8 @@ class ToolSpec:
     # On a call, the tool runs only while this setting of the user's is on:
     # (the User field, what to tell them when it's off).
     call_setting: tuple[str, str] | None = None
+    # Applied to the arguments on a call, where a default differs.
+    for_call: Callable[[Any], Any] | None = None
 
     @property
     def writes(self) -> bool:
@@ -283,6 +285,7 @@ register(
         handler=writes.propose_create_transaction,
         returns_proposal=True,
         surfaces=_EVERYWHERE,
+        for_call=writes.paid_by_upi_unless_said,
     )
 )
 
@@ -552,6 +555,9 @@ async def dispatch(
         parsed = spec.args_model.model_validate(args)
     except Exception as exc:  # pydantic ValidationError — bubble as data
         return {"ok": False, "error": f"args validation failed: {exc}"}
+
+    if surface == VOICE_CALL and spec.for_call is not None:
+        parsed = spec.for_call(parsed)
 
     context: dict[str, Any] = {"session": session, "user_id": user_id}
     if spec.returns_proposal or spec.needs_call:
