@@ -73,7 +73,7 @@ async def pending_drafts(session: AsyncSession, session_id: uuid.UUID) -> list[A
     )
 
 
-def _spoken(p: AgentProposal) -> str:
+def spoken(p: AgentProposal) -> str:
     """One draft as the agent says it."""
     d = p.payload
     if p.kind == "budget":
@@ -107,10 +107,10 @@ def _staged(pending: list[AgentProposal]) -> list[dict[str, Any]]:
     return items
 
 
-def _readback(pending: list[AgentProposal]) -> str:
+def readback(pending: list[AgentProposal]) -> str:
     if not pending:
         return "Nothing staged."
-    return "; ".join(f"{i}. {_spoken(p)}" for i, p in enumerate(pending, start=1))
+    return "; ".join(f"{i}. {spoken(p)}" for i, p in enumerate(pending, start=1))
 
 
 async def staged(session: AsyncSession, session_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -125,7 +125,7 @@ async def with_readback(
     pending = await pending_drafts(session, session_id)
     return {
         **result,
-        "summary": f"Staged, not saved yet. Read back and ask to confirm: {_readback(pending)}",
+        "summary": f"Staged, not saved yet. Read back and ask to confirm: {readback(pending)}",
         "staged": _staged(pending),
     }
 
@@ -185,7 +185,7 @@ async def confirm_proposals(
 
     saved: list[str] = []
     for p in _pick(pending, args.numbers):
-        spoken = _spoken(p)
+        line = spoken(p)
         try:
             result = await agent_service.commit_proposal(session, user_id, p.id)
         except ValueError as exc:  # expired, or saved by another request meanwhile
@@ -195,8 +195,8 @@ async def confirm_proposals(
             txn = await session.get(Transaction, uuid.UUID(str(txn_id))) if txn_id else None
             if txn is not None:
                 txn.voice_call_id = call.id
-            spoken = f"{p.payload['merchant_name']} {money(p.payload['amount'])}"
-        saved.append(spoken)
+            line = f"{p.payload['merchant_name']} {money(p.payload['amount'])}"
+        saved.append(line)
 
     logged = await voice_call_service.todays_transactions(session, user)
     spent = sum(t["amount"] for t in logged if t["type"] == "expense")
@@ -228,7 +228,7 @@ async def discard_proposals(
         except ValueError as exc:  # saved by another request meanwhile
             raise ToolError(str(exc)) from exc
     left = await pending_drafts(session, session_id)
-    return {"summary": f"Discarded. Still staged: {_readback(left)}", "staged": _staged(left)}
+    return {"summary": f"Discarded. Still staged: {readback(left)}", "staged": _staged(left)}
 
 
 # ---------------------------------------------------------------------------

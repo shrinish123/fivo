@@ -158,25 +158,33 @@ def _opener(context: dict[str, Any], language: str) -> str:
     return languages.daily_opener(language, len(context["logged_today"]))
 
 
-async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
-    """Prompt variables for the agent — identical for phone and web calls.
-    `call_brief` is the per-kind goal + call flow (app/agent/briefs)."""
+async def call_context(session: AsyncSession, call: VoiceCall, user: User) -> tuple[str, str]:
+    """What the agent knows going into a turn of this call, and the
+    question the greeting opens with: (summary, opener). By kind: today's
+    spending, the week's recap, or the due the reminder is about."""
     from app.services import review_service  # imports this module
 
     if call.kind == "review":
         recap = await review_service.recap(session, user)
-        summary = recap["summary"]
-        opener = review_service.review_opener(recap, call.language)
-    elif call.kind == "reminder":
+        return recap["summary"], review_service.review_opener(recap, call.language)
+    if call.kind == "reminder":
         from app.services import loan_service
 
         summary, opener = await loan_service.reminder_context(session, user, call.language)
-        if not opener:
-            opener = _opener(await get_today_context(session, call, user), call.language)
-    else:
+        if opener:
+            return summary, opener
         context = await get_today_context(session, call, user)
-        summary = context["summary"]
-        opener = _opener(context, call.language)
+        return summary, _opener(context, call.language)
+    context = await get_today_context(session, call, user)
+    return context["summary"], _opener(context, call.language)
+
+
+async def _call_user_data(session: AsyncSession, call: VoiceCall, user: User) -> dict[str, Any]:
+    """What Bolna needs to open the call, identical for phone and web
+    calls: the greeting it speaks, and the call id it sends back with every
+    turn (app/services/voice_llm_service.py). The rest are prompt
+    variables for a Bolna agent that still runs the model itself."""
+    summary, opener = await call_context(session, call, user)
     return {
         "fivo_call_id": str(call.id),
         "user_name": user.first_name,
@@ -443,14 +451,15 @@ async def get_today_context(session: AsyncSession, call: VoiceCall, user: User) 
     if user.call_retry_enabled and await streak_service.missed_yesterday(session, user):
         parts.append(
             "Yesterday has nothing logged. Once today's spends are saved, offer once to add"
-            " yesterday's (stage them with day 'yesterday')."
+            " yesterday's (draft them with yesterday's date)."
         )
     if goal:
         parts.append(goal)
     if user.call_budget_edits:
         parts.append(
-            "Budgets: they can set or change a monthly budget on this call (set_budget), "
-            "after you read it back and they say yes."
+            "Budgets: they can set or change a monthly budget on this call "
+            "(propose_set_budget, then confirm_proposals), after you read it back and they "
+            "say yes."
         )
     if alerts:
         parts.append(
