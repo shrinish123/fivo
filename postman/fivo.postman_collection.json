@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "9b1a1e1c-0001-4fcb-9b01-fivo000000001",
     "name": "Fivo API",
-    "description": "Voice-first financial management backend.\n\n## Quick start\n1. Import `fivo.postman_collection.json` and `fivo.local.postman_environment.json`.\n2. Select the **Fivo \u2014 Local** environment in the top-right.\n3. Make sure the stack is up: `docker compose up`.\n4. Run **Auth \u2192 Signup** (first time) or **Auth \u2192 Login** \u2014 tokens auto-save to the environment.\n5. Create an account \u2192 categoryId / accountId / transactionId / budgetId are auto-saved by POST tests, so downstream requests just work.\n\n## Modern features wired in\n- **Collection-level Bearer auth** pulling from `{{accessToken}}` \u2014 individual auth endpoints opt out with `noauth`.\n- **Auto-refresh** pre-request script: decodes the JWT `exp` and silently refreshes within 30s of expiry.\n- **ID chaining**: create-endpoints save the new `id` back into the environment.\n- **Secret variables** (`type: secret`) for tokens & passwords \u2014 values are hidden in the UI and logs.\n- **Toggleable query params** on list endpoints (filters default-disabled; enable in the Params tab).\n- **Global test** guards response shape on every request.",
+    "description": "Voice-first financial management backend.\n\n## Quick start\n1. Import `fivo.postman_collection.json` and `fivo.local.postman_environment.json`.\n2. Select the **Fivo — Local** environment in the top-right.\n3. Make sure the stack is up: `docker compose up`.\n4. Run **Auth → Signup** (first time) or **Auth → Login** — tokens auto-save to the environment.\n5. Create an account → categoryId / accountId / transactionId / budgetId are auto-saved by POST tests, so downstream requests just work.\n\n## Modern features wired in\n- **Collection-level Bearer auth** pulling from `{{accessToken}}` — individual auth endpoints opt out with `noauth`.\n- **Auto-refresh** pre-request script: decodes the JWT `exp` and silently refreshes within 30s of expiry.\n- **ID chaining**: create-endpoints save the new `id` back into the environment.\n- **Secret variables** (`type: secret`) for tokens & passwords — values are hidden in the UI and logs.\n- **Toggleable query params** on list endpoints (filters default-disabled; enable in the Params tab).\n- **Global test** guards response shape on every request.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -98,7 +98,7 @@
     },
     {
       "name": "Auth",
-      "description": "Signup / login / refresh. Tests on these requests write `accessToken`, `refreshToken`, and `userId` back into the environment \u2014 so the rest of the collection just works after a successful login.",
+      "description": "Signup / login / refresh. Tests on these requests write `accessToken`, `refreshToken`, and `userId` back into the environment — so the rest of the collection just works after a successful login.",
       "item": [
         {
           "name": "Signup",
@@ -148,7 +148,7 @@
                 "signup"
               ]
             },
-            "description": "Creates a user and returns access + refresh tokens. Re-running with the same email will fail \u2014 either change `testEmail` or use the Login request."
+            "description": "Creates a user and returns access + refresh tokens. Re-running with the same email will fail — either change `testEmail` or use the Login request."
           },
           "response": []
         },
@@ -381,7 +381,7 @@
                 "accounts"
               ]
             },
-            "description": "`account_type` \u2208 `bank` | `credit_card` | `debit_card` | `savings` | `wallet` | `investment`."
+            "description": "`account_type` ∈ `bank` | `credit_card` | `debit_card` | `savings` | `wallet` | `investment`."
           },
           "response": []
         },
@@ -675,7 +675,7 @@
                 }
               ]
             },
-            "description": "All filters are disabled by default \u2014 enable them in the Params tab as needed."
+            "description": "All filters are disabled by default — enable them in the Params tab as needed."
           },
           "response": []
         },
@@ -753,7 +753,7 @@
                 "transactions"
               ]
             },
-            "description": "`occurred_at` is optional \u2014 omit to default to now on the server side."
+            "description": "`occurred_at` is optional — omit to default to now on the server side."
           },
           "response": []
         },
@@ -907,7 +907,7 @@
                 "budgets"
               ]
             },
-            "description": "`period` \u2208 `monthly` | `quarterly` | `yearly`."
+            "description": "`period` ∈ `monthly` | `quarterly` | `yearly`."
           },
           "response": []
         },
@@ -978,257 +978,6 @@
                 "{{budgetId}}"
               ]
             }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Chat",
-      "item": [
-        {
-          "name": "Create session",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
-                  "const data = pm.response.json();",
-                  "pm.environment.set('chatSessionId', data.id);",
-                  "pm.test('id is uuid', () => pm.expect(data.id).to.match(/^[0-9a-f-]{36}$/));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Coffee budget\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/chat/sessions",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "chat",
-                "sessions"
-              ]
-            },
-            "description": "Create a new chat session. Stores `chatSessionId` for subsequent requests."
-          },
-          "response": []
-        },
-        {
-          "name": "List sessions",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/chat/sessions",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "chat",
-                "sessions"
-              ]
-            },
-            "description": "List chat sessions for the authed user, most-recent first."
-          },
-          "response": []
-        },
-        {
-          "name": "Post user message",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
-                  "const data = pm.response.json();",
-                  "pm.test('role=user', () => pm.expect(data.role).to.eql('user'));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"content\": \"How much did I spend on coffee?\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/chat/sessions/{{chatSessionId}}/messages",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "chat",
-                "sessions",
-                "{{chatSessionId}}",
-                "messages"
-              ]
-            },
-            "description": "Persist the user's message. Does not invoke the LLM."
-          },
-          "response": []
-        },
-        {
-          "name": "Stream assistant reply (SSE)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('content-type SSE', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('text/event-stream'));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "text/event-stream"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/chat/sessions/{{chatSessionId}}/stream",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "chat",
-                "sessions",
-                "{{chatSessionId}}",
-                "stream"
-              ]
-            },
-            "description": "Server-sent events streaming the assistant reply (delta + done events). Postman shows the raw body; in the UI we incrementally render deltas."
-          },
-          "response": []
-        },
-        {
-          "name": "List messages",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "const data = pm.response.json();",
-                  "pm.test('messages array', () => pm.expect(data.messages).to.be.an('array'));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/chat/sessions/{{chatSessionId}}/messages",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "chat",
-                "sessions",
-                "{{chatSessionId}}",
-                "messages"
-              ]
-            },
-            "description": "Fetch all messages for the session, ordered oldest-first."
           },
           "response": []
         }
@@ -1811,116 +1560,6 @@
               ]
             },
             "description": "Download a styled monthly summary PDF (WeasyPrint-rendered)."
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "RAG",
-      "item": [
-        {
-          "name": "Search transactions",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200',()=>pm.response.to.have.status(200));",
-                  "pm.test('hits array',()=>pm.expect(pm.response.json().hits).to.be.an('array'));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/rag/search?q=coffee&k=5",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "rag",
-                "search"
-              ],
-              "query": [
-                {
-                  "key": "q",
-                  "value": "coffee"
-                },
-                {
-                  "key": "k",
-                  "value": "5"
-                }
-              ]
-            },
-            "description": "Vector similarity search over the user's indexed transactions."
-          },
-          "response": []
-        },
-        {
-          "name": "Reindex user",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('202',()=>pm.response.to.have.status(202));",
-                  "const d=pm.response.json();",
-                  "pm.test('mode',()=>pm.expect(['sync','queued']).to.include(d.mode));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/rag/reindex",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "rag",
-                "reindex"
-              ]
-            },
-            "description": "Re-embed the user's transactions. Returns mode=queued when Celery is available, otherwise sync."
           },
           "response": []
         }

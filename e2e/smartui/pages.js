@@ -20,7 +20,6 @@ const AUTH_PAGES = [
   { path: "/app/transactions", name: "app-transactions" },
   { path: "/app/recurring", name: "app-recurring" },
   { path: "/app/analytics", name: "app-analytics" },
-  { path: "/app/assistant", name: "app-assistant" },
   { path: "/app/profile", name: "app-profile" },
   { path: "/app/settings", name: "app-settings" },
 ];

@@ -59,8 +59,6 @@ class Settings(BaseSettings):
     # xAI Grok (reserved for voice transcription path)
     xai_api_key: str = ""
     xai_base_url: str = "https://api.x.ai/v1"
-    voyage_api_key: str = ""
-    voyage_model: str = "voyage-finance-2"
     # More model providers, used through the model gateway (app/gateway).
     gemini_api_key: str = ""
     cloudflare_api_token: str = ""

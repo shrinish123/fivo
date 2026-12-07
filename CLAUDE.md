@@ -41,7 +41,7 @@ Shared packages are consumed via `workspace:*` and export directly from `src/ind
 
 ### Stack
 
-FastAPI + SQLAlchemy 2 async + asyncpg + Alembic, PostgreSQL with pgvector, Redis, Celery, MinIO/S3, Anthropic SDK, Voyage AI (embeddings), WeasyPrint/openpyxl (exports). Python >=3.12, strict mypy, ruff (line-length 99).
+FastAPI + SQLAlchemy 2 async + asyncpg + Alembic, PostgreSQL, Redis, Celery, MinIO/S3, the model gateway (app/gateway), WeasyPrint/openpyxl (exports). Python >=3.12, strict mypy, ruff (line-length 99).
 
 ### Running locally
 
@@ -79,7 +79,7 @@ Layered FastAPI app (`backend/app/`):
 - `models/` — SQLAlchemy ORM models (account, budget, category, chat, insight, transaction, user, voice_record).
 - `schemas/` — Pydantic request/response models.
 - `core/` — cross-cutting infra: `database.py` (engine + `async_session_factory`), `security.py`, `exceptions.py`.
-- `rag/`, `tasks/` — placeholders for RAG pipeline and Celery tasks (currently skeletal).
+- `tasks/` — Celery tasks (insights, expiring stale agent proposals).
 - `config.py` — `pydantic-settings` config; exposes `settings.is_development`, `settings.cors_origins`, etc. Docs (`/docs`, `/redoc`) are only mounted in development.
 
 Default auth = JWT (pyjwt[crypto]) + passlib/bcrypt. Keys live in `backend/keys/`.
