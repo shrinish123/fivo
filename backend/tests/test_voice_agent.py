@@ -317,12 +317,72 @@ async def test_staged_order_holds_across_requests(auth_client) -> None:
     )
     assert [s["merchant"] for s in out["staged"]] == [f"M{i}" for i in range(1, 9)]
     assert [s["number"] for s in out["staged"]] == list(range(1, 9))
+    # Bolna's model reads the whole reply: no draft payloads in it.
+    assert set(out) == {"ok", "summary", "staged"}
     assert out["summary"].startswith(
         "Staged, not saved yet. Read back and ask to confirm: 1. M1 1; 2. M2 2;"
     )
 
     out = await _tool(client, "confirm_staged", {"fivo_call_id": call_id, "which": "8, 2"})
     assert out["saved"] == ["M8 8", "M2 2"]
+
+
+@pytest.mark.asyncio
+async def test_more_items_than_one_draft_call_takes_are_all_staged(auth_client) -> None:
+    """A long list on a call is staged whole: the registry tool takes ten
+    items a call, the endpoint as many as were spoken."""
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+
+    out = await _tool(
+        client,
+        "stage_expenses",
+        {
+            "fivo_call_id": call_id,
+            "expenses": "; ".join(f"merchant:M{i}|amount:{i}" for i in range(1, 24)),
+        },
+    )
+    assert out["ok"] is True, out
+    assert [s["merchant"] for s in out["staged"]] == [f"M{i}" for i in range(1, 24)]
+    saved = await _tool(client, "confirm_staged", {"fivo_call_id": call_id})
+    assert len(saved["saved"]) == 23
+
+
+@pytest.mark.asyncio
+async def test_a_yes_after_a_discard_is_not_already_saved(auth_client) -> None:
+    """Earlier expenses were saved, then one more was staged and dropped: a
+    confirm now has nothing to save, and must not say it was saved."""
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+
+    await _tool(
+        client, "stage_expenses", {"fivo_call_id": call_id, "expenses": "merchant:Auto|amount:240"}
+    )
+    await _tool(client, "confirm_staged", {"fivo_call_id": call_id})
+    await _tool(
+        client, "stage_expenses", {"fivo_call_id": call_id, "expenses": "merchant:Chai|amount:30"}
+    )
+    await _tool(client, "discard_staged", {"fivo_call_id": call_id, "which": "1"})
+
+    out = await _tool(client, "confirm_staged", {"fivo_call_id": call_id})
+    assert out["summary"] == "Nothing was staged, so nothing to save."
+    ctx = await _tool(client, "get_today_context", {"fivo_call_id": call_id})
+    assert [t["merchant"] for t in ctx["logged_today"]] == ["Auto"]
+
+
+@pytest.mark.asyncio
+async def test_a_digit_int_cannot_read_is_a_spoken_error(auth_client) -> None:
+    client, user = auth_client
+    await _make_account(client)
+    call_id = await _new_call(user["id"])
+    await _tool(
+        client, "stage_expenses", {"fivo_call_id": call_id, "expenses": "merchant:Auto|amount:240"}
+    )
+    for name in ("confirm_staged", "discard_staged"):
+        out = await _tool(client, name, {"fivo_call_id": call_id, "which": "²"})
+        assert out == {"ok": False, "error": "No staged expense number ²"}
 
 
 # --- the registry, on the voice_call surface -----------------------------------
@@ -353,6 +413,15 @@ async def test_a_call_reads_back_every_draft_and_saves_the_ones_named(auth_clien
     client, user = auth_client
     await _make_account(client)
     call_id = await _new_call(user["id"])
+
+    # A budget is drafted on a call only while the user's setting is on.
+    off = await _on_call(call_id, "propose_set_budget", {"category": "food", "amount": 8000})
+    assert off == {
+        "ok": False,
+        "error": "Changing budgets on calls is off. They can turn it on in Settings, Fivo calls.",
+    }
+    resp = await client.patch("/api/v1/users/me", json={"call_budget_edits": True})
+    assert resp.status_code == 200
 
     drafted = await _on_call(
         call_id,

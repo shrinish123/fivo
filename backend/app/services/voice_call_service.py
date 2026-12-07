@@ -563,6 +563,83 @@ def spoken_items(user: User, expenses: str) -> list[dict[str, Any]]:
     ]
 
 
+async def stage_spoken(
+    session: AsyncSession, call: VoiceCall, user: User, expenses: str
+) -> dict[str, Any]:
+    """Bolna's stage_expenses: draft every item, and return the numbered
+    read-back. However many were spoken, each registry call takes
+    ``writes.MAX_ITEMS`` at most."""
+    from app.agent import tool_registry
+    from app.agent.tools import writes
+
+    items = spoken_items(user, expenses)
+    drafted: dict[str, Any] = {}
+    for start in range(0, len(items), writes.MAX_ITEMS):
+        drafted = await tool_registry.dispatch(
+            "propose_create_transaction",
+            {"items": items[start : start + writes.MAX_ITEMS]},
+            session=session,
+            user_id=user.id,
+            session_id=call.session_id,
+            surface=tool_registry.VOICE_CALL,
+            call=call,
+        )
+        if not drafted["ok"]:
+            raise ToolError(str(drafted["error"]))
+    # Bolna's model reads the whole reply: it needs the read-back, not each
+    # draft's payload.
+    return {"summary": drafted["summary"], "staged": drafted["staged"]}
+
+
+async def set_budget_now(
+    session: AsyncSession, call: VoiceCall, user: User, category: str, amount: float
+) -> dict[str, Any]:
+    """Bolna's set_budget. Its agent has read the budget back and heard a
+    yes before calling, so the draft is made and saved in one step: that
+    draft, by its id, whatever else is staged on the call."""
+    from app.agent import tool_registry
+    from app.services import agent_service
+
+    if amount <= 0:
+        raise ToolError("The budget needs an amount above zero")
+    drafted = await tool_registry.dispatch(
+        "propose_set_budget",
+        {"category": category, "amount": amount},
+        session=session,
+        user_id=user.id,
+        session_id=call.session_id,
+        surface=tool_registry.VOICE_CALL,
+        call=call,
+    )
+    if not drafted["ok"]:
+        raise ToolError(str(drafted["error"]))
+    proposal_id = uuid.UUID(drafted["proposal_id"])
+    try:
+        await agent_service.commit_proposal(session, user.id, proposal_id)
+    except Exception as exc:
+        # The draft isn't committed yet: undo it, so a draft nobody was
+        # read doesn't turn up in the next read-back.
+        logger.exception("set_budget on call %s could not be saved", call.id)
+        await session.rollback()
+        raise ToolError("Couldn't save the budget. Try again.") from exc
+    budget = drafted["payload"]
+    name = f"{budget['category_name']} budget"
+    previous = budget["previous_amount"]
+    if previous is None:
+        summary = f"{name} set to {calls.money(budget['amount'])} a month."
+    else:
+        summary = (
+            f"{name} changed from {calls.money(previous)} to "
+            f"{calls.money(budget['amount'])} a month."
+        )
+    return {
+        "budget": name,
+        "amount": float(budget["amount"]),
+        "previous": float(previous) if previous else None,
+        "summary": summary,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Post-call webhook
 # ---------------------------------------------------------------------------

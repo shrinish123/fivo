@@ -884,6 +884,16 @@ class ProposeSetBudgetArgs(BaseModel):
 _BUDGET_PERIODS = {"monthly", "quarterly", "yearly"}
 
 
+async def _local_today(session: AsyncSession, user_id: uuid.UUID) -> date:
+    """Today on the user's own calendar: in UTC, the 1st of the month is
+    still last month for someone in India until 5:30 am."""
+    from app.models.user import User
+    from app.services.voice_call_service import local_now
+
+    user = await session.get(User, user_id)
+    return local_now(user).date() if user is not None else datetime.now(UTC).date()
+
+
 async def propose_set_budget(
     args: ProposeSetBudgetArgs,
     *,
@@ -896,7 +906,6 @@ async def propose_set_budget(
     One budget per category: a category that already has an active budget
     for another period gets an error naming it, not a second bar.
     """
-    from app.models.budget import Budget
 
     period = args.period.strip().lower()
     if period not in _BUDGET_PERIODS:
@@ -921,20 +930,10 @@ async def propose_set_budget(
             }
     name = category.name if category else OVERALL_LABEL
 
-    # Inactive rows count too: (user, category, period) is unique.
-    rows = (
-        (
-            await session.execute(
-                select(Budget).where(
-                    Budget.user_id == user_id,
-                    Budget.category_id == category.id
-                    if category
-                    else Budget.category_id.is_(None),
-                )
-            )
-        )
-        .scalars()
-        .all()
+    from app.services import budget_service
+
+    rows = await budget_service.category_budgets(
+        session, user_id, category.id if category else None
     )
     other = next((b for b in rows if b.is_active and b.period != period), None)
     if other is not None:
@@ -946,14 +945,12 @@ async def propose_set_budget(
                 f"(period='{other.period}') if they want a new amount."
             ),
         }
-    existing = next((b for b in rows if b.period == period), None)
-    previous = (
-        _round_money(float(existing.amount))
-        if existing is not None and existing.is_active
-        else None
-    )
+    # A deleted budget keeps its row; setting it again is a new budget.
+    existing = budget_service.current_budget(rows, period)
+    active = existing if existing is not None and existing.is_active else None
+    previous = _round_money(float(active.amount)) if active is not None else None
 
-    sd = args.start_date or datetime.now(UTC).date().replace(day=1)
+    sd = args.start_date or (await _local_today(session, user_id)).replace(day=1)
     amount = _round_money(args.amount)
     payload: dict[str, Any] = {
         "op": "update" if previous is not None else "create",
@@ -961,7 +958,8 @@ async def propose_set_budget(
         "category_name": name,
         "amount": str(amount),
         "period": period,
-        "start_date": (existing.start_date if existing is not None else sd).isoformat(),
+        # A change keeps the start of the budget it changes.
+        "start_date": (active.start_date if active is not None else sd).isoformat(),
         "previous_amount": str(previous) if previous is not None else None,
     }
     proposal = await _persist(

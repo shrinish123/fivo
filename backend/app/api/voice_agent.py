@@ -27,7 +27,6 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import tool_registry
-from app.agent.tools import calls
 from app.agent.tools.errors import ToolError
 from app.config import settings
 from app.core.database import get_session
@@ -162,7 +161,8 @@ def _numbers(which: str) -> list[int]:
         return []
     tokens = which.replace(" ", "").split(",")
     for token in tokens:
-        if not token.isdigit():
+        # isdigit alone is true for "²", which int() can't read.
+        if not (token.isascii() and token.isdigit()):
             raise ToolError(f"No staged expense number {token}")
     return [int(token) for token in tokens]
 
@@ -185,12 +185,13 @@ async def tool_stage_expenses(
     found = await _resolve(session, data.fivo_call_id)
     if isinstance(found, dict):
         return found
-    call, user = found
     try:
-        items = voice_call_service.spoken_items(user, data.expenses)
+        return {
+            "ok": True,
+            **await voice_call_service.stage_spoken(session, *found, data.expenses),
+        }
     except ToolError as exc:
         return {"ok": False, "error": str(exc)}
-    return await _dispatch(session, call, user, "propose_create_transaction", {"items": items})
 
 
 @router.post("/tools/confirm_staged", dependencies=[Depends(require_bolna_token)])
@@ -258,54 +259,16 @@ async def tool_set_weekly_goal(
 async def tool_set_budget(
     data: SetBudgetRequest, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
-    """Bolna's agent reads the budget back and calls this after a yes, so
-    the draft is made and saved in one request."""
     found = await _resolve(session, data.fivo_call_id)
     if isinstance(found, dict):
         return found
-    call, user = found
-    if not user.call_budget_edits:
-        return {
-            "ok": False,
-            "error": (
-                "Changing budgets on calls is off. They can turn it on in Settings, Fivo calls."
-            ),
-        }
-    drafted = await _dispatch(
-        session,
-        call,
-        user,
-        "propose_set_budget",
-        {"category": data.category, "amount": data.amount},
-    )
-    if not drafted["ok"]:
-        return drafted
-    # The new draft is the last one in the read-back.
-    saved = await _dispatch(
-        session, call, user, "confirm_proposals", {"numbers": [len(drafted["staged"])]}
-    )
-    if not saved["ok"]:
-        # Don't leave a draft nobody was read: it would turn up in the
-        # next read-back.
-        await _dispatch(
-            session, call, user, "discard_proposals", {"numbers": [len(drafted["staged"])]}
+    try:
+        saved = await voice_call_service.set_budget_now(
+            session, *found, data.category, data.amount
         )
-        return saved
-    budget = drafted["payload"]
-    name = f"{budget['category_name']} budget"
-    amount = calls.money(budget["amount"])
-    previous = budget["previous_amount"]
-    if previous is None:
-        summary = f"{name} set to {amount} a month."
-    else:
-        summary = f"{name} changed from {calls.money(previous)} to {amount} a month."
-    return {
-        "ok": True,
-        "budget": name,
-        "amount": float(budget["amount"]),
-        "previous": float(previous) if previous else None,
-        "summary": summary,
-    }
+    except ToolError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, **saved}
 
 
 @router.post("/webhook")
