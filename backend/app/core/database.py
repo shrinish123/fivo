@@ -51,38 +51,53 @@ def generate_uuid() -> _uuid.UUID:
     return _uuid.uuid4()
 
 
-# Where a request keeps its session, for CommitBeforeResponse.
-_SESSION_KEY = "db_session"
+# What a request keeps for CommitBeforeResponse: its sessions, and the
+# status of the response once that has started.
+_SESSIONS_KEY = "db_sessions"
+_STATUS_KEY = "db_response_status"
 
 
 async def get_session(connection: HTTPConnection) -> AsyncGenerator[AsyncSession, None]:
-    """One session per request, committed when the request succeeds.
+    """One session per request, saved when the request succeeds.
 
     FastAPI runs the lines after ``yield`` once the response has been
     sent, which is too late to commit: the client would have its 201
     before the row exists, and a failed commit would still have told it
     "saved". So the request's session is kept where
-    :class:`CommitBeforeResponse` finds it and commits it first. The
-    commit here then has nothing left to do for a plain endpoint; for a
-    streaming one it saves what was written while streaming.
+    :class:`CommitBeforeResponse` finds it and commits it first.
+
+    What is left for the lines after ``yield``:
+
+    - a plain endpoint that succeeded: nothing, it is already committed;
+    - a streaming endpoint: what it wrote while streaming. (What it wrote
+      before its first byte was committed then, and stays even if the
+      stream fails later: the client was already told 200.)
+    - a refused request (an error response, raised or returned): a
+      rollback, so a 4xx never saves anything.
     """
     async with async_session_factory() as session:
-        setattr(connection.state, _SESSION_KEY, session)
+        state = connection.state
+        if not hasattr(state, _SESSIONS_KEY):
+            setattr(state, _SESSIONS_KEY, [])
+        getattr(state, _SESSIONS_KEY).append(session)
         try:
             yield session
-            await session.commit()
+            if getattr(state, _STATUS_KEY, 200) >= 400:
+                await session.rollback()
+            else:
+                await session.commit()
         except Exception:
             await session.rollback()
             raise
 
 
 class CommitBeforeResponse:
-    """Commits the request's session before the first byte of a
+    """Commits the request's sessions before the first byte of a
     successful response goes out.
 
     A commit that fails here raises before anything is sent, so the
-    client gets a 500, not a success. An error response is left alone:
-    by then the session has been rolled back.
+    client gets a 500, not a success. An error response is not
+    committed; :func:`get_session` rolls it back.
     """
 
     def __init__(self, app: Any) -> None:
@@ -94,10 +109,12 @@ class CommitBeforeResponse:
             return
 
         async def send_after_commit(message: Any) -> None:
-            if message["type"] == "http.response.start" and message["status"] < 400:
-                session = (scope.get("state") or {}).get(_SESSION_KEY)
-                if session is not None:
-                    await session.commit()
+            if message["type"] == "http.response.start":
+                state = scope.setdefault("state", {})
+                state[_STATUS_KEY] = message["status"]
+                if message["status"] < 400:
+                    for session in state.get(_SESSIONS_KEY, ()):
+                        await session.commit()
             await send(message)
 
         await self.app(scope, receive, send_after_commit)
