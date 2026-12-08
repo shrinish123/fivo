@@ -14,6 +14,7 @@ import {
   type TransactionUpdate,
   type TransactionResponse,
 } from "@fivo/api";
+import { useSearchStore } from "@fivo/store";
 import { useEffect, useState } from "react";
 
 import { CallBadge } from "@/components/call-badge";
@@ -95,7 +96,16 @@ export default function TransactionsPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  // The search text is the top bar's: one box, one list. The other
+  // filters are this page's own.
+  const query = useSearchStore((s) => s.query);
+  const setQuery = useSearchStore((s) => s.setQuery);
+  const [ownFilters, setOwnFilters] = useState<Omit<Filters, "q">>(EMPTY_FILTERS);
+  const filters: Filters = { ...ownFilters, q: query };
+  const setFilters = ({ q, ...own }: Filters) => {
+    setQuery(q);
+    setOwnFilters(own);
+  };
   // Per-row menu + edit/delete modals
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [editingTx, setEditingTx] = useState<TransactionResponse | null>(null);

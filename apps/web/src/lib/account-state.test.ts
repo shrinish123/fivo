@@ -8,7 +8,7 @@ vi.mock("@fivo/api", () => ({
   cancelAgentProposal: vi.fn(),
 }));
 
-import { useAgentStore } from "@fivo/store";
+import { useAgentStore, useSearchStore } from "@fivo/store";
 
 import { clearAccountState, inDemoSession, markDemoSession } from "./account-state";
 
@@ -29,6 +29,14 @@ describe("clearAccountState", () => {
       messages: [],
       currentTurn: null,
     });
+  });
+
+  it("clears the search box", () => {
+    useSearchStore.setState({ query: "Swiggy" });
+
+    clearAccountState();
+
+    expect(useSearchStore.getState().query).toBe("");
   });
 
   it("ends the demo session", () => {

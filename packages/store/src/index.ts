@@ -1,4 +1,5 @@
 export { useRefreshStore } from "./refresh-store";
+export { useSearchStore } from "./search-store";
 export { useVoiceStore } from "./voice-store";
 export {
   useAgentStore,

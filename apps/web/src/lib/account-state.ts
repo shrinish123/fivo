@@ -1,4 +1,4 @@
-import { useAgentStore } from "@fivo/store";
+import { useAgentStore, useSearchStore } from "@fivo/store";
 import { useSyncExternalStore } from "react";
 
 // Set while the browser is signed in to a "Try Fivo" sample account.
@@ -12,6 +12,7 @@ const DEMO_KEY = "fivo:demo";
  */
 export function clearAccountState(): void {
   useAgentStore.getState().reset();
+  useSearchStore.getState().setQuery("");
   try {
     window.localStorage.removeItem(DEMO_KEY);
   } catch {

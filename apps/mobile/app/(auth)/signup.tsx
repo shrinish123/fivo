@@ -74,6 +74,8 @@ export default function SignupScreen() {
                 onChangeText={setFirstName}
                 autoCapitalize="words"
                 autoComplete="given-name"
+                returnKeyType="go"
+                onSubmitEditing={onSubmit}
               />
             </View>
             <View style={[styles.field, styles.nameCol]}>
@@ -83,6 +85,8 @@ export default function SignupScreen() {
                 onChangeText={setLastName}
                 autoCapitalize="words"
                 autoComplete="family-name"
+                returnKeyType="go"
+                onSubmitEditing={onSubmit}
               />
             </View>
           </View>
@@ -94,6 +98,8 @@ export default function SignupScreen() {
               autoCapitalize="none"
               autoComplete="email"
               keyboardType="email-address"
+              returnKeyType="go"
+              onSubmitEditing={onSubmit}
             />
           </View>
           <View style={[styles.field, { marginTop: spacing.lg }]}>
@@ -102,6 +108,8 @@ export default function SignupScreen() {
               value={password}
               onChangeText={setPassword}
               autoComplete="new-password"
+              returnKeyType="go"
+              onSubmitEditing={onSubmit}
             />
           </View>
 
