@@ -19,10 +19,10 @@ interface Props {
   limit?: number;
 }
 
-// While the server is writing new insights, how soon to ask again and how
-// many times before leaving it for the next visit.
-const ASK_AGAIN_MS = 4000;
-const ASK_AGAIN_TIMES = 4;
+// While the server is writing new insights, when to ask again: quickly
+// at first, then less often, for about a minute. After that the card
+// stops saying more is coming and leaves it for the next visit.
+const ASK_AGAIN_AFTER_MS = [4000, 4000, 8000, 8000, 16000, 16000];
 
 /**
  * Compact insight card(s) for the dashboard. /insights/feed answers at
@@ -50,26 +50,31 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
   useEffect(() => {
     let alive = true;
     let again: ReturnType<typeof setTimeout> | undefined;
-    const ask = (triesLeft: number) => {
+    const ask = (asked: number) => {
       getInsightsFeed(limit)
         .then((res) => {
           if (!alive) return;
+          const wait = res.refreshing ? ASK_AGAIN_AFTER_MS[asked] : undefined;
           setData({
             key: requestKey,
             items: res.items,
-            refreshing: res.refreshing,
+            // Out of tries: stop promising. What is shown stays shown.
+            refreshing: wait !== undefined,
           });
-          if (res.refreshing && triesLeft > 0) {
-            again = setTimeout(() => ask(triesLeft - 1), ASK_AGAIN_MS);
-          }
+          if (wait !== undefined) again = setTimeout(() => ask(asked + 1), wait);
         })
         .catch(() => {
-          // Failure still resolves the request — otherwise the card would
-          // sit in a permanent loading state.
-          if (alive) setData({ key: requestKey, items: [], refreshing: false });
+          if (!alive) return;
+          // A failed request still settles the card, or it would load
+          // forever. A failed *repeat* keeps what is already on screen.
+          setData((shown) =>
+            shown?.key === requestKey
+              ? { ...shown, refreshing: false }
+              : { key: requestKey, items: [], refreshing: false },
+          );
         });
     };
-    ask(ASK_AGAIN_TIMES);
+    ask(0);
     return () => {
       alive = false;
       clearTimeout(again);

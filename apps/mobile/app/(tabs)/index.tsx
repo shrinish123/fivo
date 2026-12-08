@@ -23,7 +23,7 @@ import {
 import { useRefreshStore } from "@fivo/store";
 import { useFocusEffect, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -60,8 +60,8 @@ interface HomeData {
   dues: LoanResponse[];
 }
 
-// How soon to ask again for insights the server is still writing.
-const INSIGHT_ASK_AGAIN_MS = 5000;
+// When to ask again for insights the server is still writing.
+const INSIGHT_ASK_AGAIN_AFTER_MS = [4000, 4000, 8000, 16000];
 
 export default function HomeScreen() {
   const { colors, text } = useTheme();
@@ -72,8 +72,31 @@ export default function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
   const refreshTick = useRefreshStore((s) => s.tick);
 
+  // The pending re-ask for insights the server is still writing.
+  const insightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelInsightTimer = useCallback(() => {
+    if (insightTimer.current) clearTimeout(insightTimer.current);
+    insightTimer.current = null;
+  }, []);
+  useEffect(() => cancelInsightTimer, [cancelInsightTimer]);
+
+  const askForInsightAgain = useCallback((asked: number) => {
+    const wait = INSIGHT_ASK_AGAIN_AFTER_MS[asked];
+    if (wait === undefined) return;
+    insightTimer.current = setTimeout(() => {
+      getInsightsFeed(1)
+        .then((feed) => {
+          const fresh = feed.items[0];
+          if (fresh) setData((d) => (d ? { ...d, topInsight: fresh } : d));
+          if (feed.refreshing) askForInsightAgain(asked + 1);
+        })
+        .catch(() => {});
+    }, wait);
+  }, []);
+
   const load = useCallback(async () => {
     setError(null);
+    cancelInsightTimer(); // a fresh load asks for itself
     try {
       const [user, summary, month, recent, recurring, insightsFeed, budget, streak, loans] =
         await Promise.all([
@@ -109,23 +132,13 @@ export default function HomeScreen() {
         streak: (user.streaks_enabled ?? true) ? streak : null,
         dues: loans.filter((l) => l.is_active && l.status !== "upcoming"),
       });
-      if (insightsFeed.refreshing) {
-        // The server answers at once and writes new insights in the
-        // background. Pick them up shortly, without waiting for the
-        // next visit to this screen.
-        setTimeout(() => {
-          getInsightsFeed(1)
-            .then((feed) => {
-              const fresh = feed.items[0];
-              if (fresh) setData((d) => (d ? { ...d, topInsight: fresh } : d));
-            })
-            .catch(() => {});
-        }, INSIGHT_ASK_AGAIN_MS);
-      }
+      // The server answers at once and writes new insights in the
+      // background. Pick them up without waiting for the next visit.
+      if (insightsFeed.refreshing) askForInsightAgain(0);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't load");
     }
-  }, []);
+  }, [askForInsightAgain, cancelInsightTimer]);
 
   // Refetch every time the screen comes into focus — covers both
   // navigation back from txn detail / voice / settings AND tab switches.

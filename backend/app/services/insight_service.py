@@ -1,9 +1,8 @@
 import asyncio
 import json
 import logging
-import time
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import desc, func, select
@@ -229,25 +228,34 @@ async def generate_for_user(
 
 
 # Users whose insights are being rewritten in the background right now,
-# when each was last started, and the tasks doing it.
+# when each was last started, and the tasks doing it. All in this
+# process's memory: the service runs as one worker. With more than one,
+# two workers could each start a rewrite for the same user.
 _refreshing: set[uuid.UUID] = set()
-_started: dict[uuid.UUID, float] = {}
+_started: dict[uuid.UUID, datetime] = {}
 _tasks: set[asyncio.Task[None]] = set()
-# A rewrite that produced nothing is not retried on every page load.
-RETRY_AFTER_SECONDS = 60.0
+# A rewrite is not started again this soon after the last one unless the
+# user's transactions have changed since: one that produced nothing would
+# otherwise call the model on every page load.
+RETRY_AFTER = timedelta(seconds=60)
 
 
-def refresh_in_background(user_id: uuid.UUID) -> bool:
+async def refresh_in_background(session: AsyncSession, user_id: uuid.UUID) -> bool:
     """Rewrite the user's insights without making a request wait for the
     model. True if a rewrite is running (now started, or already under
-    way); False if one ran moments ago, so there is nothing new coming."""
+    way); False if one ran moments ago and nothing has changed since, so
+    there is nothing new coming."""
     if user_id in _refreshing:
         return True
-    started = _started.get(user_id)
-    if started is not None and time.monotonic() - started < RETRY_AFTER_SECONDS:
+    now = datetime.now(UTC)
+    for other, at in list(_started.items()):
+        if now - at >= RETRY_AFTER:
+            del _started[other]  # no longer holds anything back
+    last = _started.get(user_id)
+    if last is not None and not await transactions_changed_since(session, user_id, last):
         return False
     _refreshing.add(user_id)
-    _started[user_id] = time.monotonic()
+    _started[user_id] = now
     task = asyncio.create_task(_refresh(user_id))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)

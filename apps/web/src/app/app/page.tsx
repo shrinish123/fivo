@@ -31,8 +31,11 @@ export default function DashboardHome() {
   const summary = useApi(() => getAccountsSummary(), [refreshTick]);
   const recent = useApi(() => getRecentTransactions(8), [refreshTick]);
 
-  // The server's own totals for the month the user is in. (This used to
-  // add up a list of the month's transactions, which stops at 100.)
+  // The server's own totals for the month the user is in: completed
+  // transactions, a spread-out purchase by this month's share. The same
+  // figures as the mobile home and the budget bars. (This used to add up
+  // a list of the month's transactions, which stops at 100 and counted
+  // pending ones and a spread-out purchase in full.)
   const month = useApi(() => getMonthlySummary(), [refreshTick]);
 
   const currency = summary.data?.currency ?? "USD";

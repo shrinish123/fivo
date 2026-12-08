@@ -21,12 +21,19 @@ engine = create_async_engine(
     echo=settings.is_development,
     pool_size=10,
     max_overflow=20,
+    # Hand out the connection used most recently, which is the one most
+    # surely alive, and let the rest go idle (and be pinged when needed).
+    pool_use_lifo=True,
 )
 
 # A pooled connection the database has dropped must not reach a request.
 # `pool_pre_ping` guards against that by pinging on every checkout: one
 # more trip to the database for every request. A connection that was in
-# use moments ago is alive, so only one that has sat idle is pinged.
+# use moments ago is almost surely alive, so only one that has sat idle
+# is pinged. What this gives up: if the database restarts or fails over,
+# a request that checks out a connection used in the last 30 seconds
+# fails once (a 500) instead of reconnecting unseen. A database that
+# drops idle connections, the everyday case, is still caught.
 PING_IF_IDLE_SECONDS = 30.0
 _LAST_USED = "last_used"
 

@@ -120,23 +120,43 @@ async def test_a_request_after_an_idle_spell_still_works(auth_client, monkeypatc
 @pytest.mark.asyncio
 async def test_a_demo_account_does_not_pay_for_a_password_hash(client, monkeypatch) -> None:
     """Hashing is slow on purpose and was most of a demo sign-in's four
-    seconds, for a password nobody ever sees. Demo accounts share one
-    hash that no password matches."""
+    seconds, for a password nobody ever sees. A demo account stores a
+    marker that is no hash at all, so nothing is hashed and no password
+    matches it."""
     from app.core import security
+    from app.services import demo_service
 
-    shared = security.unusable_password_hash()
     hashed: list[str] = []
     monkeypatch.setattr(security, "hash_password", lambda p: hashed.append(p) or "x")
+    assert not hasattr(demo_service, "hash_password")  # nothing left to call
 
-    first = (await client.post("/api/v1/auth/demo")).json()["user"]["id"]
-    second = (await client.post("/api/v1/auth/demo")).json()["user"]["id"]
+    first = (await client.post("/api/v1/auth/demo")).json()["user"]
+    second = (await client.post("/api/v1/auth/demo")).json()["user"]
 
     assert hashed == []
     async with async_session_factory() as session:
         rows = await session.execute(
-            select(User.password_hash).where(User.id.in_([uuid.UUID(first), uuid.UUID(second)]))
+            select(User.password_hash).where(
+                User.id.in_([uuid.UUID(first["id"]), uuid.UUID(second["id"])])
+            )
         )
-        assert set(rows.scalars()) == {shared}
+        assert set(rows.scalars()) == {security.UNUSABLE_PASSWORD_HASH}
     monkeypatch.undo()
-    assert security.verify_password("", shared) is False
-    assert security.verify_password("password", shared) is False
+    for guess in ("", "!", "password", security.UNUSABLE_PASSWORD_HASH):
+        assert security.verify_password(guess, security.UNUSABLE_PASSWORD_HASH) is False
+    # ...including through the sign-in endpoint.
+    resp = await client.post("/api/v1/auth/login", json={"email": first["email"], "password": "!"})
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_reading_a_users_accounts_off_the_user_fails_loudly(auth_client) -> None:
+    """They are not loaded with the user. An empty list there would read
+    as "no accounts"; an error says to ask the account service."""
+    from sqlalchemy.exc import InvalidRequestError
+
+    _client, user = auth_client
+    async with async_session_factory() as session:
+        loaded = await session.get(User, uuid.UUID(user["id"]))
+        with pytest.raises(InvalidRequestError):
+            _ = loaded.accounts
