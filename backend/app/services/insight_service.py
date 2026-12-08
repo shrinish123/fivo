@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.core.exceptions import NotFoundError, ValidationError
 from app.models.insight import Insight
 from app.models.transaction import Transaction
@@ -77,7 +78,7 @@ async def _build_context(
     session: AsyncSession, user_id: uuid.UUID, *, month: str
 ) -> dict[str, Any]:
     summary = await analytics_service.monthly_summary(session, user_id, month=month)
-    today = date.today()
+    today = await local_time.today_of(session, user_id)
     year, m = int(month.split("-")[0]), int(month.split("-")[1])
     import calendar
 
@@ -178,7 +179,7 @@ async def generate_for_user(
     month: str | None = None,
     replace_active: bool = True,
 ) -> list[InsightResponse]:
-    today = date.today()
+    today = await local_time.today_of(session, user_id)
     target_month = month or f"{today.year:04d}-{today.month:02d}"
 
     ctx = await _build_context(session, user_id, month=target_month)

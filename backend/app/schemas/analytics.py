@@ -17,6 +17,12 @@ class CategoryBreakdownItem(BaseModel):
     category_name: str
     amount: float
     percentage: float
+    # True for the one row that sums every category past the limit. It is
+    # not a category and is not ranked with them: it can be bigger than
+    # the rows above it.
+    is_rest: bool = False
+    # How many categories this row holds (1 for a real category).
+    categories: int = 1
 
 
 class CategoryBreakdownResponse(BaseModel):

@@ -165,9 +165,11 @@ register(
         summary=(
             "Spend (or income) grouped by category over a date range. "
             "Use this for 'where did my money go' / 'top categories' asks. "
-            "Set compare_to_previous=true for 'vs last month' asks — it "
-            "attaches per-category deltas in ONE call, so never run this "
-            "tool twice just to compare two windows."
+            "Set compare_to_previous=true for 'vs last month' / 'vs last "
+            "week' asks — it attaches per-category deltas in ONE call, so "
+            "never run this tool twice just to compare two windows. "
+            "`items` are the categories, biggest first; `rest` is the sum "
+            "of the smaller ones left out, not a category."
         ),
         args_model=reads.CategoryBreakdownArgs,
         handler=reads.category_breakdown,
@@ -433,6 +435,21 @@ register(
 
 # --- Voice calls only -------------------------------------------------------
 # No card to tap on a call: the agent reads back and saves after a spoken yes.
+
+register(
+    ToolSpec(
+        name="set_merchant_category",
+        summary=(
+            "Set the category a merchant's transactions go under from now on "
+            "('put Swiggy under Food', 'Uber is always Transport'), or drop "
+            "that rule. Saves at once, with no card. Earlier transactions "
+            "are not changed."
+        ),
+        args_model=writes.SetMerchantCategoryArgs,
+        handler=writes.set_merchant_category,
+        commits=True,
+    )
+)
 
 register(
     ToolSpec(

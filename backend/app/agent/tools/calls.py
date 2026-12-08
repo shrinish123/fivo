@@ -21,6 +21,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.tools.errors import ToolError
+from app.core import local_time
 from app.models.agent_proposal import AgentProposal
 from app.models.category import Category
 from app.models.transaction import Transaction
@@ -256,14 +257,14 @@ async def spending_summary(
     from app.services import voice_call_service
 
     user = await _user(session, user_id)
-    today = voice_call_service.local_now(user).date()
+    today = local_time.local_now(user).date()
     first_day = {
         "today": today,
         "week": today - timedelta(days=today.weekday()),
         "month": today.replace(day=1),
     }[args.period]
-    start, _ = voice_call_service.local_day_bounds(user, first_day)
-    _, end = voice_call_service.local_day_bounds(user, today)
+    start, _ = local_time.local_day_bounds(user, first_day)
+    _, end = local_time.local_day_bounds(user, today)
     total_col = func.sum(Transaction.amount).label("total")
     rows = (
         await session.execute(

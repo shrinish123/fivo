@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import calendar
 import uuid
 from collections.abc import Sequence
 from datetime import date
@@ -9,9 +10,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import local_time
 from app.core.exceptions import NotFoundError
 from app.models.budget import Budget
-from app.models.transaction import Transaction
 from app.schemas.budget import (
     BudgetCreate,
     BudgetOverviewResponse,
@@ -20,6 +21,7 @@ from app.schemas.budget import (
     BudgetWithActualResponse,
 )
 from app.schemas.category import CategoryResponse
+from app.services import analytics_service
 
 
 async def list_budgets(session: AsyncSession, user_id: uuid.UUID) -> list[BudgetResponse]:
@@ -37,9 +39,7 @@ async def get_budget(
     session: AsyncSession, user_id: uuid.UUID, budget_id: uuid.UUID
 ) -> BudgetWithActualResponse:
     budget = await _get_budget_or_404(session, user_id, budget_id)
-    actual = await _compute_actual_spending(
-        session, user_id, budget.category_id, budget.start_date, budget.end_date
-    )
+    actual = await _compute_actual_spending(session, user_id, budget)
     return _build_budget_with_actual(budget, actual)
 
 
@@ -93,9 +93,7 @@ async def get_budget_overview(session: AsyncSession, user_id: uuid.UUID) -> Budg
     total_spent = Decimal("0.00")
 
     for budget in budgets:
-        actual = await _compute_actual_spending(
-            session, user_id, budget.category_id, budget.start_date, budget.end_date
-        )
+        actual = await _compute_actual_spending(session, user_id, budget)
         items.append(_build_budget_with_actual(budget, actual))
         total_allocated += Decimal(str(budget.amount))
         total_spent += actual
@@ -110,30 +108,46 @@ async def get_budget_overview(session: AsyncSession, user_id: uuid.UUID) -> Budg
     )
 
 
-async def _compute_actual_spending(
-    session: AsyncSession,
-    user_id: uuid.UUID,
-    category_id: uuid.UUID | None,
-    start_date: date,
-    end_date: date | None,
-) -> Decimal:
-    """Expense total for one budget's window.
+def period_window(budget: Budget, today: date) -> tuple[date, date]:
+    """The days a budget is counting right now: the calendar month, quarter
+    or year that ``today`` falls in, cut to the budget's own start and end
+    dates. A monthly budget set up in October starts from zero again on
+    1 November."""
+    if budget.period == "yearly":
+        first, last = date(today.year, 1, 1), date(today.year, 12, 31)
+    elif budget.period == "quarterly":
+        opening = (today.month - 1) // 3 * 3 + 1
+        closing = opening + 2
+        first = date(today.year, opening, 1)
+        last = date(today.year, closing, calendar.monthrange(today.year, closing)[1])
+    else:
+        first = today.replace(day=1)
+        last = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+    return max(first, budget.start_date), min(last, budget.end_date or last)
 
-    ``category_id=None`` is the user's overall (cross-category) budget,
-    created during onboarding — it sums ALL expenses, matching
-    ``analytics_service.budget_vs_actual``. Passing None through as a
-    filter instead would compile to ``category_id IS NULL`` and quietly
-    count only uncategorized spend.
+
+async def _compute_actual_spending(
+    session: AsyncSession, user_id: uuid.UUID, budget: Budget
+) -> Decimal:
+    """What has been spent against a budget in its current period, on the
+    user's own calendar.
+
+    Counted the way the analytics do (completed expenses, a spread-out
+    purchase by the slice that falls in each month), so the figure here and
+    the budget bars agree. No category is the user's overall budget: it
+    sums ALL expenses, not just the uncategorized ones.
     """
-    query = select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-        Transaction.user_id == user_id,
-        Transaction.transaction_type == "expense",
-        func.date(Transaction.occurred_at) >= start_date,
+    tz = await local_time.tz_of(session, user_id)
+    first, last = period_window(budget, local_time.today_in(tz))
+    eff = analytics_service.effective_amounts(user_id, tz)
+    query = select(func.coalesce(func.sum(eff.c.amount), 0)).where(
+        eff.c.transaction_type == "expense",
+        eff.c.status == "completed",
+        eff.c.effective_date >= first,
+        eff.c.effective_date <= last,
     )
-    if category_id is not None:
-        query = query.where(Transaction.category_id == category_id)
-    if end_date:
-        query = query.where(func.date(Transaction.occurred_at) <= end_date)
+    if budget.category_id is not None:
+        query = query.where(eff.c.category_id == budget.category_id)
 
     result = await session.execute(query)
     return Decimal(str(result.scalar() or 0))

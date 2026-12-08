@@ -42,7 +42,7 @@ def build(case: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, An
     tools = te.tools_for(names, "current")
     ctx = UserContext(first_name="Asha", preferred_currency="INR", today=te.TODAY)
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": agent_prompt(ctx, te.SNAPSHOT)}
+        {"role": "system", "content": agent_prompt(ctx, te.SNAPSHOT, te.FILING)}
     ]
     if case.get("previous"):
         messages += [

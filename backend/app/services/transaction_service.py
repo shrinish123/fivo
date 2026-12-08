@@ -3,11 +3,13 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import local_time
 from app.core.exceptions import NotFoundError
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -55,6 +57,7 @@ async def list_transactions(
     sort_order: str = "desc",
     group_by_date: bool = False,
 ) -> TransactionListResponse:
+    tz = await local_time.tz_of(session, user_id)
     query = (
         select(Transaction)
         .where(Transaction.user_id == user_id)
@@ -70,6 +73,7 @@ async def list_transactions(
         transaction_type,
         payment_method,
         status,
+        tz,
         date_from,
         date_to,
         amount_min,
@@ -83,6 +87,7 @@ async def list_transactions(
         transaction_type,
         payment_method,
         status,
+        tz,
         date_from,
         date_to,
         amount_min,
@@ -108,7 +113,12 @@ async def list_transactions(
 
     tx_responses = [_to_response(t) for t in transactions]
 
-    groups = _group_by_date(tx_responses) if group_by_date else _single_group(tx_responses)
+    today = local_time.today_in(tz)
+    groups = (
+        _group_by_date(tx_responses, tz, today)
+        if group_by_date
+        else _single_group(tx_responses, today)
+    )
 
     return TransactionListResponse(
         groups=groups,
@@ -260,6 +270,7 @@ def _apply_filters(
     transaction_type: str | None,
     payment_method: str | None,
     status: str | None,
+    tz: ZoneInfo,
     date_from: date | None,
     date_to: date | None,
     amount_min: float | None,
@@ -275,10 +286,8 @@ def _apply_filters(
         query = query.where(Transaction.payment_method == payment_method)
     if status:
         query = query.where(Transaction.status == status)
-    if date_from:
-        query = query.where(func.date(Transaction.occurred_at) >= date_from)
-    if date_to:
-        query = query.where(func.date(Transaction.occurred_at) <= date_to)
+    # The user's own days, as plain ranges the occurred_at index can serve.
+    query = query.where(*local_time.within_days(Transaction.occurred_at, tz, date_from, date_to))
     if amount_min is not None:
         query = query.where(Transaction.amount >= amount_min)
     if amount_max is not None:
@@ -295,14 +304,14 @@ def _apply_filters(
 
 
 def _group_by_date(
-    transactions: list[TransactionResponse],
+    transactions: list[TransactionResponse], tz: ZoneInfo, today: date
 ) -> list[TransactionGroup]:
+    """One group per day on the user's own calendar."""
     groups: dict[date, list[TransactionResponse]] = {}
     for txn in transactions:
-        d = txn.occurred_at.date()
+        d = txn.occurred_at.astimezone(tz).date()
         groups.setdefault(d, []).append(txn)
 
-    today = date.today()
     result = []
     for d in sorted(groups.keys(), reverse=True):
         diff = (today - d).days
@@ -318,14 +327,12 @@ def _group_by_date(
     return result
 
 
-def _single_group(
-    transactions: list[TransactionResponse],
-) -> list[TransactionGroup]:
+def _single_group(transactions: list[TransactionResponse], today: date) -> list[TransactionGroup]:
     if not transactions:
         return []
     return [
         TransactionGroup(
-            date=date.today(),
+            date=today,
             label="All",
             transactions=transactions,
         )

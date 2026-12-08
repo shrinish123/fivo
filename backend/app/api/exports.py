@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.core.database import get_session
 from app.core.exceptions import AppException, ValidationError
 from app.dependencies import get_current_user
@@ -14,11 +15,6 @@ from app.services import export_service
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/exports", tags=["exports"])
-
-
-def _current_month() -> str:
-    today = date.today()
-    return f"{today.year:04d}-{today.month:02d}"
 
 
 @router.get("/transactions.csv")
@@ -33,7 +29,7 @@ async def export_transactions_csv(
     body = await export_service.transactions_csv(
         session, user.id, date_from=date_from, date_to=date_to
     )
-    filename = f"fivo-transactions-{date.today().isoformat()}.csv"
+    filename = f"fivo-transactions-{local_time.local_now(user).date().isoformat()}.csv"
     return Response(
         content=body,
         media_type="text/csv",
@@ -43,10 +39,11 @@ async def export_transactions_csv(
 
 @router.get("/summary.pdf")
 async def export_summary_pdf(
-    month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
+    month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
+    month = month or local_time.local_now(user).strftime("%Y-%m")
     try:
         body = await export_service.monthly_summary_pdf(
             session, user.id, month=month, currency=user.preferred_currency

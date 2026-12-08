@@ -21,6 +21,7 @@ from sqlalchemy import Date, case, cast, delete, func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, NotFoundError
+from app.core.local_time import local_day_bounds, local_now
 from app.core.security import hash_password
 from app.models.account import Account
 from app.models.category import Category
@@ -30,7 +31,6 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.services import loan_service, streak_service
-from app.services.voice_call_service import local_day_bounds, local_now
 
 Severity = Literal["high", "medium", "info"]
 

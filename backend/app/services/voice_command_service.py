@@ -27,6 +27,7 @@ from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.core.exceptions import NotFoundError
 from app.models.account import Account
 from app.models.category import Category
@@ -458,7 +459,7 @@ async def parse_voice_command(
             recurrence_obj = VoiceCommandRecurrence(
                 frequency=freq,
                 interval=interval,
-                start_date=datetime.now(UTC).date(),
+                start_date=await local_time.today_of(session, user_id),
             )
 
     try:

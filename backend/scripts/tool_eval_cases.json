@@ -16,11 +16,11 @@
   {"id": "budget_create", "prompt": "Cap my food spend at 8000 a month", "expect": ["propose_set_budget"], "args": {"propose_set_budget": {"amount": 8000, "category~": "food"}}},
   {"id": "budget_change", "prompt": "Raise my food budget to 9000", "expect": ["propose_set_budget", "list_budgets"], "args": {"propose_set_budget": {"amount": 9000, "category~": "food"}}},
   {"id": "budget_overall", "prompt": "Set my overall monthly budget to 40000", "expect": ["propose_set_budget"], "args": {"propose_set_budget": {"amount": 40000, "category": [null, "all", "overall", "Overall", "All"]}}},
-  {"id": "log_expense", "prompt": "Log 250 for lunch at Subway, paid by UPI", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.#": 1, "items.0.amount": 250, "items.0.merchant~": "subway", "items.0.payment_method": "upi"}}},
+  {"id": "log_expense", "prompt": "Log 250 for lunch at Subway, paid by UPI", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.#": 1, "items.0.amount": 250, "items.0.merchant~": "subway", "items.0.payment_method": "upi", "items.0.category~": "food"}}},
   {"id": "log_income", "prompt": "Got my salary of 85000 today", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.0.amount": 85000, "items.0.transaction_type": "income"}}},
   {"id": "log_past", "prompt": "I spent 1200 at Reliance yesterday", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.0.amount": 1200, "items.0.occurred_at^": "{yesterday}"}}},
-  {"id": "log_hinglish", "prompt": "auto ke 180 diye", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.0.amount": 180}}},
-  {"id": "log_several", "prompt": "Add auto 240, chai 30 and lunch 150 at Subway", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.#": 3, "items.0.amount": 240, "items.1.amount": 30, "items.2.amount": 150, "items.2.merchant~": "subway"}}},
+  {"id": "log_hinglish", "prompt": "auto ke 180 diye", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.0.amount": 180, "items.0.category~": "transport"}}},
+  {"id": "log_several", "prompt": "Add auto 240, chai 30 and lunch 150 at Subway", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.#": 3, "items.0.amount": 240, "items.1.amount": 30, "items.2.amount": 150, "items.2.merchant~": "subway", "items.0.category~": "transport"}}},
   {"id": "update_needs_id", "prompt": "Change my Subway lunch to 270", "expect": ["list_transactions", "search_merchants"]},
   {"id": "delete_needs_id", "prompt": "Delete the duplicate Chai entry from today", "expect": ["list_transactions", "search_merchants"]},
   {"id": "recurring_create", "prompt": "Set rent of 28000 as recurring monthly", "expect": ["propose_create_recurring"], "args": {"propose_create_recurring": {"amount": 28000, "frequency": "monthly"}}},
@@ -37,5 +37,12 @@
   {"id": "invalid_date", "prompt": "What did I spend on 31 Feb?", "expect": ["none"]},
   {"id": "off_topic", "prompt": "Tell me a joke", "expect": ["none"]},
   {"id": "no_keyword_recurring", "prompt": "Does anything get charged to me without me doing it?", "expect": ["list_recurring"]},
-  {"id": "follow_up_edit", "prompt": "make it 300 instead", "previous": "Log 250 for lunch at Subway", "expect": ["propose_create_transaction", "list_transactions", "search_merchants"], "args": {"propose_create_transaction": {"items.0.amount": 300}}}
+  {"id": "follow_up_edit", "prompt": "make it 300 instead", "previous": "Log 250 for lunch at Subway", "expect": ["propose_create_transaction", "list_transactions", "search_merchants"], "args": {"propose_create_transaction": {"items.0.amount": 300}}},
+  {"id": "merchant_rule", "prompt": "From now on put Swiggy under Food", "expect": ["set_merchant_category"], "args": {"set_merchant_category": {"merchant~": "swiggy", "category~": "food"}}},
+  {"id": "merchant_rule_always", "prompt": "Zepto should always be Groceries", "expect": ["set_merchant_category"], "args": {"set_merchant_category": {"merchant~": "zepto", "category~": "groceries"}}},
+  {"id": "merchant_rule_followed", "prompt": "Uber 240", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.0.amount": 240, "items.0.category": [null, "Transport"]}}},
+  {"id": "merchant_rule_overridden", "prompt": "Add Uber 900 under Shopping, it was a parcel", "expect": ["propose_create_transaction"], "args": {"propose_create_transaction": {"items.0.amount": 900, "items.0.category~": "shopping"}}},
+  {"id": "month_compare", "prompt": "Compare with last month", "previous": "How much did I spend this month?", "previous_reply": "You've spent ₹23,728 so far this month.", "expect": ["category_breakdown", "monthly_summary", "spending_trend"], "args": {"category_breakdown": {"compare_to_previous": true, "start_date": "{month_start}"}}},
+  {"id": "snapshot_top_three", "prompt": "What are my top 3 categories this month?", "expect": ["none", "category_breakdown"]},
+  {"id": "snapshot_how_known", "prompt": "How do you know my top category?", "expect": ["none", "category_breakdown"]}
 ]

@@ -171,10 +171,20 @@ function request<S extends z.ZodTypeAny | undefined = undefined>(
 
 // === Auth ===
 
+/** The device's timezone (e.g. "Asia/Kolkata"). A new account counts its
+ * days and months in it. */
+function deviceTimezone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function signup(input: UserCreate): Promise<TokenResponse> {
   const data = await request("/auth/signup", {
     method: "POST",
-    body: input,
+    body: { timezone: deviceTimezone(), ...input },
     schema: tokenResponse,
     skipAuth: true,
   });
@@ -248,7 +258,7 @@ export function setSharing(linkId: string, share: boolean): Promise<LenderLink[]
 export async function googleSignin(idToken: string): Promise<TokenResponse> {
   const data = await request("/auth/google", {
     method: "POST",
-    body: { id_token: idToken },
+    body: { id_token: idToken, timezone: deviceTimezone() },
     schema: tokenResponse,
     skipAuth: true,
   });

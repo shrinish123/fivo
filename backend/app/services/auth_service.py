@@ -34,6 +34,7 @@ async def signup(session: AsyncSession, data: UserCreate) -> TokenResponse:
         first_name=data.first_name,
         last_name=data.last_name,
         preferred_currency=data.preferred_currency,
+        timezone=data.timezone or "UTC",
     )
     session.add(user)
     await session.flush()
@@ -144,7 +145,9 @@ def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
     return info
 
 
-async def google_signin(session: AsyncSession, id_token_str: str) -> TokenResponse:
+async def google_signin(
+    session: AsyncSession, id_token_str: str, timezone: str | None = None
+) -> TokenResponse:
     """Exchange a Google ID token for our access + refresh tokens.
 
     Matches by email — if a user with this email exists, we link silently
@@ -180,6 +183,7 @@ async def google_signin(session: AsyncSession, id_token_str: str) -> TokenRespon
         first_name=given,
         last_name=family or "—",
         preferred_currency="INR",
+        timezone=timezone or "UTC",
     )
     session.add(user)
     await session.flush()

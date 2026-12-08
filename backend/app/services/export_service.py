@@ -9,6 +9,7 @@ from html import escape
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services import analytics_service
@@ -29,13 +30,8 @@ async def transactions_csv(
         .where(Transaction.user_id == user_id)
         .order_by(Transaction.occurred_at.desc())
     )
-    if date_from:
-        stmt = stmt.where(Transaction.occurred_at >= date_from)
-    if date_to:
-        # Inclusive end-of-day
-        from datetime import datetime, time
-
-        stmt = stmt.where(Transaction.occurred_at <= datetime.combine(date_to, time.max))
+    tz = await local_time.tz_of(session, user_id)
+    stmt = stmt.where(*local_time.within_days(Transaction.occurred_at, tz, date_from, date_to))
 
     rows = (await session.execute(stmt)).all()
 

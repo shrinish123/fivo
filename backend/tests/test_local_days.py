@@ -1,0 +1,416 @@
+"""Days and months are the user's own, not UTC's.
+
+An expense at 00:30 on the 1st in India is stored on the last day of the
+month before in UTC; one at 8 pm on the last day in Los Angeles is stored
+on the 1st in UTC. Every total, filter and list must file each on the day
+its owner lived it.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import uuid
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.core.database import async_session_factory
+from app.models.account import Account
+from app.models.budget import Budget
+from app.models.category import Category
+from app.models.transaction import Transaction
+
+INDIA = "Asia/Kolkata"
+LOS_ANGELES = "America/Los_Angeles"
+
+
+def _month(day: date) -> str:
+    return f"{day.year:04d}-{day.month:02d}"
+
+
+async def _seed(client, user: dict, zone: str, early_at: time, late_at: time) -> dict:
+    """A user in ``zone`` with two expenses either side of their own month
+    boundary: "Early" (100) on the 1st of this month at ``early_at`` and
+    "Late" (40) on the last day of the month before at ``late_at``, both
+    local times. A Food budget starts on the 1st."""
+    assert (await client.patch("/api/v1/users/me", json={"timezone": zone})).status_code == 200
+    tz = ZoneInfo(zone)
+    first = datetime.now(UTC).astimezone(tz).date().replace(day=1)
+    last_of_previous = first - timedelta(days=1)
+    user_id = uuid.UUID(user["id"])
+    async with async_session_factory() as session:
+        account = Account(
+            user_id=user_id,
+            name="Main",
+            account_type="bank",
+            currency="INR",
+            balance=Decimal("0.00"),
+            is_primary=True,
+            is_active=True,
+        )
+        food = Category(user_id=user_id, name="Meals", icon="🍛", color="#0f0")
+        session.add_all([account, food])
+        await session.flush()
+        for name, amount, day, at in (
+            ("Early", "100.00", first, early_at),
+            ("Late", "40.00", last_of_previous, late_at),
+        ):
+            session.add(
+                Transaction(
+                    user_id=user_id,
+                    account_id=account.id,
+                    category_id=food.id,
+                    amount=Decimal(amount),
+                    transaction_type="expense",
+                    merchant_name=name,
+                    payment_method="upi",
+                    status="completed",
+                    occurred_at=datetime.combine(day, at, tzinfo=tz).astimezone(UTC),
+                )
+            )
+        session.add(
+            Budget(
+                user_id=user_id,
+                category_id=food.id,
+                amount=Decimal("1000.00"),
+                period="monthly",
+                start_date=first,
+                is_active=True,
+            )
+        )
+        await session.commit()
+        return {"first": first, "previous": last_of_previous, "food": food.id, "user_id": user_id}
+
+
+# India: 00:30 on the 1st is 19:00 UTC the day before.
+INDIA_TIMES = (time(0, 30), time(23, 30))
+# Los Angeles: 8 pm on the last day is 04:00 UTC on the 1st.
+LA_TIMES = (time(9, 0), time(20, 0))
+
+ZONES = pytest.mark.parametrize(
+    ("zone", "times"), [(INDIA, INDIA_TIMES), (LOS_ANGELES, LA_TIMES)], ids=["india", "la"]
+)
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_month_totals_use_the_users_month(auth_client, zone, times) -> None:
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+
+    this_month = await client.get(
+        "/api/v1/analytics/summary", params={"month": _month(seeded["first"])}
+    )
+    previous = await client.get(
+        "/api/v1/analytics/summary", params={"month": _month(seeded["previous"])}
+    )
+
+    assert this_month.json()["expense"] == 100
+    assert previous.json()["expense"] == 40
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_the_default_month_is_the_users_current_month(auth_client, zone, times) -> None:
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+
+    summary = (await client.get("/api/v1/analytics/summary")).json()
+
+    assert summary["month"] == _month(seeded["first"])
+    assert summary["expense"] == 100
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_a_day_range_uses_the_users_days(auth_client, zone, times) -> None:
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+    first, previous = seeded["first"].isoformat(), seeded["previous"].isoformat()
+
+    on_the_first = await client.get(
+        "/api/v1/analytics/categories", params={"date_from": first, "date_to": first}
+    )
+    day_before = await client.get(
+        "/api/v1/analytics/categories", params={"date_from": previous, "date_to": previous}
+    )
+
+    assert on_the_first.json()["total"] == 100
+    assert day_before.json()["total"] == 40
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_the_trend_puts_each_expense_in_its_own_month(auth_client, zone, times) -> None:
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+
+    points = (await client.get("/api/v1/analytics/trend", params={"months": 2})).json()["months"]
+
+    assert [(p["month"], p["expense"]) for p in points] == [
+        (_month(seeded["previous"]), 40),
+        (_month(seeded["first"]), 100),
+    ]
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_a_budget_counts_the_users_month(auth_client, zone, times) -> None:
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+    month = _month(seeded["first"])
+
+    bars = (await client.get("/api/v1/analytics/budgets", params={"month": month})).json()
+    behind = (
+        await client.get(
+            "/api/v1/analytics/budgets/contributions",
+            params={"month": month, "category_id": str(seeded["food"])},
+        )
+    ).json()
+    overview = (await client.get("/api/v1/budgets/overview")).json()
+
+    assert [b["actual"] for b in bars["items"]] == [100]
+    assert [i["merchant_name"] for i in behind["items"]] == ["Early"]
+    assert [float(b["actual"]) for b in overview["budgets"]] == [100]
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_the_transaction_list_filters_and_groups_by_the_users_day(
+    auth_client, zone, times
+) -> None:
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+    first, previous = seeded["first"].isoformat(), seeded["previous"].isoformat()
+
+    by_date = {"group_by": "date"}
+    since = (
+        await client.get("/api/v1/transactions", params={"date_from": first, **by_date})
+    ).json()
+    until = (
+        await client.get("/api/v1/transactions", params={"date_to": previous, **by_date})
+    ).json()
+
+    def by_day(listing: dict) -> list[tuple[str, list[str]]]:
+        return [
+            (g["date"], [t["merchant_name"] for t in g["transactions"]]) for g in listing["groups"]
+        ]
+
+    assert by_day(since) == [(first, ["Early"])]
+    assert by_day(until) == [(previous, ["Late"])]
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_the_csv_export_filters_by_the_users_day(auth_client, zone, times) -> None:
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+    first, previous = seeded["first"].isoformat(), seeded["previous"].isoformat()
+
+    since = await client.get("/api/v1/exports/transactions.csv", params={"date_from": first})
+    until = await client.get("/api/v1/exports/transactions.csv", params={"date_to": previous})
+
+    def merchants(body: str) -> list[str]:
+        return [row["merchant"] for row in csv.DictReader(io.StringIO(body))]
+
+    assert merchants(since.text) == ["Early"]
+    assert merchants(until.text) == ["Late"]
+
+
+@ZONES
+@pytest.mark.asyncio
+async def test_the_agents_tools_use_the_users_days(auth_client, zone, times) -> None:
+    from app.agent.tool_registry import dispatch
+
+    client, user = auth_client
+    seeded = await _seed(client, user, zone, *times)
+    first, previous = seeded["first"].isoformat(), seeded["previous"].isoformat()
+
+    async with async_session_factory() as db:
+        ask = lambda name, args: dispatch(name, args, session=db, user_id=seeded["user_id"])  # noqa: E731
+        breakdown = await ask("category_breakdown", {"start_date": first, "end_date": first})
+        month = await ask("monthly_summary", {"month": _month(seeded["first"])})
+        listed = await ask("list_transactions", {"start_date": first, "end_date": first})
+        earlier = await ask("list_transactions", {"start_date": previous, "end_date": previous})
+
+    assert breakdown["total"] == 100
+    assert month["expense"] == 100
+    assert [i["merchant"] for i in listed["items"]] == ["Early"]
+    assert [i["merchant"] for i in earlier["items"]] == ["Late"]
+
+
+async def _spend(user_id: uuid.UUID, tz: ZoneInfo, rows: list[tuple[str, date]]) -> None:
+    """Add expenses in the seeded Meals category at midday on the given days."""
+    from sqlalchemy import select
+
+    async with async_session_factory() as session:
+        account = (
+            await session.execute(
+                select(Account).where(Account.user_id == user_id, Account.name == "Main")
+            )
+        ).scalar_one()
+        food = (
+            await session.execute(select(Category).where(Category.user_id == user_id))
+        ).scalar_one()
+        for amount, day in rows:
+            session.add(
+                Transaction(
+                    user_id=user_id,
+                    account_id=account.id,
+                    category_id=food.id,
+                    amount=Decimal(amount),
+                    transaction_type="expense",
+                    merchant_name="Lunch",
+                    payment_method="upi",
+                    status="completed",
+                    occurred_at=datetime.combine(day, time(12), tzinfo=tz).astimezone(UTC),
+                )
+            )
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_monthly_budget_starts_from_zero_each_month(auth_client) -> None:
+    """A monthly budget set up two months ago counts this month's spending
+    only: last month's ₹900 of a ₹1,000 budget is not carried into this one."""
+    from sqlalchemy import update
+
+    from app.agent.tool_registry import dispatch
+
+    client, user = auth_client
+    seeded = await _seed(client, user, INDIA, *INDIA_TIMES)
+    tz = ZoneInfo(INDIA)
+    two_months_back = (seeded["previous"].replace(day=1) - timedelta(days=1)).replace(day=1)
+    async with async_session_factory() as session:
+        await session.execute(
+            update(Budget)
+            .where(Budget.user_id == seeded["user_id"])
+            .values(start_date=two_months_back)
+        )
+        await session.commit()
+    await _spend(seeded["user_id"], tz, [("860.00", seeded["previous"].replace(day=2))])
+
+    overview = (await client.get("/api/v1/budgets/overview")).json()
+    one = (await client.get(f"/api/v1/budgets/{overview['budgets'][0]['id']}")).json()
+    async with async_session_factory() as db:
+        told = await dispatch("list_budgets", {}, session=db, user_id=seeded["user_id"])
+
+    # This month so far: only "Early" (100). Last month held 40 + 860.
+    assert float(overview["budgets"][0]["actual"]) == 100
+    assert float(overview["total_spent"]) == 100
+    assert float(one["actual"]) == 100
+    assert told["items"][0]["actual"] == 100
+    assert told["items"][0]["status"] == "on_track"
+
+
+@pytest.mark.asyncio
+async def test_a_yearly_budget_counts_the_whole_year(auth_client) -> None:
+    from sqlalchemy import update
+
+    client, user = auth_client
+    seeded = await _seed(client, user, INDIA, *INDIA_TIMES)
+    tz = ZoneInfo(INDIA)
+    first = seeded["first"]
+    async with async_session_factory() as session:
+        await session.execute(
+            update(Budget)
+            .where(Budget.user_id == seeded["user_id"])
+            .values(period="yearly", start_date=date(first.year - 1, 1, 1))
+        )
+        await session.commit()
+    await _spend(seeded["user_id"], tz, [("500.00", date(first.year - 1, 12, 20))])
+
+    overview = (await client.get("/api/v1/budgets/overview")).json()
+
+    # Everything this calendar year, nothing from last year. "Late" is in
+    # this year unless this month is January.
+    this_year = 100 + (40 if seeded["previous"].year == first.year else 0)
+    assert float(overview["budgets"][0]["actual"]) == this_year
+
+
+def _zone_on_another_date() -> tuple[str, date, date]:
+    """A timezone whose calendar date differs from UTC's right now, with
+    its local today and UTC's today."""
+    now = datetime.now(UTC)
+    zone = "Etc/GMT+12" if now.hour < 12 else "Pacific/Kiritimati"
+    return zone, now.astimezone(ZoneInfo(zone)).date(), now.date()
+
+
+async def _rule(client, start: date) -> dict:
+    resp = await client.post(
+        "/api/v1/recurring",
+        json={
+            "merchant_name": "Rent",
+            "amount": 1000,
+            "frequency": "monthly",
+            "start_date": start.isoformat(),
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+@pytest.mark.asyncio
+async def test_a_recurring_rule_fires_on_the_users_own_day(auth_client) -> None:
+    """A rule starting on the user's today logs its first payment at once;
+    one starting on their tomorrow waits, whatever date it is in UTC."""
+    client, _user = auth_client
+    zone, local_today, _utc_today = _zone_on_another_date()
+    assert (await client.patch("/api/v1/users/me", json={"timezone": zone})).status_code == 200
+
+    today_rule = await _rule(client, local_today)
+    tomorrow_rule = await _rule(client, local_today + timedelta(days=1))
+
+    assert today_rule["last_run_date"] == local_today.isoformat()
+    assert tomorrow_rule["last_run_date"] is None
+    assert (
+        (await client.post("/api/v1/recurring/run-due"))
+        .json()["message"]
+        .startswith("Materialized 0")
+    )
+
+
+def test_a_caught_up_payment_lands_on_its_own_day_for_the_user() -> None:
+    from app.services.recurring_service import _occurred_at_for
+
+    for zone in ("Asia/Kolkata", "America/Los_Angeles", "Pacific/Kiritimati", "Etc/GMT+12"):
+        tz = ZoneInfo(zone)
+        missed = date(2026, 3, 5)
+        assert _occurred_at_for(missed, tz).astimezone(tz).date() == missed
+        today = datetime.now(UTC).astimezone(tz).date()
+        assert abs(_occurred_at_for(today, tz) - datetime.now(UTC)) < timedelta(seconds=5)
+
+
+@pytest.mark.asyncio
+async def test_sign_up_keeps_the_devices_timezone(client) -> None:
+    async def sign_up(zone: str | None) -> dict:
+        body = {
+            "email": f"tz-{uuid.uuid4().hex[:10]}@example.com",
+            "password": "Sup3rSecret!",
+            "first_name": "Tee",
+            "last_name": "Zed",
+        }
+        if zone is not None:
+            body["timezone"] = zone
+        resp = await client.post("/api/v1/auth/signup", json=body)
+        assert resp.status_code == 201, resp.text
+        return resp.json()["user"]
+
+    assert (await sign_up("Asia/Kolkata"))["timezone"] == "Asia/Kolkata"
+    # A name this server doesn't know must not block sign-up.
+    assert (await sign_up("Mars/Olympus_Mons"))["timezone"] == "UTC"
+    assert (await sign_up(None))["timezone"] == "UTC"
+
+
+@pytest.mark.asyncio
+async def test_settings_refuse_an_unknown_timezone(auth_client) -> None:
+    client, _user = auth_client
+
+    bad = await client.patch("/api/v1/users/me", json={"timezone": "Mars/Olympus_Mons"})
+    good = await client.patch("/api/v1/users/me", json={"timezone": "Europe/Berlin"})
+
+    assert bad.status_code == 422
+    assert good.json()["timezone"] == "Europe/Berlin"

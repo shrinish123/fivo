@@ -38,7 +38,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.agent import tool_routing  # noqa: E402
-from app.agent.system_prompt import UserContext, agent_prompt  # noqa: E402
+from app.agent.system_prompt import UserContext, agent_prompt, filing_block  # noqa: E402
 from app.agent.tool_registry import REGISTRY  # noqa: E402
 from app.agent.tool_schemas import tool_definition  # noqa: E402
 from app.config import settings  # noqa: E402
@@ -60,8 +60,29 @@ def snapshot(today: date) -> str:
     return (
         f"THIS MONTH ({today:%B %Y}, day 1-{today.day}, in the user's currency)\n"
         "- Spent 23728, income 12000, 42 transactions\n"
-        "- Top spending categories: Housing 15000, Food & Dining 3241, Transport 1450"
+        "- Biggest spending categories, in order: 1. Housing 15000, 2. Food & Dining 3241, "
+        "3. Transport 1450 (the other 4 categories together: 4037)"
     )
+
+
+# What the chat prompt says about the user's categories and merchant rules.
+FILING = filing_block(
+    [
+        "Bills & Utilities",
+        "Entertainment",
+        "Food & Dining",
+        "Groceries",
+        "Health",
+        "Housing",
+        "Other",
+        "Shopping",
+        "Transport",
+    ],
+    [("Uber", "Transport")],
+)
+# The prompt's own headings. A reply that names one has quoted its notes
+# ("THIS MONTH shows your top categories...").
+HEADINGS = ("THIS MONTH", "USER CONTEXT", "FILING", "DRAFTS SO FAR")
 
 
 SNAPSHOT = snapshot(TODAY)
@@ -95,7 +116,9 @@ def first_call(case: dict[str, Any], variant: str, model: str) -> dict[str, Any]
     names = tool_routing.select_tools(case["prompt"], case.get("previous", ""))
     tools = tools_for(names, variant)
     ctx = UserContext(first_name="Asha", preferred_currency="INR", today=TODAY)
-    messages: list[dict[str, Any]] = [{"role": "system", "content": agent_prompt(ctx, SNAPSHOT)}]
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": agent_prompt(ctx, SNAPSHOT, FILING)}
+    ]
     if case.get("previous"):
         messages += [
             {"role": "user", "content": case["previous"]},
@@ -141,7 +164,7 @@ def first_call(case: dict[str, Any], variant: str, model: str) -> dict[str, Any]
             fn = calls[0]["function"]
             out["tool"], out["raw_args"] = fn["name"], fn.get("arguments") or "{}"
         else:
-            out["tool"], out["text"] = "none", (msg.get("content") or "")[:160]
+            out["tool"], out["text"] = "none", (msg.get("content") or "")[:600]
         return out
     err = body.get("error") or {}
     gen = err.get("failed_generation")
@@ -181,7 +204,8 @@ def score(case: dict[str, Any], res: dict[str, Any]) -> tuple[bool, str]:
     if tool not in expect:
         return False, f"called {tool}, expected {'/'.join(expect)}"
     if tool == "none":
-        return True, ""
+        quoted = [h for h in HEADINGS if h in res.get("text", "")]
+        return (False, f"reply names its notes: {quoted[0]}") if quoted else (True, "")
     try:
         args = json.loads(res.get("raw_args") or "{}")
     except json.JSONDecodeError:
@@ -195,6 +219,7 @@ def score(case: dict[str, Any], res: dict[str, Any]) -> tuple[bool, str]:
         got = _at(args, field)
         if isinstance(want, str):
             want = want.replace("{yesterday}", (TODAY - timedelta(days=1)).isoformat())
+            want = want.replace("{month_start}", TODAY.replace(day=1).isoformat())
         if isinstance(want, list):  # any of these values is right
             ok = got in want
         elif key.endswith("~"):

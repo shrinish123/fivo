@@ -8,6 +8,7 @@ wrappers over existing services — no business logic here.
 
 from __future__ import annotations
 
+import calendar
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -17,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.tools.resolvers import resolve_category
+from app.core import local_time
 from app.models.transaction import Transaction
 from app.services import (
     account_service,
@@ -187,10 +189,8 @@ async def list_recurring(
     session: AsyncSession,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    from datetime import UTC, datetime
-
     rules = await recurring_service.list_recurring(session, user_id)
-    today = datetime.now(UTC).date()
+    today = await local_time.today_of(session, user_id)
 
     items: list[dict[str, Any]] = []
     for r in rules:
@@ -330,13 +330,21 @@ def _previous_window(start: date, end: date) -> tuple[date, date]:
 
     Whole calendar months compare with the same number of whole months
     before them, so "June vs May" is 1-31 May, not the 30 days before
-    June. Any other window compares with the same number of days just
-    before it, so 24-30 Nov compares with 17-23 Nov.
+    June. A month so far (from the 1st, inside one month) compares with
+    the same days of the month before, so 1-8 Dec compares with 1-8 Nov:
+    "am I spending more than last month?" asked on the 8th is not a
+    question about the last week of November. Any other window compares
+    with the same number of days just before it, so 24-30 Nov compares
+    with 17-23 Nov.
     """
     if start.day == 1 and (end + timedelta(days=1)).day == 1:
         span = (end.year - start.year) * 12 + (end.month - start.month) + 1
         prev_start = _shift_months(start, -span)
         return prev_start, start - timedelta(days=1)
+    if start.day == 1 and (start.year, start.month) == (end.year, end.month):
+        prev_start = _shift_months(start, -1)
+        last_day = calendar.monthrange(prev_start.year, prev_start.month)[1]
+        return prev_start, prev_start.replace(day=min(end.day, last_day))
     length = end - start
     prev_end = start - timedelta(days=1)
     return prev_end - length, prev_end
@@ -411,12 +419,15 @@ class CategoryBreakdownArgs(BaseModel):
     compare_to_previous: bool = Field(
         default=False,
         description=(
-            "When true, also runs the window just before (the same number "
-            "of days; whole calendar months compare with the months "
-            "before) and attaches previous_amount / delta / delta_pct per "
-            "category plus previous_total. Use this for 'vs last week', "
-            "'vs last month' or 'am I spending more' instead of calling "
-            "this tool twice."
+            "When true, also runs the window to compare with and attaches "
+            "previous_amount / delta / delta_pct per category plus "
+            "previous_total. For 'vs last month', pass this month (the 1st "
+            "to today, or the whole month): it compares with the same days "
+            "of last month and adds last month's full total as "
+            "previous_month_total. Any other range (e.g. a week) compares "
+            "with the same number of days just before it. Use this for "
+            "'vs last week', 'vs last month' or 'am I spending more' "
+            "instead of calling this tool twice."
         ),
     )
 
@@ -441,6 +452,10 @@ async def category_breakdown(
         transaction_type=args.transaction_type,
         limit=args.limit,
     )
+    # `items` are categories, biggest first. The categories past the limit
+    # come back as one sum in `rest`, never as an item: listed with the
+    # categories it reads as one of them ("Housing, Food, Other") even
+    # when it is bigger than the ones above it.
     items: list[dict[str, Any]] = [
         {
             "category_id": str(item.category_id) if item.category_id else None,
@@ -449,15 +464,31 @@ async def category_breakdown(
             "percentage": item.percentage,
         }
         for item in response.items
+        if not item.is_rest
     ]
+    rest = next((item for item in response.items if item.is_rest), None)
+    count = len(items) + (rest.categories if rest else 0)
     summary = (
         f"{args.transaction_type.title()} breakdown {args.start_date} → "
         f"{args.end_date}: total {response.total:.2f} across "
-        f"{len(items)} categor{'ies' if len(items) != 1 else 'y'}"
+        f"{count} categor{'ies' if count != 1 else 'y'}"
     )
     result: dict[str, Any] = {
         "summary": summary,
         "items": items,
+        "rest": (
+            {
+                "categories": rest.categories,
+                "amount": rest.amount,
+                "percentage": rest.percentage,
+                "note": (
+                    f"The {rest.categories} smaller categories not listed in items, "
+                    "added together. Not a category."
+                ),
+            }
+            if rest
+            else None
+        ),
         "total": response.total,
         "transaction_type": args.transaction_type,
         "start_date": args.start_date.isoformat(),
@@ -478,7 +509,7 @@ async def category_breakdown(
         # the tail. 25 is the service's own ceiling.
         limit=25,
     )
-    prev_by_name = {i.category_name: i.amount for i in previous.items}
+    prev_by_name = {i.category_name: i.amount for i in previous.items if not i.is_rest}
     for item in items:
         prev_amount = prev_by_name.get(str(item["category"]), 0.0)
         delta = round(float(item["amount"]) - prev_amount, 2)
@@ -502,6 +533,22 @@ async def category_breakdown(
     result["summary"] = (
         f"{summary} — {direction} {abs(total_delta):.2f} vs {prev_start} → {prev_end}"
     )
+    # A month so far was compared with the same days of the month before.
+    # The whole of that month is the other number people mean by "last
+    # month", so it comes along.
+    month_end = prev_start.replace(day=calendar.monthrange(prev_start.year, prev_start.month)[1])
+    if prev_start.day == 1 and prev_end < month_end and args.start_date.day == 1:
+        whole = await analytics_service.category_breakdown(
+            session,
+            user_id,
+            date_from=prev_start,
+            date_to=month_end,
+            transaction_type=args.transaction_type,
+            limit=1,
+        )
+        result["previous_month_total"] = whole.total
+        result["previous_month"] = prev_start.strftime("%Y-%m")
+        result["summary"] += f"; all of {prev_start:%B}: {whole.total:.2f}"
     return result
 
 
@@ -836,7 +883,7 @@ async def prepare_export(
             },
         }
 
-    month = args.month or date.today().strftime("%Y-%m")
+    month = args.month or (await local_time.today_of(session, user_id)).strftime("%Y-%m")
     return {
         "summary": f"Monthly summary PDF ready to download ({month})",
         "export": {

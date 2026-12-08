@@ -27,14 +27,16 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.tools.resolvers import resolve_account, resolve_category
+from app.core import local_time
 from app.models.agent_proposal import AgentProposal
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
+from app.services import category_service, merchant_category_service
 
 # Proposals expire 24h after creation. See plans/agent-plan.md §6.
 PROPOSAL_TTL = timedelta(hours=24)
@@ -129,7 +131,7 @@ async def propose_create_recurring(
 
     category = await resolve_category(session, user_id, args.category)
 
-    sd = args.start_date or datetime.now(UTC).date()
+    sd = args.start_date or await local_time.today_of(session, user_id)
 
     payload: dict[str, Any] = {
         "op": "create",
@@ -394,6 +396,80 @@ async def propose_cancel_recurring(
 
 
 # ---------------------------------------------------------------------------
+# set_merchant_category
+# ---------------------------------------------------------------------------
+
+
+class SetMerchantCategoryArgs(BaseModel):
+    merchant: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="The merchant or payee as the user names it, e.g. 'Swiggy'.",
+    )
+    category: str | None = Field(
+        default=None,
+        description=(
+            "The category its transactions go under from now on. Leave out "
+            "to drop the rule for this merchant."
+        ),
+    )
+
+    @field_validator("merchant")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("merchant is empty")
+        return v
+
+
+async def set_merchant_category(
+    args: SetMerchantCategoryArgs,
+    *,
+    session: AsyncSession,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """ "From now on put Swiggy under Food". Saved at once: it is a filing
+    preference, changes no transaction, and is undone by saying otherwise."""
+    merchant = " ".join(args.merchant.split())
+    if args.category is None:
+        dropped = await merchant_category_service.stop_filing(session, user_id, merchant)
+        if not dropped:
+            return {"ok": False, "error": f"There is no rule for {merchant} to drop."}
+        return {
+            "summary": f"{merchant} is no longer filed under a fixed category",
+            "saved": [{"merchant": merchant, "category": None}],
+        }
+
+    category = await resolve_category(session, user_id, args.category)
+    if category is None:
+        names = ", ".join(c.name for c in await category_service.list_categories(session, user_id))
+        return {
+            "ok": False,
+            "error": (
+                f"No category matches '{args.category}'. The user's categories: {names}. "
+                "Ask which one they mean."
+            ),
+        }
+    await merchant_category_service.always_file(session, user_id, merchant, category)
+    elsewhere = await merchant_category_service.filed_elsewhere(
+        session, user_id, merchant, category
+    )
+    result: dict[str, Any] = {
+        "summary": f"{merchant} goes under {category.name} from now on",
+        "saved": [{"merchant": merchant, "category": category.name}],
+        "earlier_transactions_in_other_categories": elsewhere,
+    }
+    if elsewhere:
+        result["note"] = (
+            f"The {elsewhere} earlier {merchant} transaction"
+            f"{'s' if elsewhere != 1 else ''} filed elsewhere are unchanged. "
+            "Say so; offer to move them only if the user asks."
+        )
+    return result
+
+
+# ---------------------------------------------------------------------------
 # propose_create_transaction
 # ---------------------------------------------------------------------------
 
@@ -407,7 +483,11 @@ class TransactionItem(BaseModel):
     )
     category: str | None = Field(
         default=None,
-        description="Category name (case-insensitive); optional.",
+        description=(
+            "The closest of the user's categories, by name (e.g. Food for a "
+            "restaurant). Leave out when none fits or you don't know their "
+            "categories: it is then filed the way that merchant was filed before."
+        ),
     )
     occurred_at: datetime | None = Field(
         default=None,
@@ -487,7 +567,9 @@ async def propose_create_transaction(
     proposals: list[dict[str, Any]] = []
     lines: list[str] = []
     for item in args.items:
-        category = await resolve_category(session, user_id, item.category)
+        category = await resolve_category(
+            session, user_id, item.category
+        ) or await merchant_category_service.category_for(session, user_id, item.merchant)
         occurred = item.occurred_at or datetime.now(UTC)
         payload: dict[str, Any] = {
             "op": "create",
@@ -902,16 +984,6 @@ class ProposeSetBudgetArgs(BaseModel):
 _BUDGET_PERIODS = {"monthly", "quarterly", "yearly"}
 
 
-async def _local_today(session: AsyncSession, user_id: uuid.UUID) -> date:
-    """Today on the user's own calendar: in UTC, the 1st of the month is
-    still last month for someone in India until 5:30 am."""
-    from app.models.user import User
-    from app.services.voice_call_service import local_now
-
-    user = await session.get(User, user_id)
-    return local_now(user).date() if user is not None else datetime.now(UTC).date()
-
-
 async def propose_set_budget(
     args: ProposeSetBudgetArgs,
     *,
@@ -968,7 +1040,7 @@ async def propose_set_budget(
     active = existing if existing is not None and existing.is_active else None
     previous = _round_money(float(active.amount)) if active is not None else None
 
-    sd = args.start_date or (await _local_today(session, user_id)).replace(day=1)
+    sd = args.start_date or (await local_time.today_of(session, user_id)).replace(day=1)
     amount = _round_money(args.amount)
     payload: dict[str, Any] = {
         "op": "update" if previous is not None else "create",

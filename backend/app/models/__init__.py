@@ -6,6 +6,7 @@ from app.models.insight import Insight
 from app.models.lender import BorrowerLink, Lender
 from app.models.llm_call import LLMCall
 from app.models.loan import Loan, LoanPayment, LoanPromise
+from app.models.merchant_category import MerchantCategory
 from app.models.recurring import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.transaction_allocation import TransactionAllocation
@@ -34,4 +35,5 @@ __all__ = [
     "LoanPromise",
     "Lender",
     "BorrowerLink",
+    "MerchantCategory",
 ]

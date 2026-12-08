@@ -135,6 +135,12 @@ class Surface:
     # and whatever streams out is spoken. Replies there are a sentence or
     # two, so waiting for the round costs little.
     hold_rounds: bool = False
+    # The lighter form, for a surface that streams: a round's first this
+    # many characters wait. If the round then calls a tool, they were a
+    # remark on the way to it ("I'll draft that", "The user wants...") and
+    # are dropped; if it ends first, they are the reply and go out whole;
+    # past this length it is clearly the reply and streams as usual.
+    opening_chars: int = 0
     # Whether the model may look for tools it wasn't offered (chat routes a
     # few per turn; a call has a short fixed set).
     search_tools: bool = True
@@ -373,6 +379,8 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                 # Held: checked for a claimed change before it is shown.
                 unchecked = guard_writes and not backed
                 hold = unchecked or surface.hold_rounds
+                # Still inside the round's opening, which may be a remark.
+                opening = surface.opening_chars > 0 and not hold
                 round_text = []
                 calls: list[dict[str, Any]] = []
                 last_user = next(
@@ -400,6 +408,11 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                             round_text.append(value)
                             if hold:
                                 continue
+                            if opening:
+                                if sum(map(len, round_text)) < surface.opening_chars:
+                                    continue
+                                opening = False  # too long for a remark
+                                value = "".join(round_text)
                             # A finished sentence may go out once the
                             # input verdict is in.
                             ready = reply_filter.feed(value)
@@ -414,6 +427,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         elif kind == "reset":
                             round_text = []  # held text from a target that failed
                             reply_filter.reset()
+                            opening = surface.opening_chars > 0 and not hold
                         elif kind == "tool_calls":
                             calls = value
                         elif kind == "done" and value.target != "stub":
@@ -424,19 +438,19 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                 if guard_action != "release":
                     break
                 text = "".join(round_text)
-                writes_next = any(_writes(c["name"]) for c in calls)
-                if surface.hold_rounds and calls:
-                    text = ""  # thinking aloud before the tools: never said
-                elif unchecked and not writes_next and check.claims(text):
+                if (hold or opening) and calls:
+                    # Not shown yet, and the round goes on to call tools:
+                    # it was thinking aloud on the way to them. Never said;
+                    # the reply comes after the tools.
+                    text = ""
+                elif unchecked and check.claims(text):
                     # Claimed a change with no tool behind it.
                     logger.warning(
                         "agent claimed a change with no tool behind it (%s, target %s)",
                         surface.name,
                         prefer,
                     )
-                    if calls:
-                        text = ""  # tools run next; the reply comes after them
-                    elif not nudged and not last_round:
+                    if not nudged and not last_round:
                         nudged = True
                         messages.append({"role": "assistant", "content": text})
                         messages.append(check.nudge)
@@ -445,7 +459,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         text = check.safe_reply(language)
                 # What the round has left to show: all of a held round, or
                 # the last sentence of a streamed one. Checked like the rest.
-                rest = (reply_filter.feed(text) if hold else "") + reply_filter.flush()
+                rest = (reply_filter.feed(text) if hold or opening else "") + reply_filter.flush()
                 if rest:
                     rest = spaced(rest)
                     pieces.append(rest)
@@ -635,12 +649,6 @@ def _tools_for(names: list[str], surface: Surface) -> list[dict[str, Any]]:
         if surface.search_tools
         else definitions
     )
-
-
-def _writes(raw_name: str) -> bool:
-    """Whether a tool drafts or saves something."""
-    spec = tool_registry.REGISTRY.get(_tool_name(raw_name))
-    return spec is not None and spec.writes
 
 
 def _tool_name(raw: str) -> str:

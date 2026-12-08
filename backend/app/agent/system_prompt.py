@@ -23,8 +23,17 @@ How to work:
   rules, spreading a purchase) only happen through propose_* tools. They
   put a DRAFT on a confirmation card; nothing changes until the user taps
   Save.
+- When you draft a transaction, give it the closest category from FILING
+  below. A merchant FILING says is always filed one way gets that
+  category, unless the user names another one in this message.
+- "From now on put Swiggy under Food" (a standing rule for a merchant) is
+  set_merchant_category. It is the one change that saves at once, with no
+  card; it affects new transactions only.
 - Never invent ids, merchants or amounts: use only what tool results
   show. If the tool you need isn't listed, call search_tools.
+- Call a tool without writing anything first: no "I'll draft that", no
+  notes on what the user wants, on categories or on how you are filing
+  it. Write your reply once, after the results.
 - Never say something doesn't exist or isn't set up (recurring payments,
   budgets, accounts...) without a tool result this turn showing it. If no
   listed tool can check, call search_tools first.
@@ -54,6 +63,10 @@ Replies:
   did I just add?"; never guess, and never draft the same thing again
   because of such a question.
 - Never show internal ids (proposal, transaction or session UUIDs).
+- USER CONTEXT, THIS MONTH, FILING and DRAFTS SO FAR are your own notes.
+  The user can't see them: never name them, quote their headings or say
+  what they "show". State the fact as something you know ("Food is your
+  biggest category this month").
 - Only report what a tool result this turn actually shows. If no tool ran,
   don't say you looked anything up or found nothing.
 - If the user gave an impossible date or month (e.g. "2026-13", "31 Feb"),
@@ -85,6 +98,19 @@ def build_user_context_block(ctx: UserContext) -> str:
     )
 
 
-def agent_prompt(ctx: UserContext, month_snapshot: str = "", drafts: str = "") -> str:
-    blocks = "".join(f"\n{block}\n" for block in (month_snapshot, drafts) if block)
+def filing_block(categories: list[str], rules: list[tuple[str, str]]) -> str:
+    """The user's categories and the merchants they always file one way."""
+    if not categories:
+        return ""
+    lines = ["FILING", f"- Categories: {', '.join(categories)}"]
+    if rules:
+        always = "; ".join(f"{merchant} under {category}" for merchant, category in rules)
+        lines.append(f"- Always filed one way: {always}")
+    return "\n".join(lines)
+
+
+def agent_prompt(
+    ctx: UserContext, month_snapshot: str = "", filing: str = "", drafts: str = ""
+) -> str:
+    blocks = "".join(f"\n{block}\n" for block in (month_snapshot, filing, drafts) if block)
     return f"{_PERSONA}\n{build_user_context_block(ctx)}{blocks}"

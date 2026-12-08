@@ -10,9 +10,9 @@ import pytest
 
 from app.config import settings
 from app.core.database import async_session_factory
+from app.core.local_time import local_now
 from app.models.user import User
 from app.services import bolna_client, voice_call_service
-from app.services.voice_call_service import local_now
 
 TOKEN = "test-bolna-tool-token"
 

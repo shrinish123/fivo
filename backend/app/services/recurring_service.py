@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from dateutil.relativedelta import relativedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import local_time
 from app.core.exceptions import NotFoundError, ValidationError
 from app.models.account import Account
 from app.models.recurring import RecurringTransaction
@@ -35,19 +37,19 @@ from app.services import transaction_service
 logger = logging.getLogger(__name__)
 
 
-def _occurred_at_for(target_date: date) -> datetime:
-    """Pick a wall-clock timestamp for a materialized transaction.
+def _occurred_at_for(target_date: date, tz: ZoneInfo) -> datetime:
+    """When a materialized transaction happened.
 
-    For a cycle that fires today, use *now* — so a "monthly 200 Netflix"
-    voice command at 5:30pm shows up at 5:30pm in the txn list, not midnight.
-    For past/future cycles (catch-up after a long absence, or future-dated
-    schedules) anchor to midnight UTC of the target date so timestamps remain
-    distinguishable rather than all clumping at the materialize moment.
+    A cycle due today (the user's today) happened now, so a "monthly 200
+    Netflix" set up at 5:30 pm shows at 5:30 pm, not midnight. Any other
+    cycle (catching up after a long absence, or a future-dated schedule)
+    happened at midday on its own day in the user's timezone, so it lands
+    on that day for them wherever they are.
     """
     now = datetime.now(UTC)
-    if target_date == now.date():
+    if target_date == now.astimezone(tz).date():
         return now
-    return datetime.combine(target_date, datetime.min.time(), tzinfo=UTC)
+    return datetime.combine(target_date, time(12), tzinfo=tz).astimezone(UTC)
 
 
 def _advance(d: date, freq: str, interval: int = 1) -> date:
@@ -84,7 +86,8 @@ async def create_recurring(
     `log_first_occurrence` is False). The caller is responsible for committing
     the session.
     """
-    today = datetime.now(UTC).date()
+    tz = await local_time.tz_of(session, user_id)
+    today = local_time.today_in(tz)
     start = data.start_date
 
     if data.end_date and data.end_date < start:
@@ -145,7 +148,7 @@ async def create_recurring(
                     transaction_type=data.transaction_type,
                     payment_method=data.payment_method,
                     description=data.description,
-                    occurred_at=_occurred_at_for(start),
+                    occurred_at=_occurred_at_for(start, tz),
                 ),
                 recurring_id=rule.id,
             )
@@ -195,7 +198,7 @@ async def update_recurring(
     # back-dated catch-up transactions. (Past txns from while it was active
     # are untouched; we only adjust the *future* schedule.)
     if not was_active and rule.is_active:
-        today = datetime.now(UTC).date()
+        today = await local_time.today_of(session, user_id)
         if rule.next_run_date < today:
             rule.next_run_date = today
 
@@ -226,22 +229,22 @@ async def _get_rule_or_404(
 
 async def materialize_due(
     session: AsyncSession,
-    user_id: uuid.UUID | None = None,
+    user_id: uuid.UUID,
     *,
     on: date | None = None,
 ) -> int:
-    """Materialize every active rule whose next_run_date <= `on` (today by
-    default). Idempotent; safe to call on every read.
+    """Materialize the user's active rules whose next_run_date <= `on`
+    (their own today by default). Idempotent; safe to call on every read.
 
     Returns the number of transactions created.
     """
-    target = on or datetime.now(UTC).date()
+    tz = await local_time.tz_of(session, user_id)
+    target = on or local_time.today_in(tz)
     stmt = select(RecurringTransaction).where(
+        RecurringTransaction.user_id == user_id,
         RecurringTransaction.is_active.is_(True),
         RecurringTransaction.next_run_date <= target,
     )
-    if user_id is not None:
-        stmt = stmt.where(RecurringTransaction.user_id == user_id)
 
     rules = (await session.execute(stmt)).scalars().all()
     created = 0
@@ -271,7 +274,7 @@ async def materialize_due(
                         transaction_type=ttype,
                         payment_method=rule.payment_method,
                         description=rule.description,
-                        occurred_at=_occurred_at_for(rule.next_run_date),
+                        occurred_at=_occurred_at_for(rule.next_run_date, tz),
                     ),
                     recurring_id=rule.id,
                 )

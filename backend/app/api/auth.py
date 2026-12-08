@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core import local_time
 from app.core.database import get_session
 from app.schemas.user import (
     LoginRequest,
@@ -15,6 +16,13 @@ from app.services import auth_service, demo_service
 
 class GoogleSignInRequest(BaseModel):
     id_token: str = Field(min_length=10, max_length=4096)
+    # The device's timezone, used when this sign-in creates the account.
+    timezone: str | None = Field(default=None, max_length=50)
+
+    @field_validator("timezone")
+    @classmethod
+    def _unknown_zone_is_no_zone(cls, v: str | None) -> str | None:
+        return v if v and local_time.is_known(v) else None
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -67,4 +75,4 @@ async def google_signin(
     Services) for our access + refresh tokens. Matches by email — links to
     an existing account if the email already exists, otherwise creates a
     new user that goes through the standard onboarding modal."""
-    return await auth_service.google_signin(session, data.id_token)
+    return await auth_service.google_signin(session, data.id_token, data.timezone)

@@ -55,6 +55,7 @@ export const userCreate = z.object({
   first_name: z.string().min(1).max(100),
   last_name: z.string().min(1).max(100),
   preferred_currency: z.string().max(3).default("USD"),
+  timezone: z.string().max(50).optional(),
 });
 export type UserCreate = z.infer<typeof userCreate>;
 

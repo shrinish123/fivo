@@ -9,6 +9,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 # Adding one without adding it to the agent's language config makes Bolna
 # 400 the call.
 from app.agent.languages import CallLanguage
+from app.core import local_time
 
 
 class UserCreate(BaseModel):
@@ -17,6 +18,16 @@ class UserCreate(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     preferred_currency: str = Field(default="INR", max_length=3)
+    # The device's timezone, sent by the app at sign-up. Days and months
+    # are counted in it, so without it everything is filed by UTC's day.
+    timezone: str | None = Field(default=None, max_length=50)
+
+    @field_validator("timezone")
+    @classmethod
+    def _unknown_zone_is_no_zone(cls, v: str | None) -> str | None:
+        # A device can report a name this server doesn't know. That must
+        # not block sign-up; the user can pick one in Settings.
+        return v if v and local_time.is_known(v) else None
 
 
 class UserUpdate(BaseModel):
@@ -54,6 +65,15 @@ class UserUpdate(BaseModel):
     weekly_review_time: time | None = Field(
         default=None, description="Local time for the weekly review call (default 19:00)."
     )
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, value: str | None) -> str | None:
+        # Days are counted in this zone, in Python and in SQL; a name the
+        # database doesn't know would fail every total.
+        if value is not None and not local_time.is_known(value):
+            raise ValueError("Unknown timezone. Use a name like Asia/Kolkata.")
+        return value
 
     @field_validator("phone_number")
     @classmethod

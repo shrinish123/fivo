@@ -20,12 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.tools.calls import money as _money
 from app.agent.tools.errors import ToolError
+from app.core.local_time import local_day_bounds, local_now
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
 from app.models.weekly_goal import WeeklyGoal
-from app.services.voice_call_service import local_day_bounds, local_now
 
 WEEK = 7
 
