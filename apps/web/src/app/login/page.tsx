@@ -11,7 +11,7 @@ import {
   AuthSubmit,
 } from "@/components/auth-shell";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
-import { clearAccountState } from "@/lib/account-state";
+import { clearAccountState, inDemoSession } from "@/lib/account-state";
 import { TryDemoButton } from "@/components/try-demo-button";
 
 function GoogleDivider() {
@@ -34,7 +34,9 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isAuthenticated()) router.replace("/app");
+    // Someone signed in has no use for this page, except a visitor in the
+    // demo, who is signed in to a sample account and may have a real one.
+    if (isAuthenticated() && !inDemoSession()) router.replace("/app");
   }, [router]);
 
   async function onSubmit(e: React.FormEvent) {

@@ -17,8 +17,8 @@ Flow of one call:
    rule — the confirmation is just spoken instead of clicked.
 3. When the call ends Bolna posts the execution to the webhook;
    ``ingest_webhook`` stores status/cost/recording and copies the
-   transcript into the chat session so the call reads like any other
-   agent conversation in the app.
+   transcript into the call's chat session, which the Calls screen
+   reads. (The Assistant's own history does not list call sessions.)
 
 Tool results are compact dicts meant to be *spoken from*, so they carry a
 pre-rendered ``summary`` line next to the raw fields.

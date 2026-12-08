@@ -1,8 +1,8 @@
 "use client";
 
 import { ApiError, isAuthenticated, signup } from "@fivo/api";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import {
   AuthError,
@@ -11,7 +11,7 @@ import {
   AuthSubmit,
 } from "@/components/auth-shell";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
-import { clearAccountState } from "@/lib/account-state";
+import { clearAccountState, inDemoSession, useInDemoSession } from "@/lib/account-state";
 
 function GoogleDivider() {
   return (
@@ -26,18 +26,10 @@ function GoogleDivider() {
 }
 
 export default function SignupPage() {
-  // useSearchParams needs a Suspense boundary above it to prerender.
-  return (
-    <Suspense>
-      <SignupForm />
-    </Suspense>
-  );
-}
-
-function SignupForm() {
   const router = useRouter();
-  // "Create your account" on the demo card leads here with ?from=demo.
-  const fromDemo = useSearchParams().get("from") === "demo";
+  // In the demo: signed in, but to a sample account, and here to make a
+  // real one.
+  const fromDemo = useInDemoSession();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -47,10 +39,9 @@ function SignupForm() {
 
   useEffect(() => {
     // Someone signed in has no use for this page, except a visitor in the
-    // demo: they are signed in to a sample account and came here from it
-    // to make a real one.
-    if (isAuthenticated() && !fromDemo) router.replace("/app");
-  }, [router, fromDemo]);
+    // demo.
+    if (isAuthenticated() && !inDemoSession()) router.replace("/app");
+  }, [router]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,7 +53,6 @@ function SignupForm() {
         password,
         first_name: firstName,
         last_name: lastName,
-        preferred_currency: "USD",
       });
       clearAccountState();
       router.replace("/app");

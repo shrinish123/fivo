@@ -520,6 +520,7 @@ export function VoiceModal({
                     phase === "discarding"
                   }
                   data-testid="voice-primary"
+                  aria-label={buttonLabel}
                   className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-on-surface text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span

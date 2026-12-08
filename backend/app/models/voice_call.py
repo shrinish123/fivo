@@ -66,8 +66,9 @@ class VoiceCall(TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # Agent chat session holding this call's proposals and transcript, so
-    # the call shows up in the app's agent history like any other chat.
+    # The chat session holding this call's turns and drafts. It belongs
+    # to the call and is read from Calls; the Assistant's history leaves
+    # it out (agent_service.list_agent_sessions).
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True
     )

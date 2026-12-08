@@ -4,7 +4,7 @@ import { ApiError, startDemo, startLenderDemo } from "@fivo/api";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { clearAccountState } from "@/lib/account-state";
+import { clearAccountState, markDemoSession } from "@/lib/account-state";
 
 /**
  * "Try it now": opens a seeded sandbox account (a week of spends, budgets
@@ -35,6 +35,7 @@ export function TryDemoButton({
       } else {
         await startDemo();
         clearAccountState();
+        markDemoSession();
         router.push("/app/");
       }
     } catch (err) {

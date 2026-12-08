@@ -17,10 +17,15 @@ vi.mock("@fivo/api", () => ({
     }
   },
   login: vi.fn(),
-  isAuthenticated: () => false,
+  isAuthenticated: () => signedIn,
 }));
 
+// Whether a session (a real account's, or the demo's) is already open.
+let signedIn = false;
+
 import { login } from "@fivo/api";
+
+import { markDemoSession } from "@/lib/account-state";
 import LoginPage from "./page";
 
 const mockLogin = vi.mocked(login);
@@ -29,6 +34,24 @@ describe("LoginPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockLogin.mockResolvedValue({} as never);
+    signedIn = false;
+    window.localStorage.clear();
+  });
+
+  it("sends someone already signed in on to the app", async () => {
+    signedIn = true;
+    render(<LoginPage />);
+    await waitFor(() => expect(routerReplace).toHaveBeenCalledWith("/app"));
+  });
+
+  it("lets a demo visitor sign in to their own account", async () => {
+    // Signed in, but to the sample account: "Sign in" must not bounce back.
+    signedIn = true;
+    markDemoSession();
+    render(<LoginPage />);
+
+    expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
+    expect(routerReplace).not.toHaveBeenCalled();
   });
 
   it("submits when the user clicks the Sign in button", async () => {
