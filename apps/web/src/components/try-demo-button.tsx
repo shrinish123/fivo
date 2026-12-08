@@ -4,6 +4,8 @@ import { ApiError, startDemo, startLenderDemo } from "@fivo/api";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { clearAccountState } from "@/lib/account-state";
+
 /**
  * "Try it now": opens a seeded sandbox account (a week of spends, budgets
  * and past calls) with no signup, then lands on the dashboard. With
@@ -28,9 +30,11 @@ export function TryDemoButton({
     try {
       if (lender) {
         await startLenderDemo();
+        clearAccountState();
         router.push("/lender/");
       } else {
         await startDemo();
+        clearAccountState();
         router.push("/app/");
       }
     } catch (err) {

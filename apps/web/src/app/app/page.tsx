@@ -106,7 +106,7 @@ export default function DashboardHome() {
               View transactions
             </Link>
             <button onClick={() => openVoice()} className="ui-btn ui-btn-primary">
-              <span className="material-symbols-outlined">mic</span>
+              <span className="material-symbols-outlined" aria-hidden>mic</span>
               Log an expense
             </button>
           </>
@@ -155,7 +155,7 @@ export default function DashboardHome() {
                 const amount = `${isExpense ? "−" : "+"}${formatCurrency(tx.amount, currency)}`;
                 return (
                   <li key={tx.id} className="ui-row ui-row-hover">
-                    <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+                    <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden>
                       {pickIcon(tx.category?.name, tx.transaction_type)}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -176,7 +176,7 @@ export default function DashboardHome() {
                             title="Created by a recurring rule"
                             className="ui-chip"
                           >
-                            <span className="material-symbols-outlined">event_repeat</span>
+                            <span className="material-symbols-outlined" aria-hidden>event_repeat</span>
                             Recurring
                           </span>
                         )}
@@ -189,7 +189,7 @@ export default function DashboardHome() {
                             className="cursor-pointer"
                           >
                             <span data-testid="recent-distributed-badge" className="ui-chip">
-                              <span className="material-symbols-outlined">splitscreen</span>
+                              <span className="material-symbols-outlined" aria-hidden>splitscreen</span>
                               Distributed
                             </span>
                           </Tooltip>

@@ -2631,6 +2631,28 @@ async def test_sessions_can_be_created_and_listed_newest_first(auth_client) -> N
 
 
 @pytest.mark.asyncio
+async def test_a_calls_session_is_not_an_assistant_conversation(auth_client) -> None:
+    """A phone call keeps its turns in a chat session. Listed with the
+    Assistant's conversations, the Assistant opened on last night's call."""
+    from app.core.database import async_session_factory
+    from app.models.user import User
+    from app.services import voice_call_service
+
+    client, user_dict = auth_client
+    chat = (await client.post("/api/v1/agent/sessions", json={"title": "Budget questions"})).json()
+    async with async_session_factory() as db:
+        user = await db.get(User, uuid.UUID(user_dict["id"]))
+        call = await voice_call_service.create_call(db, user, trigger="web")
+        call_session = str(call.session_id)
+        await db.commit()
+
+    listed = (await client.get("/api/v1/agent/sessions")).json()
+
+    assert [s["id"] for s in listed] == [chat["id"]]
+    assert call_session not in [s["id"] for s in listed]
+
+
+@pytest.mark.asyncio
 async def test_history_carries_each_turns_drafts_with_their_state(
     auth_client, monkeypatch
 ) -> None:

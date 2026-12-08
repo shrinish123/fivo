@@ -4,6 +4,8 @@ import { ApiError, googleSignin } from "@fivo/api";
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 
+import { clearAccountState } from "@/lib/account-state";
+
 declare global {
   interface Window {
     google?: {
@@ -70,6 +72,7 @@ export function GoogleSignInButton({
         setSubmitting(true);
         try {
           await googleSignin(credential);
+          clearAccountState();
           onSuccess?.();
         } catch (err) {
           setError(

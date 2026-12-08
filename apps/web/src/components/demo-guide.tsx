@@ -50,8 +50,12 @@ export function DemoGuide() {
             wiped.
           </p>
         </div>
-        <Link href="/signup" className="ui-btn ui-btn-ghost ui-btn-sm shrink-0">
-          Make it yours
+        <Link
+          href="/signup?from=demo"
+          data-testid="demo-guide-signup"
+          className="ui-btn ui-btn-ghost ui-btn-sm shrink-0"
+        >
+          Create your account
         </Link>
       </div>
       <ol className="grid grid-cols-1 divide-y divide-outline-variant sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 [&>li]:border-outline-variant sm:[&>li:nth-child(n+3)]:border-t xl:[&>li:nth-child(n+3)]:border-t-0 sm:[&>li:nth-child(even)]:border-l xl:[&>li:not(:first-child)]:border-l">

@@ -186,7 +186,7 @@ export default function AnalyticsPage() {
               onClick={() => void exportCsv()}
               className="ui-btn ui-btn-secondary"
             >
-              <span className="material-symbols-outlined">download</span>
+              <span className="material-symbols-outlined" aria-hidden>download</span>
               {exporting === "csv" ? "Exporting…" : "Export CSV"}
             </button>
             <button
@@ -195,7 +195,7 @@ export default function AnalyticsPage() {
               onClick={() => void exportPdf()}
               className="ui-btn ui-btn-secondary"
             >
-              <span className="material-symbols-outlined">picture_as_pdf</span>
+              <span className="material-symbols-outlined" aria-hidden>picture_as_pdf</span>
               {exporting === "pdf" ? "Exporting…" : "Export PDF"}
             </button>
           </>
@@ -435,6 +435,7 @@ function BudgetRow({
                 transition: "transform 0.15s",
                 transform: expanded ? "rotate(90deg)" : "rotate(0)",
               }}
+              aria-hidden
             >
               chevron_right
             </span>
@@ -510,7 +511,7 @@ function ContributionRow({
   });
   return (
     <div data-testid="budget-contribution" className="flex items-center gap-3 py-1.5">
-      <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+      <span className="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden>
         {pickIcon(undefined, "expense")}
       </span>
       <div className="min-w-0 flex-1">
@@ -528,7 +529,7 @@ function ContributionRow({
             <>
               <span>·</span>
               <span className="ui-chip ui-num">
-                <span className="material-symbols-outlined">splitscreen</span>
+                <span className="material-symbols-outlined" aria-hidden>splitscreen</span>
                 {formatCurrency(c.contribution, currency)} of{" "}
                 {formatCurrency(c.source_amount, currency)} · {c.distribution_months}
                 {c.distribution_months === 1 ? " mo" : " mo"}

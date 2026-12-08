@@ -195,7 +195,7 @@ export default function TransactionsPage() {
             }}
             className="ui-btn ui-btn-secondary"
           >
-            <span className="material-symbols-outlined">download</span>
+            <span className="material-symbols-outlined" aria-hidden>download</span>
             {exporting ? "Generating…" : "Download CSV"}
           </button>
         }
@@ -247,7 +247,7 @@ export default function TransactionsPage() {
             advancedOpen || filterCount > 0 ? TOGGLE_ACTIVE : TOGGLE_IDLE
           }`}
         >
-          <span className="material-symbols-outlined">filter_list</span>
+          <span className="material-symbols-outlined" aria-hidden>filter_list</span>
           Filters
           {filterCount > 0 && (
             <span
@@ -395,7 +395,7 @@ export default function TransactionsPage() {
                     filters.sort_order === "asc" ? "Ascending" : "Descending"
                   }
                 >
-                  <span className="material-symbols-outlined">
+                  <span className="material-symbols-outlined" aria-hidden>
                     {filters.sort_order === "asc"
                       ? "arrow_upward"
                       : "arrow_downward"}
@@ -525,7 +525,7 @@ function TransactionGroup({
             const exactStamp = formatExact(tx.occurred_at, timezone);
             return (
               <li key={tx.id} className="group ui-row ui-row-hover">
-                <span className="material-symbols-outlined shrink-0 text-[18px] text-on-surface-variant">
+                <span className="material-symbols-outlined shrink-0 text-[18px] text-on-surface-variant" aria-hidden>
                   {icon}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -542,7 +542,7 @@ function TransactionGroup({
                         title="Created by a recurring rule"
                         className="ui-chip cursor-pointer"
                       >
-                        <span className="material-symbols-outlined">
+                        <span className="material-symbols-outlined" aria-hidden>
                           event_repeat
                         </span>
                         Recurring
@@ -557,7 +557,7 @@ function TransactionGroup({
                         className="cursor-pointer"
                       >
                         <span data-testid="tx-distributed-badge" className="ui-chip">
-                          <span className="material-symbols-outlined">
+                          <span className="material-symbols-outlined" aria-hidden>
                             splitscreen
                           </span>
                           Distributed
@@ -581,6 +581,8 @@ function TransactionGroup({
                     type="button"
                     data-testid={`tx-menu-${tx.id}`}
                     aria-label="Transaction actions"
+                    aria-haspopup="menu"
+                    aria-expanded={menuFor === tx.id}
                     onClick={(e) => {
                       e.stopPropagation();
                       setMenuFor(menuFor === tx.id ? null : tx.id);
@@ -591,7 +593,7 @@ function TransactionGroup({
                         : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[18px]">
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden>
                       more_horiz
                     </span>
                   </button>
@@ -603,6 +605,7 @@ function TransactionGroup({
                     >
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => {
                           setMenuFor(null);
                           onEdit(tx);
@@ -610,13 +613,14 @@ function TransactionGroup({
                         data-testid={`tx-menu-edit-${tx.id}`}
                         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13.5px] text-on-surface hover:bg-surface-container-high"
                       >
-                        <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                        <span className="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden>
                           edit
                         </span>
                         Update
                       </button>
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => {
                           setMenuFor(null);
                           void onDelete(tx);
@@ -624,7 +628,7 @@ function TransactionGroup({
                         data-testid={`tx-menu-delete-${tx.id}`}
                         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13.5px] text-error hover:bg-surface-container-high"
                       >
-                        <span className="material-symbols-outlined text-[16px]">
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden>
                           delete
                         </span>
                         Delete
@@ -804,7 +808,7 @@ function EditTransactionModal({
             className="ui-btn ui-btn-ghost ui-btn-sm w-7 px-0"
             aria-label="Close"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>close</span>
           </button>
         </div>
 
@@ -1135,7 +1139,7 @@ function DeleteTransactionModal({
             className="ui-btn ui-btn-ghost ui-btn-sm w-7 px-0"
             aria-label="Close"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>close</span>
           </button>
         </div>
 

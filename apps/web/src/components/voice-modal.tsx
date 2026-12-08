@@ -434,7 +434,7 @@ export function VoiceModal({
             data-testid="voice-modal-close"
             className="ui-btn ui-btn-ghost ui-btn-sm w-7 px-0"
           >
-            <span className="material-symbols-outlined">close</span>
+            <span className="material-symbols-outlined" aria-hidden>close</span>
           </button>
         </div>
 
@@ -525,6 +525,7 @@ export function VoiceModal({
                   <span
                     className="material-symbols-outlined text-[24px] text-surface"
                     style={{ fontVariationSettings: "'FILL' 1" }}
+                    aria-hidden
                   >
                     {phase === "recording"
                       ? "stop"

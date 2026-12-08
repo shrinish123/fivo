@@ -11,6 +11,7 @@ import {
   AuthSubmit,
 } from "@/components/auth-shell";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
+import { clearAccountState } from "@/lib/account-state";
 import { TryDemoButton } from "@/components/try-demo-button";
 
 function GoogleDivider() {
@@ -42,6 +43,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await login({ email, password });
+      clearAccountState();
       router.replace("/app");
     } catch (err) {
       if (err instanceof ApiError) setError(err.message);

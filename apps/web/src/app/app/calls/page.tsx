@@ -69,11 +69,11 @@ function CallsView() {
         actions={
           <>
             <Link href="/app/settings/" className="ui-btn ui-btn-secondary">
-              <span className="material-symbols-outlined">settings</span>
+              <span className="material-symbols-outlined" aria-hidden>settings</span>
               Call settings
             </Link>
             <Link href="/talk" className="ui-btn ui-btn-primary">
-              <span className="material-symbols-outlined">call</span>
+              <span className="material-symbols-outlined" aria-hidden>call</span>
               Talk to Fivo
             </Link>
           </>

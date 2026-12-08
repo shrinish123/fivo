@@ -134,11 +134,11 @@ export function WebCallPanel({ initialKind = "daily" }: { initialKind?: CallKind
             className="ui-btn ui-btn-secondary"
             aria-pressed={muted}
           >
-            <span className="material-symbols-outlined">{muted ? "mic_off" : "mic"}</span>
+            <span className="material-symbols-outlined" aria-hidden>{muted ? "mic_off" : "mic"}</span>
             {muted ? "Unmute" : "Mute"}
           </button>
           <button type="button" onClick={stop} className="ui-btn ui-btn-danger">
-            <span className="material-symbols-outlined">call_end</span>
+            <span className="material-symbols-outlined" aria-hidden>call_end</span>
             End call
           </button>
         </div>

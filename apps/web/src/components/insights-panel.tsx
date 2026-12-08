@@ -106,7 +106,7 @@ export function InsightsPanel({ currency }: { currency: string }) {
         <ul className="ui-list">
           {items.map((i) => (
             <li key={i.id} data-testid="insight-card" className="ui-row items-start">
-              <span className="material-symbols-outlined mt-px text-[18px] text-on-surface-variant">
+              <span className="material-symbols-outlined mt-px text-[18px] text-on-surface-variant" aria-hidden>
                 {ICON_FOR_TYPE[i.insight_type] ?? "lightbulb"}
               </span>
               <div className="min-w-0 flex-1">
@@ -124,7 +124,7 @@ export function InsightsPanel({ currency }: { currency: string }) {
                 data-testid="insight-dismiss"
                 className="ui-btn ui-btn-ghost ui-btn-sm -my-1 w-7 shrink-0 px-0"
               >
-                <span className="material-symbols-outlined">close</span>
+                <span className="material-symbols-outlined" aria-hidden>close</span>
               </button>
             </li>
           ))}

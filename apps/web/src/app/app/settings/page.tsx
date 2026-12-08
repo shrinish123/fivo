@@ -97,7 +97,7 @@ export default function SettingsPage() {
                   className="ui-input flex cursor-not-allowed items-center justify-between bg-surface-container-low text-on-surface-variant"
                 >
                   <span className="ui-num">{user?.preferred_currency}</span>
-                  <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                  <span className="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden>
                     lock
                   </span>
                 </div>
@@ -299,6 +299,7 @@ function AppearanceSection() {
             >
               <span
                 className={`material-symbols-outlined mt-px text-[18px] ${selected ? "text-on-surface" : "text-on-surface-variant"}`}
+                aria-hidden
               >
                 {opt.icon}
               </span>

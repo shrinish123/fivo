@@ -111,7 +111,7 @@ export default function ProfilePage() {
                 className="ui-input flex cursor-not-allowed items-center justify-between bg-surface-container-low text-on-surface-variant"
               >
                 <span className="ui-num">{user?.preferred_currency}</span>
-                <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                <span className="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden>
                   lock
                 </span>
               </div>

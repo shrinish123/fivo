@@ -173,7 +173,7 @@ export default function RecurringPage() {
                 "Cancel"
               ) : (
                 <>
-                  <span className="material-symbols-outlined">add</span>
+                  <span className="material-symbols-outlined" aria-hidden>add</span>
                   New rule
                 </>
               )}
@@ -196,7 +196,7 @@ export default function RecurringPage() {
               aria-label="Close"
               className="ui-btn ui-btn-ghost ui-btn-sm"
             >
-              <span className="material-symbols-outlined">close</span>
+              <span className="material-symbols-outlined" aria-hidden>close</span>
             </button>
           </div>
           <div className="grid grid-cols-12 gap-4 px-4 py-4">
@@ -425,7 +425,7 @@ function RuleRow({
 }) {
   return (
     <li data-testid="recurring-row" className="ui-row">
-      <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+      <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden>
         {rule.transaction_type === "income" ? "payments" : "subscriptions"}
       </span>
       <div className="min-w-0 flex-1">
