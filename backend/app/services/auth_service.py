@@ -1,5 +1,4 @@
 import logging
-import secrets
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -14,6 +13,7 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     hash_password,
+    unusable_password_hash,
     verify_password,
 )
 from app.models.account import Account
@@ -198,7 +198,7 @@ async def google_signin(
     # but the column is NOT NULL).
     user = User(
         email=email,
-        password_hash=hash_password(secrets.token_urlsafe(32)),
+        password_hash=unusable_password_hash(),
         first_name=given,
         last_name=family or "—",
         preferred_currency="INR",

@@ -92,7 +92,10 @@ class User(TimestampMixin, Base):
     )
 
     # Relationships
-    accounts = relationship("Account", back_populates="user", lazy="selectin")
+    # Not loaded with the user: every request loads the user to check its
+    # token, and nothing reads the accounts from it. Loading them there
+    # cost each request one more trip to the database.
+    accounts = relationship("Account", back_populates="user", lazy="noload")
     transactions = relationship("Transaction", back_populates="user", lazy="noload")
     budgets = relationship("Budget", back_populates="user", lazy="noload")
     categories = relationship("Category", back_populates="user", lazy="noload")

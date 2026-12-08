@@ -27,8 +27,8 @@ router = APIRouter(prefix="/insights", tags=["insights"])
 INSIGHT_MAX_AGE_SECONDS = 6 * 60 * 60
 
 # Insights written before the latest transaction change can be flat wrong
-# ("no spending this month" above a fresh expense), so they're rebuilt
-# inline — but at most this often, so a burst of logging costs one rebuild.
+# ("no spending this month" above a fresh expense), so they're rebuilt,
+# but at most this often, so a burst of logging costs one rebuild.
 INSIGHT_REBUILD_AFTER_CHANGE_SECONDS = 60
 
 
@@ -50,55 +50,32 @@ async def insights_feed(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> InsightFeedResponse:
-    """Dashboard surface: returns the latest active insights and refreshes
-    them lazily.
+    """The dashboard's insights: what is there now, at once.
 
-    - If the user has none: generate synchronously (first-visit experience).
-    - If the freshest one is older than `max_age_seconds`: return what we have
-      AND kick off a background regenerate via Celery. Next page load shows
-      the fresh batch.
-    - Otherwise: just return the cache. Zero LLM cost.
+    A page load never waits for the model. When there are no insights
+    yet, or the ones there were written before the latest transaction
+    change or are older than ``max_age_seconds``, new ones are written in
+    the background and ``refreshing`` says so; the card asks again in a
+    few seconds.
     """
     items = await insight_service.list_for_user(session, user.id, status="active", limit=limit)
-
     if not items:
-        # No insights at all — first-visit. Generate inline so the user sees
-        # SOMETHING on this very page load.
-        generated = await insight_service.generate_for_user(session, user.id)
         return InsightFeedResponse(
-            items=generated[:limit],
-            age_seconds=0 if generated else None,
-            refreshing=False,
+            items=[],
+            age_seconds=None,
+            refreshing=insight_service.refresh_in_background(user.id),
         )
 
     newest = max(i.created_at for i in items)
     age = int((datetime.now(UTC) - newest).total_seconds())
-    if age > INSIGHT_REBUILD_AFTER_CHANGE_SECONDS and (
-        await insight_service.transactions_changed_since(session, user.id, newest)
-    ):
-        generated = await insight_service.generate_for_user(session, user.id)
-        if generated:
-            return InsightFeedResponse(items=generated[:limit], age_seconds=0, refreshing=False)
-    refreshing = False
-    if age > max_age_seconds:
-        # Cache is stale. Kick the regen to Celery (silent — if the broker
-        # isn't reachable, we fall back to inline so the user still sees
-        # fresh content on the *next* visit).
-        try:
-            from app.tasks.celery_app import regenerate_insights_task
-
-            regenerate_insights_task.delay(str(user.id))
-            refreshing = True
-        except Exception:
-            logger.debug(
-                "insights regen dispatch skipped — broker unavailable",
-                exc_info=True,
-            )
-
+    stale = age > max_age_seconds or (
+        age > INSIGHT_REBUILD_AFTER_CHANGE_SECONDS
+        and await insight_service.transactions_changed_since(session, user.id, newest)
+    )
     return InsightFeedResponse(
         items=items,
         age_seconds=age,
-        refreshing=refreshing,
+        refreshing=stale and insight_service.refresh_in_background(user.id),
     )
 
 

@@ -12,7 +12,6 @@ its web calls are capped, and it's deleted `demo_ttl_hours` after it's made.
 from __future__ import annotations
 
 import logging
-import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -25,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.exceptions import AppException
-from app.core.security import hash_password
+from app.core.security import unusable_password_hash
 from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
@@ -206,7 +205,7 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
     user = User(
         email=f"demo-{uuid.uuid4().hex[:12]}@demo.fivo.app",
         # Nobody signs in with this; the demo hands out tokens directly.
-        password_hash=hash_password(secrets.token_urlsafe(24)),
+        password_hash=unusable_password_hash(),
         first_name="Guest",
         last_name="Demo",
         preferred_currency="INR",

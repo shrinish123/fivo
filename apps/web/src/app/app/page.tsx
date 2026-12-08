@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  getAccountsSummary,
-  getRecentTransactions,
-  listTransactions,
-} from "@fivo/api";
+import { getAccountsSummary, getMonthlySummary, getRecentTransactions } from "@fivo/api";
 import Link from "next/link";
 
 import { BudgetProgressCard } from "@/components/budget-progress-card";
@@ -21,7 +17,6 @@ import { useUser } from "@/components/user-provider";
 import { useVoice } from "@/components/voice-provider";
 import { useApi } from "@/hooks/use-api";
 import {
-  currentMonthRange,
   describeDistribution,
   formatCurrency,
   formatExact,
@@ -36,29 +31,13 @@ export default function DashboardHome() {
   const summary = useApi(() => getAccountsSummary(), [refreshTick]);
   const recent = useApi(() => getRecentTransactions(8), [refreshTick]);
 
-  const range = currentMonthRange(timezone);
-  const month = useApi(
-    () =>
-      listTransactions({
-        per_page: 100,
-        date_from: range.start,
-        date_to: range.end,
-      }),
-    [range.start, range.end, refreshTick],
-  );
+  // The server's own totals for the month the user is in. (This used to
+  // add up a list of the month's transactions, which stops at 100.)
+  const month = useApi(() => getMonthlySummary(), [refreshTick]);
 
   const currency = summary.data?.currency ?? "USD";
-
-  let monthIncome = 0;
-  let monthExpense = 0;
-  if (month.data) {
-    for (const group of month.data.groups) {
-      for (const t of group.transactions) {
-        if (t.transaction_type === "income") monthIncome += t.amount;
-        else if (t.transaction_type === "expense") monthExpense += t.amount;
-      }
-    }
-  }
+  const monthIncome = month.data?.income ?? 0;
+  const monthExpense = month.data?.expense ?? 0;
 
   const greeting = (() => {
     const h = new Date().getHours();

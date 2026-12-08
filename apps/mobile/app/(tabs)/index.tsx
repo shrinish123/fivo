@@ -60,6 +60,9 @@ interface HomeData {
   dues: LoanResponse[];
 }
 
+// How soon to ask again for insights the server is still writing.
+const INSIGHT_ASK_AGAIN_MS = 5000;
+
 export default function HomeScreen() {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
@@ -106,6 +109,19 @@ export default function HomeScreen() {
         streak: (user.streaks_enabled ?? true) ? streak : null,
         dues: loans.filter((l) => l.is_active && l.status !== "upcoming"),
       });
+      if (insightsFeed.refreshing) {
+        // The server answers at once and writes new insights in the
+        // background. Pick them up shortly, without waiting for the
+        // next visit to this screen.
+        setTimeout(() => {
+          getInsightsFeed(1)
+            .then((feed) => {
+              const fresh = feed.items[0];
+              if (fresh) setData((d) => (d ? { ...d, topInsight: fresh } : d));
+            })
+            .catch(() => {});
+        }, INSIGHT_ASK_AGAIN_MS);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't load");
     }
