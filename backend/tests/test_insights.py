@@ -241,6 +241,41 @@ async def test_a_rewrite_that_wrote_nothing_is_not_retried_on_every_load(seeded,
     assert calls == 1
 
 
+async def test_a_first_expense_gets_insights_without_waiting_out_the_retry(seeded, monkeypatch):
+    """A new account's first rewrite has nothing to say. When an expense
+    is logged seconds later, the next load starts another: the wait
+    before retrying is for when nothing has changed."""
+    from sqlalchemy import update
+
+    from app.services import insight_service
+
+    real = insight_service.generate_for_user
+    calls = 0
+
+    async def nothing_then_real(session, user_id, **kwargs):
+        nonlocal calls
+        calls += 1
+        return [] if calls == 1 else await real(session, user_id, **kwargs)
+
+    monkeypatch.setattr(insight_service, "generate_for_user", nothing_then_real)
+    client, user = seeded
+    await _feed(client)
+    nothing_yet = await _feed_once_written(client)
+    assert (nothing_yet["items"], nothing_yet["refreshing"]) == ([], False)
+
+    async with async_session_factory() as session:  # an expense, just now
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.user_id == uuid.UUID(user["id"]))
+            .values(updated_at=datetime.now(UTC))
+        )
+        await session.commit()
+
+    assert (await _feed(client))["refreshing"] is True
+    assert (await _feed_once_written(client))["items"]
+    assert calls == 2
+
+
 async def test_feed_rebuilds_after_transactions_change(seeded):
     """Insights written before a transaction change can be wrong; the feed
     rebuilds them (but not when nothing changed)."""

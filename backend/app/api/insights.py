@@ -63,7 +63,7 @@ async def insights_feed(
         return InsightFeedResponse(
             items=[],
             age_seconds=None,
-            refreshing=insight_service.refresh_in_background(user.id),
+            refreshing=await insight_service.refresh_in_background(session, user.id),
         )
 
     newest = max(i.created_at for i in items)
@@ -75,7 +75,7 @@ async def insights_feed(
     return InsightFeedResponse(
         items=items,
         age_seconds=age,
-        refreshing=stale and insight_service.refresh_in_background(user.id),
+        refreshing=stale and await insight_service.refresh_in_background(session, user.id),
     )
 
 

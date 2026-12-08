@@ -114,19 +114,20 @@ async def _reset_user_data() -> AsyncIterator[None]:
     yield
     from app import gateway
     from app.core.database import async_session_factory, engine
+
+    # Work still running in the background must finish before the wipe: a
+    # write in flight deadlocks with the TRUNCATE. (Done here, not in
+    # another fixture's teardown: this one runs first.) First the jobs: a
+    # call's next prompt being prepared, and insights being rewritten
+    # after a page load asked for them...
+    from app.services import insight_service, voice_llm_service
     from app.services.category_service import seed_default_categories
 
-    # Ledger rows are written in the background. Finish them here, right
-    # before the wipe: a write still in flight deadlocks with the TRUNCATE.
-    # (Not in another fixture's teardown: this one runs first.)
-    await gateway.flush()
-    # ...and so does a call's next prompt, prepared in the background.
-    from app.services import insight_service, voice_llm_service
-
     await voice_llm_service.settle()
-    # ...and so are insights, rewritten after a page load asked for them.
     await insight_service.settle()
     insight_service.forget_recent()
+    # ...then the ledger rows, which those jobs' model calls queue too.
+    await gateway.flush()
     async with engine.begin() as conn:
         await conn.exec_driver_sql("TRUNCATE TABLE users CASCADE")
     async with async_session_factory() as session:

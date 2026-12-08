@@ -9,11 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.exceptions import AppException, ConflictError, UnauthorizedError
 from app.core.security import (
+    UNUSABLE_PASSWORD_HASH,
     create_access_token,
     create_refresh_token,
     decode_token,
     hash_password,
-    unusable_password_hash,
     verify_password,
 )
 from app.models.account import Account
@@ -198,7 +198,7 @@ async def google_signin(
     # but the column is NOT NULL).
     user = User(
         email=email,
-        password_hash=unusable_password_hash(),
+        password_hash=UNUSABLE_PASSWORD_HASH,
         first_name=given,
         last_name=family or "—",
         preferred_currency="INR",

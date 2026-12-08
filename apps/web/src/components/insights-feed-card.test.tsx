@@ -56,17 +56,56 @@ describe("InsightsFeedCard", () => {
     expect(feed).toHaveBeenCalledTimes(2);
   });
 
-  it("gives up asking after a few tries and stops when it is closed", async () => {
+  it("stops promising when the insights never come", async () => {
+    // The model is slow or down: every answer says "still writing".
+    feed.mockResolvedValue({ items: [], age_seconds: null, refreshing: true } as never);
+
+    const { container } = render(<InsightsFeedCard />);
+    await settle();
+    expect(screen.getByTestId("insights-feed-writing")).toBeInTheDocument();
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120000)));
+
+    // It asked for about a minute, then left it for the next visit.
+    expect(feed).toHaveBeenCalledTimes(7);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("stops asking when it is closed", async () => {
     feed.mockResolvedValue({ items: [], age_seconds: null, refreshing: true } as never);
 
     const { unmount } = render(<InsightsFeedCard />);
     await settle();
-    await act(async () => void (await vi.advanceTimersByTimeAsync(60000)));
-    expect(feed).toHaveBeenCalledTimes(5); // the first ask and four more
-
     unmount();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120000)));
+
+    expect(feed).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the insights on screen when a repeat ask fails", async () => {
+    feed
+      .mockResolvedValueOnce({ items: [INSIGHT], age_seconds: 900, refreshing: true } as never)
+      .mockRejectedValueOnce(new Error("network"));
+
+    render(<InsightsFeedCard />);
+    await settle();
+    expect(screen.getByTestId("insights-feed-refreshing")).toBeInTheDocument();
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(4000)));
+
+    expect(screen.getByText(INSIGHT.title)).toBeInTheDocument();
+    expect(screen.queryByTestId("insights-feed-refreshing")).toBeNull();
     await act(async () => void (await vi.advanceTimersByTimeAsync(60000)));
-    expect(feed).toHaveBeenCalledTimes(5);
+    expect(feed).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays off the page when the very first ask fails", async () => {
+    feed.mockRejectedValue(new Error("network"));
+
+    const { container } = render(<InsightsFeedCard />);
+    await settle();
+
+    expect(container.firstChild).toBeNull();
   });
 
   it("stays off the page when there is nothing and nothing is coming", async () => {

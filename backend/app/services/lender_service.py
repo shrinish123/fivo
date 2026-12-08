@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.local_time import local_day_bounds, local_now
-from app.core.security import unusable_password_hash
+from app.core.security import UNUSABLE_PASSWORD_HASH
 from app.models.account import Account
 from app.models.category import Category
 from app.models.lender import BorrowerLink, Lender
@@ -573,7 +573,7 @@ async def _seed_borrower(
     now = datetime.now(UTC)
     user = User(
         email=f"b{i}-{today:%Y%m%d}@{DEMO_EMAIL_DOMAIN}",
-        password_hash=unusable_password_hash(),
+        password_hash=UNUSABLE_PASSWORD_HASH,
         first_name=first,
         last_name=last,
         preferred_currency="INR",
@@ -753,7 +753,7 @@ async def create_demo_staff(session: AsyncSession) -> User:
     lender = await ensure_demo_lender(session)
     staff = User(
         email=f"officer-{uuid.uuid4().hex[:10]}@demo.fivo.app",
-        password_hash=unusable_password_hash(),
+        password_hash=UNUSABLE_PASSWORD_HASH,
         first_name="Priya",
         last_name="Loan officer",
         preferred_currency="INR",

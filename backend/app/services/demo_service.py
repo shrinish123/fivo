@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.exceptions import AppException
-from app.core.security import unusable_password_hash
+from app.core.security import UNUSABLE_PASSWORD_HASH
 from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
@@ -205,7 +205,7 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
     user = User(
         email=f"demo-{uuid.uuid4().hex[:12]}@demo.fivo.app",
         # Nobody signs in with this; the demo hands out tokens directly.
-        password_hash=unusable_password_hash(),
+        password_hash=UNUSABLE_PASSWORD_HASH,
         first_name="Guest",
         last_name="Demo",
         preferred_currency="INR",
