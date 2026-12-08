@@ -11,7 +11,7 @@
     "mobile:set-ip": "./scripts/set-mobile-lan-ip.sh",
     "smartui": "cd e2e/smartui && npx smartui exec --config .smartui.json --fetch-results -- node capture.js",
     "smartui:local": "PROJECT_TOKEN='1639932#01KTBC94KKP6GY6YA1HDCG2TRK#fivo-smartuiPOC' SMARTUI_BASE_URL='http://localhost:3000' SMARTUI_API_URL='http://localhost:8000/api/v1' pnpm smartui",
-    "smartui:prod": "PROJECT_TOKEN='1639932#01KTBC94KKP6GY6YA1HDCG2TRK#fivo-smartuiPOC' SMARTUI_BASE_URL='https://fivoai.netlify.app' SMARTUI_API_URL='https://fivo.onrender.com/api/v1' pnpm smartui"
+    "smartui:prod": "PROJECT_TOKEN='1639932#01KTBC94KKP6GY6YA1HDCG2TRK#fivo-smartuiPOC' SMARTUI_BASE_URL='https://fivoai.netlify.app' SMARTUI_API_URL='https://fivo-api.onrender.com/api/v1' pnpm smartui"
   },
   "devDependencies": {
     "turbo": "^2",

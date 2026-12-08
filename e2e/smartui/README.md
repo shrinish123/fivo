@@ -57,7 +57,7 @@ npm run capture:prod
 
 # Custom (use the env vars directly)
 SMARTUI_BASE_URL=https://preview.fivoai.netlify.app \
-SMARTUI_API_URL=https://fivo.onrender.com/api/v1 \
+SMARTUI_API_URL=https://fivo-api.onrender.com/api/v1 \
 npm run capture
 ```
 

@@ -13,7 +13,7 @@
 variables:
   # Backend URL — fed into apps/web/src/lib/api/http.ts as the base.
   - key: NEXT_PUBLIC_API_URL
-    value: https://fivo.onrender.com/api/v1
+    value: https://fivo-api.onrender.com/api/v1
 
   # Same Google OAuth client ID the mobile app uses for web sign-in.
   - key: NEXT_PUBLIC_GOOGLE_CLIENT_ID

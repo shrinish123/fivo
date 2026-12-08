@@ -11,14 +11,14 @@ If you add a new service, add a row.
 | Service | Purpose | Dashboard |
 | --- | --- | --- |
 | **Neon** | Postgres + pgvector (production DB) | https://console.neon.tech/app/projects/lucky-glade-55172989 |
-| **Upstash** | Redis (cache + Celery broker) | https://console.upstash.com/redis/b1753e77-912c-4432-825f-c38e1eb58a41?teamid=0 |
+| **Render Key Value** | Redis for model gateway state (`fivo-state`, Singapore, same private network as the API) | https://dashboard.render.com/ — key value: `fivo-state` |
 | **Cloudflare R2** | Object storage (voice clips, receipts) | https://dash.cloudflare.com/ — pick the Fivo account → R2 → buckets |
 
 ## Application hosting
 
 | Service | Purpose | Dashboard |
 | --- | --- | --- |
-| **Render** | Backend (`fivo-api` service, `render.yaml`) | https://dashboard.render.com/ — service: `fivo-api` |
+| **Render** | Backend (`fivo-api` service in Singapore, `render.yaml`), https://fivo-api.onrender.com | https://dashboard.render.com/ — service: `fivo-api` |
 | **Netlify** | Web frontend (`fivoai.netlify.app`) | https://app.netlify.com/sites/fivoai/overview |
 | **Expo EAS** | Mobile builds (Android `.aab`) | https://expo.dev/accounts/shrinish123/projects/fivo |
 
