@@ -69,6 +69,8 @@ export default function LoginScreen() {
               autoComplete="email"
               keyboardType="email-address"
               placeholder="you@example.com"
+              returnKeyType="go"
+              onSubmitEditing={onSubmit}
             />
           </View>
           <View style={[styles.field, { marginTop: spacing.lg }]}>
@@ -78,6 +80,8 @@ export default function LoginScreen() {
               onChangeText={setPassword}
               autoComplete="current-password"
               placeholder="••••••••"
+              returnKeyType="go"
+              onSubmitEditing={onSubmit}
             />
           </View>
 

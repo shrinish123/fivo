@@ -75,8 +75,35 @@ export default function LoansPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
+  // The loan or card the form is changing; null while it is adding one.
+  const [editing, setEditing] = useState<LoanResponse | null>(null);
 
   const isCard = form.kind === "credit_card";
+
+  function closeForm() {
+    setShowForm(false);
+    setEditing(null);
+    setFormError(null);
+    setForm({ ...EMPTY_FORM, next_due_date: todayIso() });
+  }
+
+  function startEdit(loan: LoanResponse) {
+    setEditing(loan);
+    setFormError(null);
+    setForm({
+      kind: loan.kind,
+      name: loan.name,
+      lender_name: loan.lender_name ?? "",
+      amount_due: String(loan.amount_due),
+      min_due: loan.min_due != null ? String(loan.min_due) : "",
+      frequency: loan.frequency,
+      next_due_date: loan.next_due_date,
+      outstanding: loan.outstanding != null ? String(loan.outstanding) : "",
+      installments_left: loan.installments_left != null ? String(loan.installments_left) : "",
+      remind: loan.remind,
+    });
+    setShowForm(true);
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -88,20 +115,24 @@ export default function LoansPage() {
     }
     setSaving(true);
     try {
-      await createLoan({
-        kind: form.kind,
+      const details = {
         name: form.name.trim(),
         lender_name: form.lender_name.trim() || null,
         amount_due: amount,
         min_due: isCard ? optionalNumber(form.min_due) : null,
-        frequency: isCard ? "monthly" : form.frequency,
+        frequency: isCard ? ("monthly" as const) : form.frequency,
         next_due_date: form.next_due_date,
         outstanding: optionalNumber(form.outstanding),
         installments_left: isCard ? null : optionalNumber(form.installments_left),
         remind: form.remind,
-      });
-      setForm({ ...EMPTY_FORM, next_due_date: todayIso() });
-      setShowForm(false);
+      };
+      if (editing) {
+        // A loan stays a loan and a card a card: the kind isn't editable.
+        await updateLoan(editing.id, details);
+      } else {
+        await createLoan({ kind: form.kind, ...details });
+      }
+      closeForm();
       refresh();
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Couldn't save it.");
@@ -133,7 +164,7 @@ export default function LoansPage() {
           <button
             type="button"
             data-testid="loan-add"
-            onClick={() => setShowForm((v) => !v)}
+            onClick={() => (showForm ? closeForm() : setShowForm(true))}
             className={`ui-btn ${showForm ? "ui-btn-secondary" : "ui-btn-primary"}`}
           >
             {showForm ? (
@@ -151,24 +182,28 @@ export default function LoansPage() {
       {showForm && (
         <form onSubmit={onSubmit} data-testid="loan-form" className="ui-panel mb-6">
           <div className="ui-panel-header">
-            <h2 className="ui-panel-title">Add a loan or credit card</h2>
+            <h2 className="ui-panel-title">
+              {editing ? `Edit ${editing.name}` : "Add a loan or credit card"}
+            </h2>
           </div>
           <div className="grid grid-cols-12 gap-4 px-4 py-4">
-            <div className="col-span-12 flex gap-2" role="radiogroup" aria-label="Kind">
-              {(["loan", "credit_card"] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="radio"
-                  aria-checked={form.kind === k}
-                  data-testid={`loan-kind-${k}`}
-                  onClick={() => setForm({ ...form, kind: k })}
-                  className={`ui-btn ui-btn-sm ${form.kind === k ? "ui-btn-primary" : "ui-btn-secondary"}`}
-                >
-                  {k === "loan" ? "Loan / EMI" : "Credit card"}
-                </button>
-              ))}
-            </div>
+            {!editing && (
+              <div className="col-span-12 flex gap-2" role="radiogroup" aria-label="Kind">
+                {(["loan", "credit_card"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={form.kind === k}
+                    data-testid={`loan-kind-${k}`}
+                    onClick={() => setForm({ ...form, kind: k })}
+                    className={`ui-btn ui-btn-sm ${form.kind === k ? "ui-btn-primary" : "ui-btn-secondary"}`}
+                  >
+                    {k === "loan" ? "Loan / EMI" : "Credit card"}
+                  </button>
+                ))}
+              </div>
+            )}
             <Field label="Name" className="col-span-12 sm:col-span-6">
               <input
                 required
@@ -277,7 +312,7 @@ export default function LoansPage() {
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant px-4 py-3">
             {formError && <p className="mr-auto text-[13px] text-error">{formError}</p>}
-            <button type="button" onClick={() => setShowForm(false)} className="ui-btn ui-btn-secondary">
+            <button type="button" onClick={closeForm} className="ui-btn ui-btn-secondary">
               Cancel
             </button>
             <button
@@ -286,7 +321,7 @@ export default function LoansPage() {
               data-testid="loan-save"
               className="ui-btn ui-btn-primary"
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : editing ? "Save changes" : "Save"}
             </button>
           </div>
         </form>
@@ -329,6 +364,7 @@ export default function LoansPage() {
                 key={loan.id}
                 loan={loan}
                 currency={currency}
+                onEdit={() => startEdit(loan)}
                 onPay={(amount) => act(() => payLoan(loan.id, amount ? { amount } : {}))}
                 onToggleRemind={() => act(() => updateLoan(loan.id, { remind: !loan.remind }))}
                 onDelete={() => act(() => deleteLoan(loan.id))}
@@ -361,12 +397,14 @@ export default function LoansPage() {
 function LoanRow({
   loan,
   currency,
+  onEdit,
   onPay,
   onToggleRemind,
   onDelete,
 }: {
   loan: LoanResponse;
   currency: string;
+  onEdit?: () => void;
   onPay?: (amount?: number) => void;
   onToggleRemind?: () => void;
   onDelete: () => void;
@@ -431,6 +469,19 @@ function LoanRow({
               </button>
             )}
           </>
+        )}
+        {onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={`Edit ${loan.name}`}
+            data-testid="loan-edit"
+            className="ui-btn ui-btn-ghost ui-btn-sm"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>
+              edit
+            </span>
+          </button>
         )}
         {onToggleRemind && (
           <button

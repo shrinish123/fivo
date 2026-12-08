@@ -1,6 +1,8 @@
 "use client";
 
+import { useSearchStore } from "@fivo/store";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { BrandMark } from "./brand-mark";
@@ -8,6 +10,10 @@ import { useUser } from "./user-provider";
 import { useVoice } from "./voice-provider";
 
 export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
+  const router = useRouter();
+  const onTransactions = (usePathname() ?? "").startsWith("/app/transactions");
+  const query = useSearchStore((s) => s.query);
+  const setQuery = useSearchStore((s) => s.setQuery);
   const { user, logout } = useUser();
   const { openVoice } = useVoice();
   const fullName = user?.full_name ?? "—";
@@ -44,19 +50,31 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
         </Link>
       </div>
 
-      {/* Search */}
-      <div className="hidden md:block flex-1 max-w-md">
+      {/* Search: filters the Transactions list as you type there; from
+          any other page, Enter goes to it with the search applied. */}
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!onTransactions) router.push("/app/transactions");
+        }}
+        className="hidden md:block flex-1 max-w-md"
+      >
         <div className="relative group">
           <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-muted group-focus-within:text-on-surface transition-colors" aria-hidden>
             search
           </span>
           <input
-            type="text"
-            placeholder="Search transactions, categories, or voice notes..."
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search transactions"
+            placeholder="Search transactions by merchant or note"
+            data-testid="topnav-search"
             className="ui-input !pl-9 text-[13.5px] placeholder:text-on-surface-muted"
           />
         </div>
-      </div>
+      </form>
 
       {/* Right actions */}
       <div className="flex items-center gap-3 md:gap-4">

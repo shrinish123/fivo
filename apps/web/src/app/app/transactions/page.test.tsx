@@ -24,6 +24,7 @@ vi.mock("@/components/user-provider", () => ({
 }));
 
 import { getAccountsSummary, listCategories, listTransactions } from "@fivo/api";
+import { useSearchStore } from "@fivo/store";
 import TransactionsPage from "./page";
 
 const TX = {
@@ -70,5 +71,53 @@ describe("TransactionsPage row menu", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
     expect(screen.getAllByRole("menuitem")).toHaveLength(2);
     expect(await violations(container)).toEqual([]);
+  });
+});
+
+describe("TransactionsPage search", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getAccountsSummary).mockResolvedValue({ currency: "INR" } as never);
+    vi.mocked(listCategories).mockResolvedValue([] as never);
+    vi.mocked(listTransactions).mockResolvedValue({
+      groups: [{ date: "2026-12-08", label: "Today", transactions: [TX] }],
+      pagination: { page: 1, per_page: 50, total_items: 1, total_pages: 1 },
+    } as never);
+    useSearchStore.setState({ query: "" });
+  });
+
+  it("lists what the top bar's search box asks for", async () => {
+    // Typed in the top bar on another page, then Enter.
+    useSearchStore.setState({ query: "Swiggy" });
+
+    render(<TransactionsPage />);
+
+    await waitFor(() =>
+      expect(listTransactions).toHaveBeenCalledWith(expect.objectContaining({ q: "Swiggy" })),
+    );
+  });
+
+  it("searches again as the top bar's text changes, once it settles", async () => {
+    render(<TransactionsPage />);
+    await screen.findByTestId(`tx-menu-${TX.id}`);
+    vi.mocked(listTransactions).mockClear();
+
+    for (const query of ["C", "Ch", "Cha", "Chaayos"]) useSearchStore.setState({ query });
+
+    await waitFor(() =>
+      expect(listTransactions).toHaveBeenCalledWith(expect.objectContaining({ q: "Chaayos" })),
+    );
+    // One request for the word, not one per letter.
+    expect(listTransactions).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the search with the other filters", async () => {
+    useSearchStore.setState({ query: "Swiggy" });
+    render(<TransactionsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /filters/i }));
+
+    fireEvent.click(screen.getByTestId("tx-filter-clear"));
+
+    expect(useSearchStore.getState().query).toBe("");
   });
 });

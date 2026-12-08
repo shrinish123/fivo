@@ -73,8 +73,33 @@ export default function RecurringPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  // The rule the form is changing; null while it is making a new one.
+  const [editing, setEditing] = useState<RecurringResponse | null>(null);
 
   const currency = summary.data?.currency ?? "USD";
+
+  function closeForm() {
+    setShowForm(false);
+    setEditing(null);
+    setSubmitError(null);
+    setForm({ ...EMPTY_FORM, start_date: todayIso() });
+  }
+
+  function startEdit(rule: RecurringResponse) {
+    setEditing(rule);
+    setSubmitError(null);
+    setForm({
+      merchant_name: rule.merchant_name,
+      amount: String(rule.amount),
+      transaction_type: rule.transaction_type === "income" ? "income" : "expense",
+      frequency: rule.frequency as RecurrenceFrequency,
+      interval: String(rule.interval),
+      category_id: rule.category?.id ?? "",
+      description: rule.description ?? "",
+      start_date: rule.start_date,
+    });
+    setShowForm(true);
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -87,21 +112,29 @@ export default function RecurringPage() {
     const interval = Math.max(1, Number.parseInt(form.interval, 10) || 1);
     setSubmitting(true);
     try {
-      await createRecurring({
+      const details = {
         merchant_name: form.merchant_name.trim(),
         amount: amt,
         transaction_type: form.transaction_type,
-        payment_method: "card",
         frequency: form.frequency,
         interval,
         category_id: form.category_id || null,
         description: form.description.trim() || null,
-        start_date: form.start_date,
-      });
+      };
+      if (editing) {
+        // What was already logged stays as it was; the change applies
+        // from the rule's next date on.
+        await updateRecurring(editing.id, details);
+      } else {
+        await createRecurring({
+          ...details,
+          payment_method: "card",
+          start_date: form.start_date,
+        });
+      }
       // Reset with a fresh start_date so the picker shows TODAY, not
       // whatever date the previous form had.
-      setForm({ ...EMPTY_FORM, start_date: todayIso() });
-      setShowForm(false);
+      closeForm();
       refresh();
     } catch (err) {
       setSubmitError(
@@ -112,31 +145,57 @@ export default function RecurringPage() {
     }
   }
 
-  async function togglePause(rule: RecurringResponse) {
+  // What a button on the page just did, or why it couldn't: these
+  // actions used to finish (or fail) without a word.
+  const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
+  const [running, setRunning] = useState(false);
+
+  async function act(fn: () => Promise<unknown>, failed: string, done?: string) {
+    setNotice(null);
     try {
-      await updateRecurring(rule.id, { is_active: !rule.is_active });
+      await fn();
+      if (done) setNotice({ text: done, isError: false });
       refresh();
-    } catch {
-      // surface as inline error below
+    } catch (err) {
+      setNotice({ text: err instanceof ApiError ? err.message : failed, isError: true });
     }
   }
 
-  async function remove(rule: RecurringResponse) {
-    if (!confirm(`Delete the rule for ${rule.merchant_name}?`)) return;
-    try {
-      await deleteRecurring(rule.id);
-      refresh();
-    } catch {
-      // ignore
-    }
-  }
+  const togglePause = (rule: RecurringResponse) =>
+    act(
+      () => updateRecurring(rule.id, { is_active: !rule.is_active }),
+      "Couldn't change that rule.",
+    );
+
+  const remove = (rule: RecurringResponse) =>
+    act(
+      () => deleteRecurring(rule.id),
+      "Couldn't delete that rule.",
+      `Deleted the rule for ${rule.merchant_name}.`,
+    );
 
   async function runNow() {
+    setRunning(true);
+    setNotice(null);
     try {
-      await runDueRecurring();
+      // The server answers "Materialized 2 transaction(s)".
+      const { message } = await runDueRecurring();
+      const added = Number.parseInt(/\d+/.exec(message)?.[0] ?? "0", 10);
+      setNotice({
+        text:
+          added === 0
+            ? "Nothing is due yet. Each rule shows the date it runs next."
+            : `Added ${added} transaction${added === 1 ? "" : "s"} that ${added === 1 ? "was" : "were"} due.`,
+        isError: false,
+      });
       refresh();
-    } catch {
-      // ignore
+    } catch (err) {
+      setNotice({
+        text: err instanceof ApiError ? err.message : "Couldn't run the rules.",
+        isError: true,
+      });
+    } finally {
+      setRunning(false);
     }
   }
 
@@ -158,15 +217,17 @@ export default function RecurringPage() {
             <button
               type="button"
               onClick={runNow}
+              disabled={running}
+              data-testid="recurring-run-due"
               className="ui-btn ui-btn-secondary"
-              title="Materialize any rules whose next occurrence is today or earlier"
+              title="Add the transactions for any rule due today or earlier"
             >
-              Run due now
+              {running ? "Running…" : "Run due now"}
             </button>
             <button
               type="button"
               data-testid="recurring-add"
-              onClick={() => setShowForm((v) => !v)}
+              onClick={() => (showForm ? closeForm() : setShowForm(true))}
               className={`ui-btn ${showForm ? "ui-btn-secondary" : "ui-btn-primary"}`}
             >
               {showForm ? (
@@ -189,10 +250,12 @@ export default function RecurringPage() {
           className="ui-panel mb-6"
         >
           <div className="ui-panel-header">
-            <h2 className="ui-panel-title">New recurring rule</h2>
+            <h2 className="ui-panel-title">
+              {editing ? `Edit ${editing.merchant_name}` : "New recurring rule"}
+            </h2>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={closeForm}
               aria-label="Close"
               className="ui-btn ui-btn-ghost ui-btn-sm"
             >
@@ -292,32 +355,39 @@ export default function RecurringPage() {
               />
             </Field>
 
-            <Field label="Start date" className="col-span-12 sm:col-span-6">
-              <input
-                type="date"
-                value={form.start_date}
-                min={todayIso()}
-                onChange={(e) =>
-                  setForm({ ...form, start_date: e.target.value || todayIso() })
-                }
-                className="ui-input ui-num"
-              />
-              <p className="ui-meta mt-1 text-[12px]">
-                Today logs the first occurrence now. Pick a future date to skip
-                today and start firing later.
+            {editing ? (
+              // A rule's dates are its history; they aren't edited here.
+              <p
+                data-testid="recurring-edit-note"
+                className="ui-meta col-span-12 self-end text-[12px] sm:col-span-6"
+              >
+                Next on <span className="ui-num">{editing.next_run_date}</span>. Changes apply
+                from then on; what is already logged stays as it is.
               </p>
-            </Field>
+            ) : (
+              <Field label="Start date" className="col-span-12 sm:col-span-6">
+                <input
+                  type="date"
+                  value={form.start_date}
+                  min={todayIso()}
+                  onChange={(e) =>
+                    setForm({ ...form, start_date: e.target.value || todayIso() })
+                  }
+                  className="ui-input ui-num"
+                />
+                <p className="ui-meta mt-1 text-[12px]">
+                  Today logs the first occurrence now. Pick a future date to skip
+                  today and start firing later.
+                </p>
+              </Field>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant px-4 py-3">
             {submitError && (
               <p className="mr-auto text-[13px] text-error">{submitError}</p>
             )}
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="ui-btn ui-btn-secondary"
-            >
+            <button type="button" onClick={closeForm} className="ui-btn ui-btn-secondary">
               Cancel
             </button>
             <button
@@ -325,10 +395,20 @@ export default function RecurringPage() {
               disabled={submitting}
               className="ui-btn ui-btn-primary"
             >
-              {submitting ? "Saving…" : "Save rule"}
+              {submitting ? "Saving…" : editing ? "Save changes" : "Save rule"}
             </button>
           </div>
         </form>
+      )}
+
+      {notice && (
+        <p
+          role="status"
+          data-testid="recurring-notice"
+          className={`mb-3 text-[13px] ${notice.isError ? "text-error" : "text-on-surface-variant"}`}
+        >
+          {notice.text}
+        </p>
       )}
 
       <section className="ui-panel">
@@ -350,6 +430,7 @@ export default function RecurringPage() {
                 key={r.id}
                 rule={r}
                 currency={currency}
+                onEdit={() => startEdit(r)}
                 onTogglePause={() => togglePause(r)}
                 onDelete={() => remove(r)}
               />
@@ -368,6 +449,7 @@ export default function RecurringPage() {
                   key={r.id}
                   rule={r}
                   currency={currency}
+                  onEdit={() => startEdit(r)}
                   onTogglePause={() => togglePause(r)}
                   onDelete={() => remove(r)}
                 />
@@ -415,14 +497,18 @@ function EmptyState() {
 function RuleRow({
   rule,
   currency,
+  onEdit,
   onTogglePause,
   onDelete,
 }: {
   rule: RecurringResponse;
   currency: string;
+  onEdit: () => void;
   onTogglePause: () => void;
   onDelete: () => void;
 }) {
+  // Deleting asks once more, in the row itself.
+  const [confirmDelete, setConfirmDelete] = useState(false);
   return (
     <li data-testid="recurring-row" className="ui-row">
       <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden>
@@ -454,19 +540,48 @@ function RuleRow({
       <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
+          onClick={onEdit}
+          data-testid="recurring-edit"
+          className="ui-btn ui-btn-secondary ui-btn-sm"
+        >
+          Edit
+        </button>
+        <button
+          type="button"
           onClick={onTogglePause}
           className="ui-btn ui-btn-secondary ui-btn-sm"
           title={rule.is_active ? "Pause" : "Resume"}
         >
           {rule.is_active ? "Pause" : "Resume"}
         </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          className="ui-btn ui-btn-danger ui-btn-sm"
-        >
-          Delete
-        </button>
+        {confirmDelete ? (
+          <>
+            <button
+              type="button"
+              onClick={onDelete}
+              data-testid="recurring-delete-confirm"
+              className="ui-btn ui-btn-danger ui-btn-sm"
+            >
+              Delete rule
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(false)}
+              className="ui-btn ui-btn-secondary ui-btn-sm"
+            >
+              Keep
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            data-testid="recurring-delete"
+            className="ui-btn ui-btn-danger ui-btn-sm"
+          >
+            Delete
+          </button>
+        )}
       </div>
     </li>
   );
