@@ -10,7 +10,7 @@ If you add a new service, add a row.
 
 | Service | Purpose | Dashboard |
 | --- | --- | --- |
-| **Neon** | Postgres + pgvector (production DB) | https://console.neon.tech/app/projects/lucky-glade-55172989 |
+| **Neon** | Postgres + pgvector (production DB, project `fivo-singapore` in aws-ap-southeast-1) | https://console.neon.tech/app/projects/little-cake-62142485 |
 | **Render Key Value** | Redis for model gateway state (`fivo-state`, Singapore, same private network as the API) | https://dashboard.render.com/ — key value: `fivo-state` |
 | **Cloudflare R2** | Object storage (voice clips, receipts) | https://dash.cloudflare.com/ — pick the Fivo account → R2 → buckets |
 
