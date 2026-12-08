@@ -178,7 +178,7 @@ export function DailyCallSection() {
               the same conversations in your browser.
             </p>
             <Link href="/talk" className="ui-btn ui-btn-primary">
-              <span className="material-symbols-outlined">call</span>
+              <span className="material-symbols-outlined" aria-hidden>call</span>
               Talk to Fivo
             </Link>
           </div>

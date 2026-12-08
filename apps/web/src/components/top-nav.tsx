@@ -37,7 +37,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
           data-testid="topnav-menu"
           className="text-on-surface-variant hover:text-on-surface"
         >
-          <span className="material-symbols-outlined">menu</span>
+          <span className="material-symbols-outlined" aria-hidden>menu</span>
         </button>
         <Link href="/app" aria-label="Fivo home">
           <BrandMark size={22} />
@@ -47,7 +47,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
       {/* Search */}
       <div className="hidden md:block flex-1 max-w-md">
         <div className="relative group">
-          <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-muted group-focus-within:text-on-surface transition-colors">
+          <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-muted group-focus-within:text-on-surface transition-colors" aria-hidden>
             search
           </span>
           <input
@@ -66,7 +66,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
               Demo
             </span>
             <Link href="/talk" className="ui-btn ui-btn-primary ui-btn-sm hidden md:inline-flex">
-              <span className="material-symbols-outlined">call</span>
+              <span className="material-symbols-outlined" aria-hidden>call</span>
               Talk to Fivo
             </Link>
           </span>
@@ -77,7 +77,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
           aria-label="Ask Fivo"
           className="flex size-8 items-center justify-center rounded-md bg-primary text-on-primary md:hidden"
         >
-          <span className="material-symbols-outlined !text-[18px]">mic</span>
+          <span className="material-symbols-outlined !text-[18px]" aria-hidden>mic</span>
         </button>
 
         {/* Notifications */}
@@ -88,7 +88,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
             data-testid="topnav-notifications"
             className="relative text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer"
           >
-            <span className="material-symbols-outlined">notifications</span>
+            <span className="material-symbols-outlined" aria-hidden>notifications</span>
           </button>
           {notifOpen && (
             <div
@@ -117,18 +117,20 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
           data-testid="topnav-settings"
           className="text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer"
         >
-          <span className="material-symbols-outlined">settings</span>
+          <span className="material-symbols-outlined" aria-hidden>settings</span>
         </Link>
 
         <div className="hidden md:block h-6 w-px bg-outline-variant" />
 
         {/* Profile */}
+        {/* Named by what it shows (the user's name) plus "Open profile",
+            so someone using voice control can say the name they see. */}
         <Link
           href="/app/profile"
-          aria-label="Open profile"
           data-testid="topnav-profile"
           className="flex items-center gap-3 md:pl-2 group cursor-pointer"
         >
+          <span className="sr-only">Open profile:</span>
           <div className="hidden md:block text-right">
             <p className="text-sm font-medium text-on-surface group-hover:opacity-70 transition-opacity">
               {fullName}
@@ -137,7 +139,10 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
               {tierLabel}
             </p>
           </div>
-          <div className="w-8 h-8 rounded-full bg-primary-container border border-outline-variant flex items-center justify-center">
+          <div
+            className="w-8 h-8 rounded-full bg-primary-container border border-outline-variant flex items-center justify-center"
+            aria-hidden
+          >
             <span className="text-on-primary-container font-headline font-semibold text-xs">
               {user?.first_name?.[0]?.toUpperCase() ?? ""}
               {user?.last_name?.[0]?.toUpperCase() ?? ""}
@@ -152,7 +157,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
           data-testid="topnav-logout"
           className="hidden md:block text-on-surface-muted hover:text-error transition-colors cursor-pointer"
         >
-          <span className="material-symbols-outlined">logout</span>
+          <span className="material-symbols-outlined" aria-hidden>logout</span>
         </button>
       </div>
     </header>

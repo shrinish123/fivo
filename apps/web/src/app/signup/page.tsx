@@ -1,8 +1,8 @@
 "use client";
 
 import { ApiError, isAuthenticated, signup } from "@fivo/api";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 
 import {
   AuthError,
@@ -11,6 +11,7 @@ import {
   AuthSubmit,
 } from "@/components/auth-shell";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
+import { clearAccountState } from "@/lib/account-state";
 
 function GoogleDivider() {
   return (
@@ -25,7 +26,18 @@ function GoogleDivider() {
 }
 
 export default function SignupPage() {
+  // useSearchParams needs a Suspense boundary above it to prerender.
+  return (
+    <Suspense>
+      <SignupForm />
+    </Suspense>
+  );
+}
+
+function SignupForm() {
   const router = useRouter();
+  // "Create your account" on the demo card leads here with ?from=demo.
+  const fromDemo = useSearchParams().get("from") === "demo";
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -34,8 +46,11 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isAuthenticated()) router.replace("/app");
-  }, [router]);
+    // Someone signed in has no use for this page, except a visitor in the
+    // demo: they are signed in to a sample account and came here from it
+    // to make a real one.
+    if (isAuthenticated() && !fromDemo) router.replace("/app");
+  }, [router, fromDemo]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,6 +64,7 @@ export default function SignupPage() {
         last_name: lastName,
         preferred_currency: "USD",
       });
+      clearAccountState();
       router.replace("/app");
     } catch (err) {
       if (err instanceof ApiError) setError(err.message);
@@ -60,7 +76,11 @@ export default function SignupPage() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Start tracking your finances with voice in seconds."
+      subtitle={
+        fromDemo
+          ? "A new account of your own. It starts empty: the demo's sample data stays in the demo."
+          : "Start tracking your finances with voice in seconds."
+      }
       alt={{
         prompt: "Already have an account?",
         linkText: "Sign in",

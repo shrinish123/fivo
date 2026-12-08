@@ -84,7 +84,7 @@ export function NextDuesCard({ refreshKey = 0 }: { refreshKey?: number }) {
       <ul className="ui-list">
         {dues.slice(0, 3).map((loan) => (
           <li key={loan.id} className="ui-row">
-            <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+            <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden>
               {loan.kind === "credit_card" ? "credit_card" : "account_balance"}
             </span>
             <div className="min-w-0 flex-1">

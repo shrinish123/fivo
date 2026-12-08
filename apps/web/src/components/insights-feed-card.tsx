@@ -82,7 +82,7 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
         <ul className="ui-list">
           {items.map((i) => (
             <li key={i.id} data-testid="insight-feed-item" className="ui-row items-start">
-              <span className="material-symbols-outlined mt-px text-[18px] text-on-surface-variant">
+              <span className="material-symbols-outlined mt-px text-[18px] text-on-surface-variant" aria-hidden>
                 {ICON_FOR_TYPE[i.insight_type] ?? "lightbulb"}
               </span>
               <div className="min-w-0">

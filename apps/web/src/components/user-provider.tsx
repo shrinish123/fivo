@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 
+import { clearAccountState } from "@/lib/account-state";
+
 interface UserContextValue {
   user: UserResponse | null;
   loading: boolean;
@@ -46,6 +48,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       if (isAuthFailure(err)) {
         apiLogout();
+        clearAccountState();
         router.replace("/login");
       }
     }
@@ -67,6 +70,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         // a backend restart used to log people out mid-task.
         if (isAuthFailure(err)) {
           apiLogout();
+          clearAccountState();
           router.replace("/login");
         }
       });
@@ -77,6 +81,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     apiLogout();
+    clearAccountState();
     router.replace("/login");
   }, [router]);
 

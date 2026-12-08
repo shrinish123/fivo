@@ -58,7 +58,7 @@ export function SideNav({ open, onClose }: { open: boolean; onClose: () => void 
             aria-label="Close menu"
             className="text-on-surface-variant hover:text-on-surface md:hidden"
           >
-            <span className="material-symbols-outlined">close</span>
+            <span className="material-symbols-outlined" aria-hidden>close</span>
           </button>
         </div>
 
@@ -77,7 +77,7 @@ export function SideNav({ open, onClose }: { open: boolean; onClose: () => void 
                     : "text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface"
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                <span className="material-symbols-outlined text-[18px]" aria-hidden>{item.icon}</span>
                 {item.label}
               </Link>
             );
@@ -94,7 +94,7 @@ export function SideNav({ open, onClose }: { open: boolean; onClose: () => void 
         >
           Ask Fivo
           <span className="flex size-6 items-center justify-center rounded bg-primary text-on-primary">
-            <span className="material-symbols-outlined !text-[15px]">mic</span>
+            <span className="material-symbols-outlined !text-[15px]" aria-hidden>mic</span>
           </span>
         </button>
       </aside>

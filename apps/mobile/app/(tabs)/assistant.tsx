@@ -668,7 +668,8 @@ function Inline({ value }: { value: string }) {
             {part.slice(2, -2)}
           </Text>
         ) : (
-          part
+          // A marker with no partner yet (mid-stream) is never shown.
+          part.replaceAll("**", "")
         ),
       )}
     </>

@@ -140,7 +140,7 @@ export default function LoansPage() {
               "Cancel"
             ) : (
               <>
-                <span className="material-symbols-outlined">add</span>
+                <span className="material-symbols-outlined" aria-hidden>add</span>
                 Add loan or card
               </>
             )}
@@ -385,7 +385,7 @@ function LoanRow({
 
   return (
     <li data-testid="loan-row" className="ui-row flex-wrap">
-      <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+      <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden>
         {isCard ? "credit_card" : "account_balance"}
       </span>
       <div className="min-w-0 flex-1">
@@ -396,7 +396,7 @@ function LoanRow({
         <p className="ui-meta mt-0.5 truncate">{details.join(" · ")}</p>
         {loan.promise && (
           <p data-testid="loan-promise" className="ui-meta mt-0.5 text-on-surface">
-            <span className="material-symbols-outlined mr-1 align-[-3px] text-[15px]">call</span>
+            <span className="material-symbols-outlined mr-1 align-[-3px] text-[15px]" aria-hidden>call</span>
             {promiseLine(loan.promise, currency)}
           </p>
         )}
@@ -441,7 +441,7 @@ function LoanRow({
             title={loan.remind ? "Reminder call on" : "Reminder call off"}
             className="ui-btn ui-btn-ghost ui-btn-sm"
           >
-            <span className="material-symbols-outlined text-[18px]">
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>
               {loan.remind ? "notifications_active" : "notifications_off"}
             </span>
           </button>
@@ -466,7 +466,7 @@ function LoanRow({
             aria-label={`Delete ${loan.name}`}
             className="ui-btn ui-btn-ghost ui-btn-sm"
           >
-            <span className="material-symbols-outlined text-[18px]">delete</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>delete</span>
           </button>
         )}
       </div>

@@ -24,7 +24,7 @@ export function CallBadge({
       title="Logged on a Fivo phone call — open the call"
       className={`ui-chip normal-case tracking-normal transition-colors hover:border-outline hover:text-on-surface ${className}`}
     >
-      <span className="material-symbols-outlined">call</span>
+      <span className="material-symbols-outlined" aria-hidden>call</span>
       Call
     </Link>
   );

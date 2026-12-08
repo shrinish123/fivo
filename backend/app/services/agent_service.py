@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import core, surfaces, tool_registry
@@ -52,9 +52,17 @@ async def create_session(
 
 
 async def list_agent_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[ChatSession]:
+    """The user's Assistant conversations, newest first. A phone call
+    keeps its turns in a session too; those belong to Calls, not here, or
+    the Assistant would open on last night's call."""
+    from app.models.voice_call import VoiceCall
+
     result = await session.execute(
         select(ChatSession)
-        .where(ChatSession.user_id == user_id)
+        .where(
+            ChatSession.user_id == user_id,
+            ~exists().where(VoiceCall.session_id == ChatSession.id),
+        )
         .order_by(desc(ChatSession.updated_at))
     )
     return list(result.scalars().all())

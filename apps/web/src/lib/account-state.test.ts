@@ -1,0 +1,33 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@fivo/api", () => ({
+  streamAgentTurn: vi.fn(),
+  listAgentSessions: vi.fn(async () => []),
+  listAgentMessages: vi.fn(),
+  commitAgentProposal: vi.fn(),
+  cancelAgentProposal: vi.fn(),
+}));
+
+import { useAgentStore } from "@fivo/store";
+
+import { clearAccountState } from "./account-state";
+
+describe("clearAccountState", () => {
+  it("leaves nothing of the last account's conversation behind", () => {
+    useAgentStore.setState({
+      sessionId: "00000000-0000-0000-0000-000000000001",
+      sessions: [{ id: "s1", title: "Budget questions" }] as never,
+      messages: [{ id: "m1", role: "user", content: "what do I owe?" }] as never,
+    });
+
+    clearAccountState();
+
+    const { sessionId, sessions, messages, currentTurn } = useAgentStore.getState();
+    expect({ sessionId, sessions, messages, currentTurn }).toEqual({
+      sessionId: null,
+      sessions: [],
+      messages: [],
+      currentTurn: null,
+    });
+  });
+});

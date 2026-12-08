@@ -17,6 +17,7 @@ import { BudgetConfirm } from "@/components/agent/budget-confirm";
 import { ChartCard } from "@/components/agent/chart-card";
 import { DistributeConfirm } from "@/components/agent/distribute-confirm";
 import { RecurringConfirm } from "@/components/agent/recurring-confirm";
+import { ReplyText } from "@/components/agent/reply-text";
 import { TransactionConfirm } from "@/components/agent/transaction-confirm";
 import { Workspace } from "@/components/agent/workspace";
 import { BrandMark } from "@/components/brand-mark";
@@ -142,6 +143,7 @@ function AgentHeader({
           onClick={() => setHistoryOpen((v) => !v)}
           disabled={sessions.length === 0}
           aria-label="Past sessions"
+          aria-haspopup="menu"
           aria-expanded={historyOpen}
           className="ui-btn ui-btn-ghost w-8 px-0"
         >
@@ -168,9 +170,9 @@ function AgentHeader({
             {sessions.length === 0 ? (
               <p className="ui-meta px-4 py-3">No past chats yet.</p>
             ) : (
-              <ul className="ui-list">
+              <ul className="ui-list" role="none">
                 {sessions.map((s) => (
-                  <li key={s.id}>
+                  <li key={s.id} role="none">
                     <button
                       type="button"
                       role="menuitem"
@@ -563,51 +565,6 @@ function friendlyErrorMessage(code: string): string {
     default:
       return "Something went wrong. Please try again.";
   }
-}
-
-// Agent replies are plain text, but the reply prompt asks for "- item"
-// lines when listing several things: render those as a real list so a
-// five-transaction answer doesn't read as a wall of dashes.
-function ReplyText({ text, streaming = false }: { text: string; streaming?: boolean }) {
-  const blocks: Array<{ kind: "p"; text: string } | { kind: "ul"; items: string[] }> = [];
-  for (const raw of text.split("\n")) {
-    const line = raw.trimEnd();
-    const bullet = /^\s*[-•*]\s+(.*)$/.exec(line);
-    const last = blocks[blocks.length - 1];
-    if (bullet) {
-      if (last?.kind === "ul") last.items.push(bullet[1]);
-      else blocks.push({ kind: "ul", items: [bullet[1]] });
-    } else if (line.trim() === "") {
-      continue;
-    } else if (last?.kind === "p") {
-      last.text += `\n${line}`;
-    } else {
-      blocks.push({ kind: "p", text: line });
-    }
-  }
-  return (
-    <div className="flex flex-col gap-2 text-[14.5px] leading-7 text-on-surface">
-      {blocks.map((b, i) =>
-        b.kind === "p" ? (
-          <p key={i} className="whitespace-pre-wrap">
-            {b.text}
-          </p>
-        ) : (
-          <ul key={i} className="ml-1 flex flex-col">
-            {b.items.map((item, j) => (
-              <li key={j} className="flex gap-2.5">
-                <span className="mt-[11px] size-1 shrink-0 rounded-full bg-on-surface-variant" aria-hidden />
-                <span className="ui-num">{item}</span>
-              </li>
-            ))}
-          </ul>
-        ),
-      )}
-      {streaming ? (
-        <span className="inline-block h-4 w-1.5 animate-pulse bg-on-surface-variant" aria-hidden />
-      ) : null}
-    </div>
-  );
 }
 
 function AgentAvatar() {
