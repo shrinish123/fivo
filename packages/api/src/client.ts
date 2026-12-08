@@ -831,10 +831,10 @@ export function payLoan(
   return request(`/loans/${id}/pay`, { method: "POST", body: payload, schema: loanResponse });
 }
 
-export async function runDueRecurring(): Promise<{ message: string }> {
+export async function runDueRecurring(): Promise<{ message: string; created: number }> {
   return request("/recurring/run-due", {
     method: "POST",
-    schema: z.object({ message: z.string() }),
+    schema: z.object({ message: z.string(), created: z.number().int() }),
   });
 }
 

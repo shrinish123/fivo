@@ -82,17 +82,11 @@ describe("LoansPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
+    // Only what was changed is sent.
     await waitFor(() =>
       expect(updateLoan).toHaveBeenCalledWith(BIKE.id, {
-        name: "Bike loan",
-        lender_name: "Shakti Finance",
         amount_due: 1350,
-        min_due: null,
-        frequency: "monthly",
         next_due_date: "2026-12-25",
-        outstanding: 14400,
-        installments_left: 12,
-        remind: true,
       }),
     );
     expect(createLoan).not.toHaveBeenCalled();
@@ -108,12 +102,31 @@ describe("LoansPage", () => {
     fireEvent.change(screen.getByTestId("loan-min-due"), { target: { value: "500" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() =>
-      expect(updateLoan).toHaveBeenCalledWith(
-        CARD.id,
-        expect.objectContaining({ min_due: 500, installments_left: null, amount_due: 8400 }),
-      ),
-    );
+    await waitFor(() => expect(updateLoan).toHaveBeenCalledWith(CARD.id, { min_due: 500 }));
+  });
+
+  it("does not send back the due date it opened with", async () => {
+    // A rename must not touch the due date, the amount owed or the EMIs
+    // left: a payment recorded while the form was open (on a call, say)
+    // would be undone.
+    render(<LoansPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Bike loan" }));
+    fireEvent.change(screen.getByTestId("loan-name"), { target: { value: "Scooter loan" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(updateLoan).toHaveBeenCalledWith(BIKE.id, { name: "Scooter loan" }));
+  });
+
+  it("leaves the loan being edited alone until the form is closed", async () => {
+    render(<LoansPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Bike loan" }));
+    const rows = screen.getAllByTestId("loan-row");
+
+    // The bike loan's own buttons wait; the card's still work.
+    expect(within(rows[0]).getByTestId("loan-pay")).toBeDisabled();
+    expect(within(rows[0]).getByRole("button", { name: "Delete Bike loan" })).toBeDisabled();
+    expect(within(rows[1]).getByTestId("loan-pay")).toBeEnabled();
   });
 
   it("goes back to an empty add form after an edit is cancelled", async () => {

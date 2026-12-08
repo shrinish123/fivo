@@ -12,7 +12,7 @@ import {
   type RecurrenceFrequency,
   type RecurringResponse,
 } from "@fivo/api";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { useVoice } from "@/components/voice-provider";
@@ -78,6 +78,15 @@ export default function RecurringPage() {
 
   const currency = summary.data?.currency ?? "USD";
 
+  // Edit can be clicked far down the list; the form is at the top.
+  const formRef = useRef<HTMLFormElement>(null);
+  const editingId = editing?.id;
+  useEffect(() => {
+    if (!editingId) return;
+    formRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    formRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  }, [editingId]);
+
   function closeForm() {
     setShowForm(false);
     setEditing(null);
@@ -122,9 +131,23 @@ export default function RecurringPage() {
         description: form.description.trim() || null,
       };
       if (editing) {
-        // What was already logged stays as it was; the change applies
-        // from the rule's next date on.
-        await updateRecurring(editing.id, details);
+        // Only what was changed is sent: what was already logged stays
+        // as it was, and the change applies from the rule's next date on.
+        const before = {
+          merchant_name: editing.merchant_name,
+          amount: Number(editing.amount),
+          transaction_type: editing.transaction_type,
+          frequency: editing.frequency,
+          interval: editing.interval,
+          category_id: editing.category?.id ?? null,
+          description: editing.description ?? null,
+        };
+        const changes = Object.fromEntries(
+          Object.entries(details).filter(
+            ([field, value]) => value !== before[field as keyof typeof before],
+          ),
+        );
+        if (Object.keys(changes).length > 0) await updateRecurring(editing.id, changes);
       } else {
         await createRecurring({
           ...details,
@@ -149,8 +172,18 @@ export default function RecurringPage() {
   // actions used to finish (or fail) without a word.
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
   const [running, setRunning] = useState(false);
+  // The rule a button is acting on right now; its buttons wait, so a
+  // second click can't send the same change twice.
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  async function act(fn: () => Promise<unknown>, failed: string, done?: string) {
+  async function act(
+    rule: RecurringResponse,
+    fn: () => Promise<unknown>,
+    failed: string,
+    done?: string,
+  ) {
+    if (busyId) return;
+    setBusyId(rule.id);
     setNotice(null);
     try {
       await fn();
@@ -158,17 +191,21 @@ export default function RecurringPage() {
       refresh();
     } catch (err) {
       setNotice({ text: err instanceof ApiError ? err.message : failed, isError: true });
+    } finally {
+      setBusyId(null);
     }
   }
 
   const togglePause = (rule: RecurringResponse) =>
     act(
+      rule,
       () => updateRecurring(rule.id, { is_active: !rule.is_active }),
       "Couldn't change that rule.",
     );
 
   const remove = (rule: RecurringResponse) =>
     act(
+      rule,
       () => deleteRecurring(rule.id),
       "Couldn't delete that rule.",
       `Deleted the rule for ${rule.merchant_name}.`,
@@ -178,9 +215,7 @@ export default function RecurringPage() {
     setRunning(true);
     setNotice(null);
     try {
-      // The server answers "Materialized 2 transaction(s)".
-      const { message } = await runDueRecurring();
-      const added = Number.parseInt(/\d+/.exec(message)?.[0] ?? "0", 10);
+      const { created: added } = await runDueRecurring();
       setNotice({
         text:
           added === 0
@@ -245,6 +280,7 @@ export default function RecurringPage() {
 
       {showForm && (
         <form
+          ref={formRef}
           onSubmit={onSubmit}
           data-testid="recurring-form"
           className="ui-panel mb-6"
@@ -430,6 +466,7 @@ export default function RecurringPage() {
                 key={r.id}
                 rule={r}
                 currency={currency}
+                locked={busyId === r.id || editing?.id === r.id}
                 onEdit={() => startEdit(r)}
                 onTogglePause={() => togglePause(r)}
                 onDelete={() => remove(r)}
@@ -449,6 +486,7 @@ export default function RecurringPage() {
                   key={r.id}
                   rule={r}
                   currency={currency}
+                  locked={busyId === r.id || editing?.id === r.id}
                   onEdit={() => startEdit(r)}
                   onTogglePause={() => togglePause(r)}
                   onDelete={() => remove(r)}
@@ -497,12 +535,15 @@ function EmptyState() {
 function RuleRow({
   rule,
   currency,
+  locked,
   onEdit,
   onTogglePause,
   onDelete,
 }: {
   rule: RecurringResponse;
   currency: string;
+  /** Its buttons wait: an action on it is under way, or it is open in the form. */
+  locked: boolean;
   onEdit: () => void;
   onTogglePause: () => void;
   onDelete: () => void;
@@ -510,7 +551,8 @@ function RuleRow({
   // Deleting asks once more, in the row itself.
   const [confirmDelete, setConfirmDelete] = useState(false);
   return (
-    <li data-testid="recurring-row" className="ui-row">
+    // Wraps: three buttons beside a name and an amount don't fit a phone.
+    <li data-testid="recurring-row" className="ui-row flex-wrap">
       <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden>
         {rule.transaction_type === "income" ? "payments" : "subscriptions"}
       </span>
@@ -540,6 +582,7 @@ function RuleRow({
       <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
+          disabled={locked}
           onClick={onEdit}
           data-testid="recurring-edit"
           className="ui-btn ui-btn-secondary ui-btn-sm"
@@ -548,6 +591,7 @@ function RuleRow({
         </button>
         <button
           type="button"
+          disabled={locked}
           onClick={onTogglePause}
           className="ui-btn ui-btn-secondary ui-btn-sm"
           title={rule.is_active ? "Pause" : "Resume"}
@@ -558,6 +602,7 @@ function RuleRow({
           <>
             <button
               type="button"
+              disabled={locked}
               onClick={onDelete}
               data-testid="recurring-delete-confirm"
               className="ui-btn ui-btn-danger ui-btn-sm"
@@ -566,6 +611,7 @@ function RuleRow({
             </button>
             <button
               type="button"
+              disabled={locked}
               onClick={() => setConfirmDelete(false)}
               className="ui-btn ui-btn-secondary ui-btn-sm"
             >
@@ -575,6 +621,7 @@ function RuleRow({
         ) : (
           <button
             type="button"
+            disabled={locked}
             onClick={() => setConfirmDelete(true)}
             data-testid="recurring-delete"
             className="ui-btn ui-btn-danger ui-btn-sm"

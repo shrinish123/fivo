@@ -55,13 +55,18 @@ async def delete_rule(
     return MessageResponse(message="Recurring rule deleted")
 
 
-@router.post("/run-due", response_model=MessageResponse)
+class RunDueResponse(MessageResponse):
+    # How many transactions were added, for the page to say so.
+    created: int
+
+
+@router.post("/run-due", response_model=RunDueResponse)
 async def run_due(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
-) -> MessageResponse:
+) -> RunDueResponse:
     """Manually trigger materialization for the current user. The same logic
     runs lazily on dashboard/transactions reads, but this is exposed for
     debugging and for the recurring-management UI's 'Run now' button."""
     created = await recurring_service.materialize_due(session, user.id)
-    return MessageResponse(message=f"Materialized {created} transaction(s)")
+    return RunDueResponse(message=f"Materialized {created} transaction(s)", created=created)

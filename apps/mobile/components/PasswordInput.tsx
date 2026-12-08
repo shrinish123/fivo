@@ -1,5 +1,5 @@
 import { SymbolView } from "expo-symbols";
-import { forwardRef, useMemo, useState } from "react";
+import { forwardRef, useMemo, useState, type Ref } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -62,6 +62,8 @@ export const TextField = forwardRef<TextInput, TextInputProps>(
 interface Props extends Omit<TextInputProps, "secureTextEntry"> {
   /** Used by accessibility tooling and for testing — defaults to "Password". */
   fieldLabel?: string;
+  /** The input itself, so a form can move focus here from the field before. */
+  inputRef?: Ref<TextInput>;
 }
 
 /**
@@ -71,6 +73,7 @@ interface Props extends Omit<TextInputProps, "secureTextEntry"> {
 export function PasswordInput({
   fieldLabel = "Password",
   style,
+  inputRef,
   ...rest
 }: Props) {
   const { colors } = useTheme();
@@ -79,6 +82,7 @@ export function PasswordInput({
     <View style={styles.wrap}>
       <TextField
         {...rest}
+        ref={inputRef}
         secureTextEntry={hidden}
         style={[styles.input, style]}
       />

@@ -111,6 +111,19 @@ describe("TransactionsPage search", () => {
     expect(listTransactions).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a search that is on, and lets it be cleared, whatever is open", async () => {
+    // On a phone the top bar's box is hidden and the Filters panel may be
+    // closed: the list must still say why it is short.
+    useSearchStore.setState({ query: "Swiggy" });
+    render(<TransactionsPage />);
+
+    expect((await screen.findByTestId("tx-search-chip")).textContent).toContain("Swiggy");
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(useSearchStore.getState().query).toBe("");
+    expect(screen.queryByTestId("tx-search-chip")).toBeNull();
+  });
+
   it("clears the search with the other filters", async () => {
     useSearchStore.setState({ query: "Swiggy" });
     render(<TransactionsPage />);

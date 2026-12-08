@@ -11,7 +11,7 @@ import {
   type LoanKind,
   type LoanResponse,
 } from "@fivo/api";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { DueChip, shortDate } from "@/components/next-dues-card";
 import { PageHeader } from "@/components/page-header";
@@ -127,8 +127,27 @@ export default function LoansPage() {
         remind: form.remind,
       };
       if (editing) {
-        // A loan stays a loan and a card a card: the kind isn't editable.
-        await updateLoan(editing.id, details);
+        // Only what was changed is sent. The row stays live while the
+        // form is open elsewhere (a call can mark it paid), and sending
+        // back the due date the form opened with would undo that.
+        // (A loan stays a loan and a card a card: the kind isn't editable.)
+        const before: typeof details = {
+          name: editing.name,
+          lender_name: editing.lender_name,
+          amount_due: editing.amount_due,
+          min_due: editing.min_due,
+          frequency: editing.frequency,
+          next_due_date: editing.next_due_date,
+          outstanding: editing.outstanding,
+          installments_left: editing.installments_left,
+          remind: editing.remind,
+        };
+        const changes = Object.fromEntries(
+          Object.entries(details).filter(
+            ([field, value]) => value !== before[field as keyof typeof details],
+          ),
+        );
+        if (Object.keys(changes).length > 0) await updateLoan(editing.id, changes);
       } else {
         await createLoan({ kind: form.kind, ...details });
       }
@@ -141,15 +160,32 @@ export default function LoansPage() {
     }
   }
 
-  async function act(fn: () => Promise<unknown>) {
+  // The loan a button is acting on right now; its buttons wait, so a
+  // second click can't send the same change twice.
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function act(loan: LoanResponse, fn: () => Promise<unknown>) {
+    if (busyId) return;
+    setBusyId(loan.id);
     setRowError(null);
     try {
       await fn();
       refresh();
     } catch (err) {
       setRowError(err instanceof ApiError ? err.message : "Something went wrong.");
+    } finally {
+      setBusyId(null);
     }
   }
+
+  // Edit can be clicked far down the list; the form is at the top.
+  const formRef = useRef<HTMLFormElement>(null);
+  const editingId = editing?.id;
+  useEffect(() => {
+    if (!editingId) return;
+    formRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    formRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  }, [editingId]);
 
   const active = loans.data?.filter((l) => l.is_active) ?? [];
   const closed = loans.data?.filter((l) => !l.is_active) ?? [];
@@ -180,7 +216,12 @@ export default function LoansPage() {
       />
 
       {showForm && (
-        <form onSubmit={onSubmit} data-testid="loan-form" className="ui-panel mb-6">
+        <form
+          ref={formRef}
+          onSubmit={onSubmit}
+          data-testid="loan-form"
+          className="ui-panel mb-6"
+        >
           <div className="ui-panel-header">
             <h2 className="ui-panel-title">
               {editing ? `Edit ${editing.name}` : "Add a loan or credit card"}
@@ -364,10 +405,11 @@ export default function LoansPage() {
                 key={loan.id}
                 loan={loan}
                 currency={currency}
+                locked={busyId === loan.id || editing?.id === loan.id}
                 onEdit={() => startEdit(loan)}
-                onPay={(amount) => act(() => payLoan(loan.id, amount ? { amount } : {}))}
-                onToggleRemind={() => act(() => updateLoan(loan.id, { remind: !loan.remind }))}
-                onDelete={() => act(() => deleteLoan(loan.id))}
+                onPay={(amount) => act(loan, () => payLoan(loan.id, amount ? { amount } : {}))}
+                onToggleRemind={() => act(loan, () => updateLoan(loan.id, { remind: !loan.remind }))}
+                onDelete={() => act(loan, () => deleteLoan(loan.id))}
               />
             ))}
           </ul>
@@ -383,7 +425,8 @@ export default function LoansPage() {
                   key={loan.id}
                   loan={loan}
                   currency={currency}
-                  onDelete={() => act(() => deleteLoan(loan.id))}
+                  locked={busyId === loan.id}
+                  onDelete={() => act(loan, () => deleteLoan(loan.id))}
                 />
               ))}
             </ul>
@@ -397,6 +440,7 @@ export default function LoansPage() {
 function LoanRow({
   loan,
   currency,
+  locked,
   onEdit,
   onPay,
   onToggleRemind,
@@ -404,6 +448,8 @@ function LoanRow({
 }: {
   loan: LoanResponse;
   currency: string;
+  /** Its buttons wait: an action on it is under way, or it is open in the form. */
+  locked: boolean;
   onEdit?: () => void;
   onPay?: (amount?: number) => void;
   onToggleRemind?: () => void;
@@ -452,6 +498,7 @@ function LoanRow({
           <>
             <button
               type="button"
+              disabled={locked}
               onClick={() => onPay()}
               data-testid="loan-pay"
               className="ui-btn ui-btn-primary ui-btn-sm"
@@ -461,6 +508,7 @@ function LoanRow({
             {loan.min_due != null && (
               <button
                 type="button"
+                disabled={locked}
                 onClick={() => onPay(loan.min_due ?? undefined)}
                 data-testid="loan-pay-min"
                 className="ui-btn ui-btn-secondary ui-btn-sm"
@@ -473,6 +521,7 @@ function LoanRow({
         {onEdit && (
           <button
             type="button"
+            disabled={locked}
             onClick={onEdit}
             aria-label={`Edit ${loan.name}`}
             data-testid="loan-edit"
@@ -486,6 +535,7 @@ function LoanRow({
         {onToggleRemind && (
           <button
             type="button"
+            disabled={locked}
             onClick={onToggleRemind}
             aria-pressed={loan.remind}
             data-testid="loan-remind-toggle"
@@ -499,11 +549,17 @@ function LoanRow({
         )}
         {confirmDelete ? (
           <>
-            <button type="button" onClick={onDelete} className="ui-btn ui-btn-danger ui-btn-sm">
+            <button
+              type="button"
+              disabled={locked}
+              onClick={onDelete}
+              className="ui-btn ui-btn-danger ui-btn-sm"
+            >
               Delete
             </button>
             <button
               type="button"
+              disabled={locked}
               onClick={() => setConfirmDelete(false)}
               className="ui-btn ui-btn-secondary ui-btn-sm"
             >
@@ -513,6 +569,7 @@ function LoanRow({
         ) : (
           <button
             type="button"
+            disabled={locked}
             onClick={() => setConfirmDelete(true)}
             aria-label={`Delete ${loan.name}`}
             className="ui-btn ui-btn-ghost ui-btn-sm"
