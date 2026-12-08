@@ -43,7 +43,7 @@ from app.services.voice_llm_service import MODEL_ID, dev_model_id
 # The agent prod's Render service uses (render.yaml). Never point it at a
 # tunnel: that silently moves every prod call onto a laptop.
 PROD_AGENT_ID = "5b350e12-209c-483e-87a7-427133f33805"
-PROD_HOST = "fivo.onrender.com"
+PROD_HOST = "fivo-api.onrender.com"
 
 # Voice stack — Sarvam for both languages (Indian-accent English + Hindi /
 # Hinglish code-mixing). Swap per language here to A/B other providers.

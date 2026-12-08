@@ -24,7 +24,11 @@ services:
     name: fivo-api
     runtime: docker
     plan: free
-    region: ohio          # us-east — closest Render region to Neon us-east-1
+    # Singapore: the closest Render region to India (about 80 ms away, where
+    # Ohio was about 275 ms). The Neon database is in aws-ap-southeast-1
+    # (Singapore) for the same reason: server and database must stay in one
+    # region, or every query pays the distance between them.
+    region: singapore
     branch: main
     # For Docker services, both paths are relative to repo root. `rootDir`
     # only affects native runtimes (node/python/etc), not Docker — using it
