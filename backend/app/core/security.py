@@ -1,3 +1,5 @@
+import functools
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,6 +20,18 @@ def _to_bytes(password: str) -> bytes:
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(_to_bytes(password), bcrypt.gensalt()).decode("utf-8")
+
+
+@functools.cache
+def unusable_password_hash() -> str:
+    """A hash no password matches, for an account nobody signs in to with
+    a password: a demo guest, a synthetic borrower, a Google sign-in.
+
+    Made once and shared. Hashing is slow on purpose (it is what makes a
+    stolen hash hard to crack), and it was most of the four seconds a demo
+    sign-in took, spent on a password thrown away unseen.
+    """
+    return hash_password(secrets.token_urlsafe(32))
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:

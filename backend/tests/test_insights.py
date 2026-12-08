@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -176,6 +177,70 @@ async def test_patch_unknown_insight_404(auth_client):
     assert resp.status_code == 404
 
 
+async def _feed(client) -> dict:
+    return (await client.get("/api/v1/insights/feed")).json()
+
+
+async def _feed_once_written(client) -> dict:
+    """The feed after the background rewrite it started has finished."""
+    from app.services import insight_service
+
+    await insight_service.settle()
+    return await _feed(client)
+
+
+async def test_the_feed_answers_at_once_and_writes_in_the_background(seeded, monkeypatch):
+    """A page load never waits for the model: with nothing written yet the
+    feed is empty and says a rewrite is under way; asked again once that
+    is done, it has the insights."""
+    from app.services import ai_service, insight_service
+
+    called = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_model(*args, **kwargs):
+        called.set()
+        await release.wait()
+        raise ai_service.AIServiceError("no model in tests")  # falls back to the stub
+
+    monkeypatch.setattr(ai_service, "complete_json", slow_model)
+    client, _user = seeded
+
+    first = await _feed(client)  # returns while the model is still "thinking"
+
+    assert first == {"items": [], "age_seconds": None, "refreshing": True}
+    await asyncio.wait_for(called.wait(), timeout=5)
+    again = await _feed(client)
+    assert again["refreshing"] is True and again["items"] == []  # one rewrite, not two
+
+    release.set()
+    await insight_service.settle()
+    done = await _feed(client)
+    assert done["items"] and done["refreshing"] is False
+
+
+async def test_a_rewrite_that_wrote_nothing_is_not_retried_on_every_load(seeded, monkeypatch):
+    from app.services import insight_service
+
+    calls = 0
+
+    async def writes_nothing(session, user_id, **kwargs):
+        nonlocal calls
+        calls += 1
+        return []
+
+    monkeypatch.setattr(insight_service, "generate_for_user", writes_nothing)
+    client, _user = seeded
+
+    first = await _feed(client)
+    second = await _feed_once_written(client)
+    third = await _feed_once_written(client)
+
+    assert first["refreshing"] is True
+    assert (second["refreshing"], third["refreshing"]) == (False, False)
+    assert calls == 1
+
+
 async def test_feed_rebuilds_after_transactions_change(seeded):
     """Insights written before a transaction change can be wrong; the feed
     rebuilds them (but not when nothing changed)."""
@@ -184,10 +249,12 @@ async def test_feed_rebuilds_after_transactions_change(seeded):
     from sqlalchemy import update
 
     from app.models.insight import Insight
+    from app.services import insight_service
 
     client, user = seeded
     user_id = uuid.UUID(user["id"])
-    first = (await client.get("/api/v1/insights/feed")).json()["items"]
+    await _feed(client)
+    first = (await _feed_once_written(client))["items"]
     assert first
 
     # Age the batch past the rebuild debounce, and the seed data further.
@@ -203,9 +270,11 @@ async def test_feed_rebuilds_after_transactions_change(seeded):
             .values(updated_at=datetime.now(UTC) - timedelta(minutes=10))
         )
         await session.commit()
+    insight_service.forget_recent()
 
-    unchanged = (await client.get("/api/v1/insights/feed")).json()["items"]
-    assert [i["id"] for i in unchanged] == [i["id"] for i in first]
+    unchanged = await _feed(client)
+    assert [i["id"] for i in unchanged["items"]] == [i["id"] for i in first]
+    assert unchanged["refreshing"] is False
 
     async with async_session_factory() as session:
         await session.execute(
@@ -215,6 +284,11 @@ async def test_feed_rebuilds_after_transactions_change(seeded):
         )
         await session.commit()
 
-    rebuilt = (await client.get("/api/v1/insights/feed")).json()
-    assert rebuilt["age_seconds"] == 0
+    # The stale ones are shown at once, with word that new ones are coming...
+    stale = await _feed(client)
+    assert [i["id"] for i in stale["items"]] == [i["id"] for i in first]
+    assert stale["refreshing"] is True
+    # ...and then the new ones.
+    rebuilt = await _feed_once_written(client)
+    assert rebuilt["refreshing"] is False
     assert {i["id"] for i in rebuilt["items"]}.isdisjoint({i["id"] for i in first})

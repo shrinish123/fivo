@@ -19,11 +19,16 @@ interface Props {
   limit?: number;
 }
 
+// While the server is writing new insights, how soon to ask again and how
+// many times before leaving it for the next visit.
+const ASK_AGAIN_MS = 4000;
+const ASK_AGAIN_TIMES = 4;
+
 /**
- * Compact insight card(s) for the dashboard. Powered by /insights/feed:
- * - First visit ever: backend generates synchronously
- * - Subsequent visits: returns cache; backend kicks off background refresh
- *   if older than 6h
+ * Compact insight card(s) for the dashboard. /insights/feed answers at
+ * once with what it has. When that is nothing yet, or out of date, the
+ * server writes new insights in the background and says `refreshing`;
+ * the card then asks again a few times so they appear without a reload.
  * Caller refreshes by bumping `refreshKey`.
  */
 export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
@@ -44,27 +49,36 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
 
   useEffect(() => {
     let alive = true;
-    getInsightsFeed(limit)
-      .then((res) => {
-        if (!alive) return;
-        setData({
-          key: requestKey,
-          items: res.items,
-          refreshing: res.refreshing,
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const ask = (triesLeft: number) => {
+      getInsightsFeed(limit)
+        .then((res) => {
+          if (!alive) return;
+          setData({
+            key: requestKey,
+            items: res.items,
+            refreshing: res.refreshing,
+          });
+          if (res.refreshing && triesLeft > 0) {
+            again = setTimeout(() => ask(triesLeft - 1), ASK_AGAIN_MS);
+          }
+        })
+        .catch(() => {
+          // Failure still resolves the request — otherwise the card would
+          // sit in a permanent loading state.
+          if (alive) setData({ key: requestKey, items: [], refreshing: false });
         });
-      })
-      .catch(() => {
-        // Failure still resolves the request — otherwise the card would
-        // sit in a permanent loading state.
-        if (alive) setData({ key: requestKey, items: [], refreshing: false });
-      });
+    };
+    ask(ASK_AGAIN_TIMES);
     return () => {
       alive = false;
+      clearTimeout(again);
     };
   }, [requestKey, limit]);
 
-  // Nothing to show: hide the section entirely (dashboard stays clean)
-  if (!loading && items.length === 0) return null;
+  // Nothing to show and nothing on its way: hide the section entirely
+  // (dashboard stays clean).
+  if (!loading && items.length === 0 && !refreshing) return null;
 
   return (
     <section data-testid="insights-feed" className="ui-panel flex h-full flex-col">
@@ -78,6 +92,10 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
       </header>
       {loading ? (
         <p className="ui-meta px-4 py-4">Loading…</p>
+      ) : items.length === 0 ? (
+        <p data-testid="insights-feed-writing" className="ui-meta px-4 py-4">
+          Looking at your spending. Your first insights will be here in a moment.
+        </p>
       ) : (
         <ul className="ui-list">
           {items.map((i) => (

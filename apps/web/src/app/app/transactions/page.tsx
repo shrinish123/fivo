@@ -23,6 +23,7 @@ import { Tooltip } from "@/components/tooltip";
 import { useUser } from "@/components/user-provider";
 import { useVoice } from "@/components/voice-provider";
 import { useApi } from "@/hooks/use-api";
+import { useDebounced } from "@/hooks/use-debounced";
 import {
   describeDistribution,
   formatCurrency,
@@ -33,6 +34,8 @@ import {
 import { dateInZone } from "@/lib/dates";
 
 const ALL_FILTER_ID = "all";
+// How long the filters must hold still before the list is fetched.
+const FILTER_SETTLE_MS = 300;
 const DEFAULT_CATEGORY_LIMIT = 4;
 
 // Toolbar toggle buttons: bordered secondary at rest, a subtle filled +
@@ -126,27 +129,31 @@ export default function TransactionsPage() {
 
   // Re-fetch when filter values change. JSON-stringify keeps `useApi` happy
   // with a primitive dep instead of an object identity.
-  const filtersKey = JSON.stringify(filters);
+  // ...and only once they have stopped changing: a date typed into the
+  // picker changes with every segment, and a search with every letter.
+  // Fetching on each one made the list take seconds to settle.
+  const filtersKey = useDebounced(JSON.stringify(filters), FILTER_SETTLE_MS);
+  const settled = JSON.parse(filtersKey) as Filters;
   const txList = useApi(
     () =>
       listTransactions({
         group_by: "date",
         per_page: 50,
         category_id: categoryParam,
-        q: filters.q.trim() || undefined,
-        date_from: filters.date_from || undefined,
-        date_to: filters.date_to || undefined,
-        amount_min: filters.amount_min
-          ? Number(filters.amount_min)
+        q: settled.q.trim() || undefined,
+        date_from: settled.date_from || undefined,
+        date_to: settled.date_to || undefined,
+        amount_min: settled.amount_min
+          ? Number(settled.amount_min)
           : undefined,
-        amount_max: filters.amount_max
-          ? Number(filters.amount_max)
+        amount_max: settled.amount_max
+          ? Number(settled.amount_max)
           : undefined,
-        transaction_type: filters.transaction_type || undefined,
-        payment_method: filters.payment_method || undefined,
-        status: filters.status || undefined,
-        sort_by: filters.sort_by,
-        sort_order: filters.sort_order,
+        transaction_type: settled.transaction_type || undefined,
+        payment_method: settled.payment_method || undefined,
+        status: settled.status || undefined,
+        sort_by: settled.sort_by,
+        sort_order: settled.sort_order,
       }),
     [categoryParam, filtersKey, refreshTick, localBump],
   );

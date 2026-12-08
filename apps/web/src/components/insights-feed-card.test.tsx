@@ -1,0 +1,80 @@
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@fivo/api", () => ({ getInsightsFeed: vi.fn() }));
+
+import { getInsightsFeed } from "@fivo/api";
+
+import { InsightsFeedCard } from "./insights-feed-card";
+
+const feed = vi.mocked(getInsightsFeed);
+const INSIGHT = {
+  id: "00000000-0000-0000-0000-000000000001",
+  insight_type: "spending_pattern",
+  title: "Housing is most of your spending",
+  description: "₹15,000 of ₹23,839 this month.",
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  feed.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** Let the pending request resolve and React render it. */
+const settle = () => act(async () => void (await Promise.resolve()));
+
+describe("InsightsFeedCard", () => {
+  it("shows insights as soon as the server has them", async () => {
+    feed.mockResolvedValue({ items: [INSIGHT], age_seconds: 10, refreshing: false } as never);
+
+    render(<InsightsFeedCard />);
+    await settle();
+
+    expect(screen.getByText(INSIGHT.title)).toBeInTheDocument();
+    expect(feed).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again while the server is still writing the first insights", async () => {
+    // The feed answers at once; the insights are written in the background.
+    feed
+      .mockResolvedValueOnce({ items: [], age_seconds: null, refreshing: true } as never)
+      .mockResolvedValueOnce({ items: [INSIGHT], age_seconds: 0, refreshing: false } as never);
+
+    render(<InsightsFeedCard />);
+    await settle();
+    expect(screen.getByTestId("insights-feed-writing")).toBeInTheDocument();
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(4000)));
+
+    expect(screen.getByText(INSIGHT.title)).toBeInTheDocument();
+    expect(feed).toHaveBeenCalledTimes(2);
+    // Nothing more is on its way, so it stops asking.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(20000)));
+    expect(feed).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up asking after a few tries and stops when it is closed", async () => {
+    feed.mockResolvedValue({ items: [], age_seconds: null, refreshing: true } as never);
+
+    const { unmount } = render(<InsightsFeedCard />);
+    await settle();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60000)));
+    expect(feed).toHaveBeenCalledTimes(5); // the first ask and four more
+
+    unmount();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60000)));
+    expect(feed).toHaveBeenCalledTimes(5);
+  });
+
+  it("stays off the page when there is nothing and nothing is coming", async () => {
+    feed.mockResolvedValue({ items: [], age_seconds: null, refreshing: false } as never);
+
+    const { container } = render(<InsightsFeedCard />);
+    await settle();
+
+    expect(container.firstChild).toBeNull();
+  });
+});

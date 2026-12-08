@@ -1,9 +1,11 @@
+import time
 import uuid as _uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, func
+from sqlalchemy import DateTime, event, func
+from sqlalchemy.exc import DisconnectionError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -19,8 +21,34 @@ engine = create_async_engine(
     echo=settings.is_development,
     pool_size=10,
     max_overflow=20,
-    pool_pre_ping=True,
 )
+
+# A pooled connection the database has dropped must not reach a request.
+# `pool_pre_ping` guards against that by pinging on every checkout: one
+# more trip to the database for every request. A connection that was in
+# use moments ago is alive, so only one that has sat idle is pinged.
+PING_IF_IDLE_SECONDS = 30.0
+_LAST_USED = "last_used"
+
+
+@event.listens_for(engine.sync_engine, "checkin")
+def _note_last_use(dbapi_connection: Any, connection_record: Any) -> None:
+    connection_record.info[_LAST_USED] = time.monotonic()
+
+
+@event.listens_for(engine.sync_engine, "checkout")
+def _ping_if_idle(dbapi_connection: Any, connection_record: Any, connection_proxy: Any) -> None:
+    last_used = connection_record.info.get(_LAST_USED)
+    if last_used is not None and time.monotonic() - last_used < PING_IF_IDLE_SECONDS:
+        return
+    try:
+        alive = engine.dialect.do_ping(dbapi_connection)
+    except Exception as exc:
+        raise DisconnectionError() from exc
+    if not alive:
+        # The pool drops this connection and checks out another.
+        raise DisconnectionError()
+
 
 async_session_factory = async_sessionmaker(
     engine,

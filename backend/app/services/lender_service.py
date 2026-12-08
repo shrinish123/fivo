@@ -9,7 +9,6 @@ only for borrowers whose link is active (they consented).
 from __future__ import annotations
 
 import random
-import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -22,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.local_time import local_day_bounds, local_now
-from app.core.security import hash_password
+from app.core.security import unusable_password_hash
 from app.models.account import Account
 from app.models.category import Category
 from app.models.lender import BorrowerLink, Lender
@@ -523,17 +522,6 @@ _ARCHETYPES = (
 
 _REASONS = ["shop closed for a week, I was unwell", "husband's work stopped, rain"]
 
-_UNUSABLE_HASH: str | None = None
-
-
-def _unusable_password() -> str:
-    """One bcrypt hash of a random secret for every synthetic borrower:
-    nobody signs in as them, and hashing 40 apart costs ~10 s."""
-    global _UNUSABLE_HASH
-    if _UNUSABLE_HASH is None:
-        _UNUSABLE_HASH = hash_password(secrets.token_urlsafe(24))
-    return _UNUSABLE_HASH
-
 
 async def _categories(session: AsyncSession) -> dict[str, uuid.UUID]:
     return {
@@ -585,7 +573,7 @@ async def _seed_borrower(
     now = datetime.now(UTC)
     user = User(
         email=f"b{i}-{today:%Y%m%d}@{DEMO_EMAIL_DOMAIN}",
-        password_hash=_unusable_password(),
+        password_hash=unusable_password_hash(),
         first_name=first,
         last_name=last,
         preferred_currency="INR",
@@ -765,7 +753,7 @@ async def create_demo_staff(session: AsyncSession) -> User:
     lender = await ensure_demo_lender(session)
     staff = User(
         email=f"officer-{uuid.uuid4().hex[:10]}@demo.fivo.app",
-        password_hash=hash_password(secrets.token_urlsafe(24)),
+        password_hash=unusable_password_hash(),
         first_name="Priya",
         last_name="Loan officer",
         preferred_currency="INR",

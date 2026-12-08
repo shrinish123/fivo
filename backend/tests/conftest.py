@@ -121,9 +121,12 @@ async def _reset_user_data() -> AsyncIterator[None]:
     # (Not in another fixture's teardown: this one runs first.)
     await gateway.flush()
     # ...and so does a call's next prompt, prepared in the background.
-    from app.services import voice_llm_service
+    from app.services import insight_service, voice_llm_service
 
     await voice_llm_service.settle()
+    # ...and so are insights, rewritten after a page load asked for them.
+    await insight_service.settle()
+    insight_service.forget_recent()
     async with engine.begin() as conn:
         await conn.exec_driver_sql("TRUNCATE TABLE users CASCADE")
     async with async_session_factory() as session:

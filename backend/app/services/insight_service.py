@@ -1,5 +1,7 @@
+import asyncio
 import json
 import logging
+import time
 import uuid
 from datetime import date, datetime
 from typing import Any
@@ -224,6 +226,55 @@ async def generate_for_user(
     await session.commit()
 
     return [InsightResponse.model_validate(i) for i in created]
+
+
+# Users whose insights are being rewritten in the background right now,
+# when each was last started, and the tasks doing it.
+_refreshing: set[uuid.UUID] = set()
+_started: dict[uuid.UUID, float] = {}
+_tasks: set[asyncio.Task[None]] = set()
+# A rewrite that produced nothing is not retried on every page load.
+RETRY_AFTER_SECONDS = 60.0
+
+
+def refresh_in_background(user_id: uuid.UUID) -> bool:
+    """Rewrite the user's insights without making a request wait for the
+    model. True if a rewrite is running (now started, or already under
+    way); False if one ran moments ago, so there is nothing new coming."""
+    if user_id in _refreshing:
+        return True
+    started = _started.get(user_id)
+    if started is not None and time.monotonic() - started < RETRY_AFTER_SECONDS:
+        return False
+    _refreshing.add(user_id)
+    _started[user_id] = time.monotonic()
+    task = asyncio.create_task(_refresh(user_id))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return True
+
+
+async def _refresh(user_id: uuid.UUID) -> None:
+    from app.core.database import async_session_factory
+
+    try:
+        async with async_session_factory() as session:
+            await generate_for_user(session, user_id)
+    except Exception:  # noqa: BLE001 - a background job: logged, never raised
+        logger.warning("background insight refresh failed for %s", user_id, exc_info=True)
+    finally:
+        _refreshing.discard(user_id)
+
+
+async def settle() -> None:
+    """Wait for the rewrites under way (tests, shutdown)."""
+    while _tasks:
+        await asyncio.gather(*list(_tasks), return_exceptions=True)
+
+
+def forget_recent() -> None:
+    """Drop the record of recent rewrites (tests start clean)."""
+    _started.clear()
 
 
 async def transactions_changed_since(
