@@ -414,3 +414,100 @@ async def test_settings_refuse_an_unknown_timezone(auth_client) -> None:
 
     assert bad.status_code == 422
     assert good.json()["timezone"] == "Europe/Berlin"
+
+
+# ---------------------------------------------------------------------------
+# Found in review.
+# ---------------------------------------------------------------------------
+
+
+async def _sign_up(client, zone: str | None = None) -> dict:
+    body = {
+        "email": f"tz-{uuid.uuid4().hex[:10]}@example.com",
+        "password": "Sup3rSecret!",
+        "first_name": "Tee",
+        "last_name": "Zed",
+    }
+    if zone is not None:
+        body["timezone"] = zone
+    resp = await client.post("/api/v1/auth/signup", json=body)
+    assert resp.status_code == 201, resp.text
+    return body
+
+
+@pytest.mark.asyncio
+async def test_signing_in_gives_an_account_on_the_default_its_timezone(client) -> None:
+    """Accounts made before sign-up recorded a timezone are all on UTC.
+    The first sign-in that says where the device is settles it; a
+    timezone the user already has is left alone."""
+    account = await _sign_up(client)  # no timezone: UTC
+
+    async def sign_in(zone: str | None) -> str:
+        body = {"email": account["email"], "password": account["password"]}
+        if zone is not None:
+            body["timezone"] = zone
+        resp = await client.post("/api/v1/auth/login", json=body)
+        assert resp.status_code == 200, resp.text
+        return resp.json()["user"]["timezone"]
+
+    assert await sign_in(None) == "UTC"
+    assert await sign_in("Mars/Olympus_Mons") == "UTC"
+    assert await sign_in("Asia/Kolkata") == "Asia/Kolkata"
+    assert await sign_in("America/Los_Angeles") == "Asia/Kolkata"
+
+
+@pytest.mark.asyncio
+async def test_spreading_a_purchase_starts_in_its_own_local_month(auth_client) -> None:
+    """Bought at 00:30 on the 1st in India (the day before in UTC), it
+    counts in this month, so spreading it starts this month too."""
+    from sqlalchemy import select
+
+    from app.agent.tool_registry import dispatch
+    from app.models.chat import ChatSession
+
+    client, user = auth_client
+    seeded = await _seed(client, user, INDIA, *INDIA_TIMES)
+    first = seeded["first"]
+    async with async_session_factory() as db:
+        early = (
+            await db.execute(
+                select(Transaction.id).where(
+                    Transaction.user_id == seeded["user_id"], Transaction.merchant_name == "Early"
+                )
+            )
+        ).scalar_one()
+        chat = ChatSession(user_id=seeded["user_id"])
+        db.add(chat)
+        await db.flush()
+        spread = await dispatch(
+            "propose_distribute_transaction",
+            {"transaction_id": str(early), "months": 2},
+            session=db,
+            user_id=seeded["user_id"],
+            session_id=chat.id,
+        )
+        await db.commit()
+
+    assert spread["ok"] is True, spread
+    assert spread["payload"]["start_month"] == first.isoformat()
+
+
+def test_a_months_slice_is_projected_until_that_month_starts_for_the_user() -> None:
+    from app.models.transaction_allocation import TransactionAllocation
+    from app.services.distribution_service import build_distribution_summary
+
+    slices = [
+        TransactionAllocation(
+            id=uuid.uuid4(),
+            period_start=date(2026, month, 1),
+            period_end=date(2026, month, 28),
+            amount=Decimal("100.00"),
+        )
+        for month in (11, 12)
+    ]
+
+    last_day_of_november = build_distribution_summary(slices, date(2026, 11, 30))
+    first_of_december = build_distribution_summary(slices, date(2026, 12, 1))
+
+    assert [a.is_projected for a in last_day_of_november.allocations] == [False, True]
+    assert [a.is_projected for a in first_of_december.allocations] == [False, False]

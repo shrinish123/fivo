@@ -9,6 +9,7 @@ uncategorized every time.
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -21,14 +22,20 @@ from app.models.transaction import Transaction
 
 def key(merchant: str) -> str:
     """A merchant's name as it is matched: case and spacing don't count."""
-    return " ".join(merchant.casefold().split())
+    return " ".join(merchant.lower().split())
+
+
+def _key_of(column: Any) -> Any:
+    """:func:`key` in SQL, for a stored merchant name."""
+    return func.lower(func.regexp_replace(func.btrim(column), r"\s+", " ", "g"))
 
 
 async def category_for(
-    session: AsyncSession, user_id: uuid.UUID, merchant: str
+    session: AsyncSession, user_id: uuid.UUID, merchant: str, transaction_type: str
 ) -> Category | None:
     """The category a new transaction at ``merchant`` should take: the
-    user's own rule, else the category of their latest one there."""
+    user's own rule, else the category of their latest one there of the
+    same kind (a refund filed as income says nothing about an expense)."""
     merchant_key = key(merchant)
     if not merchant_key:
         return None
@@ -51,7 +58,9 @@ async def category_for(
                 .join(Transaction, Transaction.category_id == Category.id)
                 .where(
                     Transaction.user_id == user_id,
-                    func.lower(Transaction.merchant_name) == merchant_key,
+                    Transaction.transaction_type == transaction_type,
+                    Transaction.status == "completed",
+                    _key_of(Transaction.merchant_name) == merchant_key,
                 )
                 .order_by(Transaction.occurred_at.desc())
                 .limit(1)
@@ -125,7 +134,7 @@ async def filed_elsewhere(
                 .select_from(Transaction)
                 .where(
                     Transaction.user_id == user_id,
-                    func.lower(Transaction.merchant_name) == key(merchant),
+                    _key_of(Transaction.merchant_name) == key(merchant),
                     Transaction.category_id.is_distinct_from(category.id),
                 )
             )

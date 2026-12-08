@@ -129,6 +129,13 @@ class UserResponse(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+    # The device's timezone. An account still on the default (UTC) takes it.
+    timezone: str | None = Field(default=None, max_length=50)
+
+    @field_validator("timezone")
+    @classmethod
+    def _unknown_zone_is_no_zone(cls, v: str | None) -> str | None:
+        return v if v and local_time.is_known(v) else None
 
 
 class TokenResponse(BaseModel):

@@ -325,26 +325,38 @@ async def _budgets_for_month(
     }
 
 
-def _previous_window(start: date, end: date) -> tuple[date, date]:
+def _is_month_so_far(start: date, end: date, today: date) -> bool:
+    """The month the user is in, from its 1st up to today: asked for as
+    "1st to today" or as the whole month, which has no later days yet."""
+    this_month = (today.year, today.month)
+    return (
+        start.day == 1
+        and (start.year, start.month) == this_month
+        and (end.year, end.month) == this_month
+        and end >= today
+    )
+
+
+def _previous_window(start: date, end: date, today: date) -> tuple[date, date]:
     """The window to compare [start, end] against.
 
-    Whole calendar months compare with the same number of whole months
-    before them, so "June vs May" is 1-31 May, not the 30 days before
-    June. A month so far (from the 1st, inside one month) compares with
-    the same days of the month before, so 1-8 Dec compares with 1-8 Nov:
-    "am I spending more than last month?" asked on the 8th is not a
-    question about the last week of November. Any other window compares
-    with the same number of days just before it, so 24-30 Nov compares
-    with 17-23 Nov.
+    The month so far (1-8 Dec, asked on the 8th) compares with the same
+    days of the month before (1-8 Nov): "am I spending more than last
+    month?" is not a question about the last week of November, and eight
+    days against a whole month would always look like a drop. Whole
+    calendar months in the past compare with the same number of whole
+    months before them, so "June vs May" is 1-31 May, not the 30 days
+    before June. Any other window compares with the same number of days
+    just before it, so 24-30 Nov compares with 17-23 Nov.
     """
+    if _is_month_so_far(start, end, today):
+        prev_start = _shift_months(start, -1)
+        last_day = calendar.monthrange(prev_start.year, prev_start.month)[1]
+        return prev_start, prev_start.replace(day=min(today.day, last_day))
     if start.day == 1 and (end + timedelta(days=1)).day == 1:
         span = (end.year - start.year) * 12 + (end.month - start.month) + 1
         prev_start = _shift_months(start, -span)
         return prev_start, start - timedelta(days=1)
-    if start.day == 1 and (start.year, start.month) == (end.year, end.month):
-        prev_start = _shift_months(start, -1)
-        last_day = calendar.monthrange(prev_start.year, prev_start.month)[1]
-        return prev_start, prev_start.replace(day=min(end.day, last_day))
     length = end - start
     prev_end = start - timedelta(days=1)
     return prev_end - length, prev_end
@@ -421,13 +433,13 @@ class CategoryBreakdownArgs(BaseModel):
         description=(
             "When true, also runs the window to compare with and attaches "
             "previous_amount / delta / delta_pct per category plus "
-            "previous_total. For 'vs last month', pass this month (the 1st "
-            "to today, or the whole month): it compares with the same days "
-            "of last month and adds last month's full total as "
-            "previous_month_total. Any other range (e.g. a week) compares "
-            "with the same number of days just before it. Use this for "
-            "'vs last week', 'vs last month' or 'am I spending more' "
-            "instead of calling this tool twice."
+            "previous_total. For 'vs last month', pass this month from the "
+            "1st to today: it compares with the same days of last month and "
+            "adds last month's full total as previous_month_total. A whole "
+            "past month compares with the month before it; any other range "
+            "(e.g. a week) with the same number of days just before it. Use "
+            "this for 'vs last week', 'vs last month' or 'am I spending "
+            "more' instead of calling this tool twice."
         ),
     )
 
@@ -497,7 +509,8 @@ async def category_breakdown(
     if not args.compare_to_previous:
         return result
 
-    prev_start, prev_end = _previous_window(args.start_date, args.end_date)
+    today = await local_time.today_of(session, user_id)
+    prev_start, prev_end = _previous_window(args.start_date, args.end_date, today)
     previous = await analytics_service.category_breakdown(
         session,
         user_id,
@@ -533,11 +546,11 @@ async def category_breakdown(
     result["summary"] = (
         f"{summary} — {direction} {abs(total_delta):.2f} vs {prev_start} → {prev_end}"
     )
-    # A month so far was compared with the same days of the month before.
-    # The whole of that month is the other number people mean by "last
-    # month", so it comes along.
+    # The month so far was compared with the same days of the month
+    # before. The whole of that month is the other number people mean by
+    # "last month", so it comes along.
     month_end = prev_start.replace(day=calendar.monthrange(prev_start.year, prev_start.month)[1])
-    if prev_start.day == 1 and prev_end < month_end and args.start_date.day == 1:
+    if _is_month_so_far(args.start_date, args.end_date, today):
         whole = await analytics_service.category_breakdown(
             session,
             user_id,

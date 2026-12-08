@@ -195,7 +195,7 @@ export async function signup(input: UserCreate): Promise<TokenResponse> {
 export async function login(input: LoginRequest): Promise<TokenResponse> {
   const data = await request("/auth/login", {
     method: "POST",
-    body: input,
+    body: { timezone: deviceTimezone(), ...input },
     schema: tokenResponse,
     skipAuth: true,
   });

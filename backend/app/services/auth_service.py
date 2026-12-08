@@ -22,6 +22,9 @@ from app.schemas.user import TokenResponse, UserCreate, UserResponse
 
 logger = logging.getLogger(__name__)
 
+# What a user's timezone is until a device says otherwise (the column's default).
+DEFAULT_TIMEZONE = "UTC"
+
 
 async def signup(session: AsyncSession, data: UserCreate) -> TokenResponse:
     existing = await session.execute(select(User).where(User.email == data.email))
@@ -34,7 +37,7 @@ async def signup(session: AsyncSession, data: UserCreate) -> TokenResponse:
         first_name=data.first_name,
         last_name=data.last_name,
         preferred_currency=data.preferred_currency,
-        timezone=data.timezone or "UTC",
+        timezone=data.timezone or DEFAULT_TIMEZONE,
     )
     session.add(user)
     await session.flush()
@@ -59,7 +62,21 @@ async def signup(session: AsyncSession, data: UserCreate) -> TokenResponse:
     return _build_token_response(user)
 
 
-async def login(session: AsyncSession, email: str, password: str) -> TokenResponse:
+async def _take_device_timezone(session: AsyncSession, user: User, timezone: str | None) -> None:
+    """An account still on the default counts its days in UTC. Accounts
+    made before sign-up recorded a timezone are all like that, so the
+    first sign-in that says where the device is settles it. A timezone
+    chosen in Settings is left alone (unless it was UTC itself, which
+    can't be told from the default)."""
+    if timezone and user.timezone == DEFAULT_TIMEZONE and timezone != DEFAULT_TIMEZONE:
+        user.timezone = timezone
+        await session.flush()
+        await session.refresh(user)  # updated_at is set by the database
+
+
+async def login(
+    session: AsyncSession, email: str, password: str, timezone: str | None = None
+) -> TokenResponse:
     result = await session.execute(
         select(User).where(User.email == email, User.is_active.is_(True))
     )
@@ -68,6 +85,7 @@ async def login(session: AsyncSession, email: str, password: str) -> TokenRespon
     if not user or not verify_password(password, user.password_hash):
         raise UnauthorizedError("Invalid email or password")
 
+    await _take_device_timezone(session, user, timezone)
     return _build_token_response(user)
 
 
@@ -172,6 +190,7 @@ async def google_signin(
     if existing:
         if not existing.is_active:
             raise UnauthorizedError("Account is deactivated.")
+        await _take_device_timezone(session, existing, timezone)
         return _build_token_response(existing)
 
     # First-time Google user: create a fresh user with a random password
@@ -183,7 +202,7 @@ async def google_signin(
         first_name=given,
         last_name=family or "—",
         preferred_currency="INR",
-        timezone=timezone or "UTC",
+        timezone=timezone or DEFAULT_TIMEZONE,
     )
     session.add(user)
     await session.flush()

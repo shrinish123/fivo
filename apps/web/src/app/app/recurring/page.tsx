@@ -17,6 +17,7 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useVoice } from "@/components/voice-provider";
 import { useApi } from "@/hooks/use-api";
+import { todayInZone } from "@/lib/dates";
 import { formatCurrency } from "@/lib/format";
 
 interface FormState {
@@ -31,7 +32,7 @@ interface FormState {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayInZone();
 }
 
 const EMPTY_FORM: FormState = {

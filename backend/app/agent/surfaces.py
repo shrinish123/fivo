@@ -56,6 +56,8 @@ CHAT = Surface(
     prompt=_chat_prompt,
     tools=_chat_tools,
     draft_note=DRAFT_NOTE,
+    # A merchant rule saves at once: if the reply after it fails, say so.
+    saved_fallback=lambda _language: "That's saved.",
     # Longer than any remark seen before a tool call, shorter than an
     # answer worth streaming.
     opening_chars=200,

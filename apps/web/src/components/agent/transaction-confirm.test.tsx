@@ -13,6 +13,10 @@ vi.mock("@fivo/api", () => ({
   cancelAgentProposal: vi.fn(),
 }));
 
+vi.mock("@/components/user-provider", () => ({
+  useUser: () => ({ user: { preferred_currency: "INR", timezone: "Asia/Kolkata" } }),
+}));
+
 import { commitAgentProposal } from "@fivo/api";
 
 import { TransactionConfirm } from "./transaction-confirm";
@@ -71,6 +75,39 @@ describe("TransactionConfirm", () => {
         transaction_type: "expense",
         payment_method: "card",
       }),
+    );
+  });
+
+  // 19:30 UTC on 8 Dec is 1 am on 9 Dec for this user (Asia/Kolkata).
+  const LATE_NIGHT: ProposalCard = {
+    ...PROPOSAL,
+    payload: { ...PROPOSAL.payload, occurred_at: "2026-12-08T19:30:00+00:00" },
+  };
+
+  it("shows the draft's date on the user's own calendar", () => {
+    render(<TransactionConfirm proposal={LATE_NIGHT} />);
+    expect(screen.getByDisplayValue("2026-12-09")).toBeInTheDocument();
+  });
+
+  it("saves the draft's own moment when the date is left alone", () => {
+    render(<TransactionConfirm proposal={LATE_NIGHT} />);
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(mockedCommit).toHaveBeenCalledWith(
+      LATE_NIGHT.proposalId,
+      expect.objectContaining({ occurred_at: "2026-12-08T19:30:00+00:00" }),
+    );
+  });
+
+  it("saves a picked date as midday on that day where the user is", () => {
+    render(<TransactionConfirm proposal={LATE_NIGHT} />);
+    fireEvent.change(screen.getByDisplayValue("2026-12-09"), {
+      target: { value: "2026-12-05" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(mockedCommit).toHaveBeenCalledWith(
+      LATE_NIGHT.proposalId,
+      // 12:00 on 5 Dec in India.
+      expect.objectContaining({ occurred_at: "2026-12-05T06:30:00.000Z" }),
     );
   });
 

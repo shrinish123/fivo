@@ -55,7 +55,7 @@ async def login(
     data: LoginRequest,
     session: AsyncSession = Depends(get_session),
 ) -> TokenResponse:
-    return await auth_service.login(session, data.email, data.password)
+    return await auth_service.login(session, data.email, data.password, data.timezone)
 
 
 @router.post("/refresh", response_model=TokenResponse)
