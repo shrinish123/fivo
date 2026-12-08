@@ -14,10 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import call_briefs, tool_routing
 from app.agent.core import DRAFT_NOTE, Surface, Turn, WriteCheck
-from app.agent.system_prompt import UserContext, agent_prompt
+from app.agent.system_prompt import UserContext, agent_prompt, filing_block
+from app.core import local_time
 from app.guardrails import write_safety
 from app.models.agent_proposal import AgentProposal
-from app.services import analytics_service
+from app.services import analytics_service, category_service, merchant_category_service
 
 logger = logging.getLogger(__name__)
 
@@ -26,16 +27,16 @@ async def _chat_prompt(db: AsyncSession, turn: Turn) -> str:
     """The agent prompt, with a THIS MONTH snapshot that answers the
     commonest questions without a tool call. Today is the user's own date:
     in UTC, "today" is still yesterday for someone in India until 5:30 am."""
-    from app.services.voice_call_service import local_now  # imports the agent service
 
     ctx = UserContext(
         first_name=turn.user.first_name,
         preferred_currency=turn.user.preferred_currency,
-        today=local_now(turn.user).date(),
+        today=local_time.local_now(turn.user).date(),
     )
     return agent_prompt(
         ctx,
         await _month_snapshot(db, turn.user.id, ctx.today),
+        await _filing(db, turn.user.id),
         await _drafts_so_far(db, turn.session_id),
     )
 
@@ -55,6 +56,9 @@ CHAT = Surface(
     prompt=_chat_prompt,
     tools=_chat_tools,
     draft_note=DRAFT_NOTE,
+    # Longer than any remark seen before a tool call, shorter than an
+    # answer worth streaming.
+    opening_chars=200,
 )
 
 
@@ -162,13 +166,29 @@ async def _month_snapshot(db: AsyncSession, user_id: uuid.UUID, today: date) -> 
     except Exception:  # noqa: BLE001 — the snapshot is an optimisation, never a failure
         logger.warning("month snapshot failed", exc_info=True)
         return ""
-    top = ", ".join(f"{c.category_name} {c.amount:.0f}" for c in cats.items) or "none"
+    ranked = [c for c in cats.items if not c.is_rest]
+    top = ", ".join(f"{n}. {c.category_name} {c.amount:.0f}" for n, c in enumerate(ranked, 1))
+    rest = next((c for c in cats.items if c.is_rest), None)
+    if rest:
+        top += f" (the other {rest.categories} categories together: {rest.amount:.0f})"
     return (
         f"THIS MONTH ({today:%B %Y}, day 1-{today.day}, in the user's currency)\n"
         f"- Spent {summary.expense:.0f}, income {summary.income:.0f}, "
         f"{summary.transaction_count} transactions\n"
-        f"- Top spending categories: {top}"
+        f"- Biggest spending categories, in order: {top or 'none'}"
     )
+
+
+async def _filing(db: AsyncSession, user_id: uuid.UUID) -> str:
+    """The user's categories and merchant rules, so a draft comes with a
+    category and a rule is followed without a lookup round."""
+    try:
+        categories = await category_service.list_categories(db, user_id)
+        rules = await merchant_category_service.rules(db, user_id)
+    except Exception:  # noqa: BLE001 — like the snapshot, never a failure
+        logger.warning("filing block failed", exc_info=True)
+        return ""
+    return filing_block([c.name for c in categories], rules)
 
 
 # What happened to a draft, in words the model can repeat to the user.

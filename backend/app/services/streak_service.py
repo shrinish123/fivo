@@ -16,10 +16,10 @@ from typing import Any, Literal
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.local_time import local_day_bounds, local_now
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.voice_call import VoiceCall
-from app.services.voice_call_service import local_day_bounds, local_now
 
 # How far back a streak (and the best one) is looked for.
 LOOKBACK_DAYS = 400

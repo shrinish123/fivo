@@ -66,6 +66,11 @@ GROUPS: dict[str, tuple[tuple[str, ...], str]] = {
         ("propose_distribute_transaction", "propose_clear_distribution"),
         r"spread|distribut|amorti|over \d+ months|across \d+ months|split .*months",
     ),
+    "filing": (
+        ("set_merchant_category", "list_categories"),
+        r"from now on|always|every time|categor|\bunder\b|\bfile[ds]?\b|\btreat\b|"
+        r"\bcounts? as\b|\bshould (be|go)\b|\bbelongs?\b|hamesha",
+    ),
     "export": (("prepare_export",), r"export|csv|pdf|download|statement|report"),
     "accounts": (("list_accounts",), r"account|balance|bank|wallet|\bcards?\b"),
     "insights": (("list_insights",), r"insight|tip|advice|suggest|save more|how am i doing"),

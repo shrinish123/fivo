@@ -4,6 +4,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.core.database import get_session
 from app.core.exceptions import ValidationError
 from app.dependencies import get_current_user
@@ -20,19 +21,19 @@ from app.services import analytics_service
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
 
-def _current_month() -> str:
-    today = date.today()
-    return f"{today.year:04d}-{today.month:02d}"
+def _month(user: User, month: str | None) -> str:
+    """The month asked for, or the one the user is in now."""
+    return month or local_time.local_now(user).strftime("%Y-%m")
 
 
 @router.get("/summary", response_model=MonthlySummaryResponse)
 async def get_summary(
-    month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
+    month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> MonthlySummaryResponse:
     try:
-        return await analytics_service.monthly_summary(session, user.id, month=month)
+        return await analytics_service.monthly_summary(session, user.id, month=_month(user, month))
     except ValueError as exc:
         raise ValidationError(str(exc)) from None
 
@@ -69,19 +70,21 @@ async def get_trend(
 
 @router.get("/budgets", response_model=BudgetVsActualResponse)
 async def get_budget_vs_actual(
-    month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
+    month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> BudgetVsActualResponse:
     try:
-        return await analytics_service.budget_vs_actual(session, user.id, month=month)
+        return await analytics_service.budget_vs_actual(
+            session, user.id, month=_month(user, month)
+        )
     except ValueError as exc:
         raise ValidationError(str(exc)) from None
 
 
 @router.get("/budgets/contributions", response_model=BudgetContributionsResponse)
 async def get_budget_contributions(
-    month: str = Query(default_factory=_current_month, pattern=r"^\d{4}-\d{2}$"),
+    month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
     # Empty string / omitted => Overall (cross-category) budget.
     category_id: uuid.UUID | None = None,
     user: User = Depends(get_current_user),
@@ -92,7 +95,7 @@ async def get_budget_contributions(
     when the user expands a row to see what's eating their budget."""
     try:
         return await analytics_service.budget_contributions(
-            session, user.id, month=month, category_id=category_id
+            session, user.id, month=_month(user, month), category_id=category_id
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from None

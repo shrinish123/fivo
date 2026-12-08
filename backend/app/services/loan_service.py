@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.tools.errors import ToolError
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.local_time import local_now, user_tz
 from app.models.category import Category
 from app.models.loan import Loan, LoanPayment, LoanPromise
 from app.models.user import User
@@ -31,7 +32,6 @@ from app.schemas.loan import (
 from app.schemas.transaction import PaymentMethod, TransactionCreate, TransactionType
 from app.services import transaction_service
 from app.services.recurring_service import _pick_default_account
-from app.services.voice_call_service import local_now, user_tz
 
 # "Due soon" — what the Home card and calls bring up.
 DUE_SOON_DAYS = 3

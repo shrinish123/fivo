@@ -36,7 +36,6 @@ import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
@@ -46,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import call_briefs, languages
 from app.agent.tools import calls, reads
 from app.agent.tools.errors import ToolError
+from app.core.local_time import local_day_bounds, local_now
 from app.models.category import Category
 from app.models.chat import ChatMessage, ChatSession
 from app.models.transaction import Transaction
@@ -78,29 +78,6 @@ WEB_CALL_NEVER_CONNECTED = "The web call never connected"
 # A row is committed before Bolna is asked to dial; if the process dies in
 # between, it sits in "pending" with no execution to sync from. Same window.
 CALL_NEVER_STARTED = "The call never started"
-
-
-# ---------------------------------------------------------------------------
-# Time helpers
-# ---------------------------------------------------------------------------
-
-
-def user_tz(user: User) -> ZoneInfo:
-    try:
-        return ZoneInfo(user.timezone or "UTC")
-    except ZoneInfoNotFoundError:
-        return ZoneInfo("UTC")
-
-
-def local_now(user: User, now: datetime | None = None) -> datetime:
-    return (now or datetime.now(UTC)).astimezone(user_tz(user))
-
-
-def local_day_bounds(user: User, day: date) -> tuple[datetime, datetime]:
-    """[start, end) of a local calendar day, as aware datetimes."""
-    tz = user_tz(user)
-    start = datetime.combine(day, time.min, tzinfo=tz)
-    return start, start + timedelta(days=1)
 
 
 # ---------------------------------------------------------------------------

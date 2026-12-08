@@ -1,11 +1,13 @@
 import calendar
 import uuid
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, cast, exists, func, select, union_all
+from sqlalchemy import exists, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Subquery
 
+from app.core import local_time
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.transaction import Transaction
@@ -23,14 +25,17 @@ from app.schemas.analytics import (
 )
 
 _COMPLETED = ("completed",)
+# The label of the row that sums the categories past a breakdown's limit.
+REST_NAME = "Everything else"
 
 
-def _effective_amounts(user_id: uuid.UUID) -> Subquery:
+def effective_amounts(user_id: uuid.UUID, tz: ZoneInfo) -> Subquery:
     """Subquery yielding one row per "effective" budget event for analytics.
 
     For a transaction WITHOUT allocations, emits a single row using its
     occurred_at (truncated to month). For a transaction WITH allocations,
     emits one row per allocation using the allocation's period_start.
+    Days and months are the user's own (``tz``), not UTC's.
 
     Columns: transaction_id, transaction_type, category_id, status,
              month_start (DATE, first of month), effective_date (DATE: the
@@ -45,8 +50,8 @@ def _effective_amounts(user_id: uuid.UUID) -> Subquery:
         Transaction.transaction_type.label("transaction_type"),
         Transaction.category_id.label("category_id"),
         Transaction.status.label("status"),
-        cast(func.date_trunc("month", Transaction.occurred_at), Date).label("month_start"),
-        cast(Transaction.occurred_at, Date).label("effective_date"),
+        local_time.local_month(Transaction.occurred_at, tz).label("month_start"),
+        local_time.local_date(Transaction.occurred_at, tz).label("effective_date"),
         Transaction.amount.label("amount"),
     ).where(Transaction.user_id == user_id, ~has_alloc)
 
@@ -95,7 +100,7 @@ async def monthly_summary(
 
     # Effective amounts honor distribution: each allocation contributes to its
     # own month_start; non-distributed txns contribute via occurred_at.
-    eff = _effective_amounts(user_id)
+    eff = effective_amounts(user_id, await local_time.tz_of(session, user_id))
     stmt = (
         select(
             eff.c.transaction_type,
@@ -145,7 +150,7 @@ async def category_breakdown(
     # transaction's chunks count on their period_start (the 1st of their
     # month), so a vacation distributed May-Jul shows its July chunk in any
     # window that includes 1 July.
-    eff = _effective_amounts(user_id)
+    eff = effective_amounts(user_id, await local_time.tz_of(session, user_id))
     stmt = (
         select(
             eff.c.category_id,
@@ -160,7 +165,8 @@ async def category_breakdown(
             eff.c.effective_date <= date_to,
         )
         .group_by(eff.c.category_id, Category.name)
-        .order_by(func.sum(eff.c.amount).desc())
+        # Biggest first; ties in a fixed order so two reads agree.
+        .order_by(func.sum(eff.c.amount).desc(), Category.name)
     )
 
     rows = (await session.execute(stmt)).all()
@@ -179,15 +185,18 @@ async def category_breakdown(
             )
         )
 
-    # Roll the tail into a single "Other" bucket
+    # The categories past the limit, summed into one last row. Named so it
+    # can't be taken for a category: "Other" is a real default category.
     if len(rows) > limit:
-        other_amount = sum(float(r.amount or 0) for r in rows[limit:])
+        rest_amount = sum(float(r.amount or 0) for r in rows[limit:])
         items.append(
             CategoryBreakdownItem(
                 category_id=None,
-                category_name="Other",
-                amount=other_amount,
-                percentage=(other_amount / total * 100.0) if total > 0 else 0.0,
+                category_name=REST_NAME,
+                amount=rest_amount,
+                percentage=(rest_amount / total * 100.0) if total > 0 else 0.0,
+                is_rest=True,
+                categories=len(rows) - limit,
             )
         )
 
@@ -210,7 +219,8 @@ async def spending_trend(
     if months < 1 or months > 24:
         raise ValueError("months must be between 1 and 24")
 
-    end = ending or date.today()
+    tz = await local_time.tz_of(session, user_id)
+    end = ending or local_time.today_in(tz)
     # First day of the earliest month in the window
     year = end.year
     month = end.month - (months - 1)
@@ -221,7 +231,7 @@ async def spending_trend(
 
     # Spending trend uses effective amounts so a distributed vacation
     # shows as smooth peaks across its months rather than one giant spike.
-    eff = _effective_amounts(user_id)
+    eff = effective_amounts(user_id, tz)
     end_of_window = date(end.year, end.month, calendar.monthrange(end.year, end.month)[1])
     stmt = (
         select(
@@ -300,7 +310,7 @@ async def budget_vs_actual(
 
     # Effective-amounts-aware aggregation: distributed txns contribute their
     # allocation for THIS month, not their full source amount.
-    eff = _effective_amounts(user_id)
+    eff = effective_amounts(user_id, await local_time.tz_of(session, user_id))
 
     # Aggregate per-category actuals (skip the overall budget — handled below)
     cat_ids = [b.Budget.category_id for b in budgets if b.Budget.category_id is not None]
@@ -384,7 +394,8 @@ async def budget_contributions(
     expenses for the month regardless of category.
     """
     year, m = _parse_month(month)
-    start, _end = _month_bounds(year, m)
+    start, end = _month_bounds(year, m)
+    tz = await local_time.tz_of(session, user_id)
 
     # Resolve category name (just for the response payload — purely display)
     category_name = "Overall"
@@ -407,8 +418,7 @@ async def budget_contributions(
             Transaction.user_id == user_id,
             Transaction.transaction_type == "expense",
             Transaction.status.in_(_COMPLETED),
-            func.date(Transaction.occurred_at) >= start,
-            cast(func.date_trunc("month", Transaction.occurred_at), Date) == start,
+            *local_time.within_days(Transaction.occurred_at, tz, start, end),
             ~has_alloc,
         )
         .order_by(Transaction.occurred_at.desc())

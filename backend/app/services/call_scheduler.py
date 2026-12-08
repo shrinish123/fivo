@@ -21,6 +21,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.core.database import async_session_factory
 from app.models.loan import Loan
 from app.models.user import User
@@ -38,7 +39,7 @@ DIAL_WINDOW = timedelta(hours=2)
 def is_due(user: User, now: datetime) -> bool:
     if user.daily_call_time is None:
         return False
-    local = voice_call_service.local_now(user, now)
+    local = local_time.local_now(user, now)
     if not user.daily_call_days & (1 << local.weekday()):
         return False  # not one of their call days
     scheduled = local.replace(
@@ -55,7 +56,7 @@ DEFAULT_REVIEW_TIME = time(19, 0)
 
 
 def is_review_due(user: User, now: datetime) -> bool:
-    local = voice_call_service.local_now(user, now)
+    local = local_time.local_now(user, now)
     if local.weekday() != user.weekly_review_day:
         return False
     at = user.weekly_review_time or DEFAULT_REVIEW_TIME
@@ -143,7 +144,7 @@ DEFAULT_REMINDER_TIME = time(19, 0)
 
 def has_daily_call(user: User, now: datetime) -> bool:
     """Today's daily check-in is on — it brings up dues itself."""
-    local = voice_call_service.local_now(user, now)
+    local = local_time.local_now(user, now)
     return (
         user.daily_call_enabled
         and user.daily_call_time is not None
@@ -154,7 +155,7 @@ def has_daily_call(user: User, now: datetime) -> bool:
 def is_reminder_due(user: User, loan: Loan, now: datetime) -> bool:
     """The day before an installment (or the day after a missed one), at
     the call time, unless today's daily call covers it."""
-    local = voice_call_service.local_now(user, now)
+    local = local_time.local_now(user, now)
     days = (loan.next_due_date - local.date()).days
     if days not in (1, -1) or has_daily_call(user, now):
         return False
@@ -232,7 +233,7 @@ async def run_due_retries(session: AsyncSession, now: datetime) -> int:
 
     placed = 0
     for call, user in rows:
-        local = voice_call_service.local_now(user, now)
+        local = local_time.local_now(user, now)
         if call.call_date != local.date() or local.time() >= LATEST_RETRY:
             continue
         enabled = {

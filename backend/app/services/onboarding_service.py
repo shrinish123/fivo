@@ -1,10 +1,11 @@
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.core.exceptions import ValidationError
 from app.models.account import Account
 from app.models.budget import Budget
@@ -63,7 +64,7 @@ async def complete(
         primary.balance = data.opening_balance
 
     if data.monthly_budget_amount is not None:
-        start = data.monthly_budget_start_date or date.today().replace(day=1)
+        start = data.monthly_budget_start_date or local_time.local_now(user).date().replace(day=1)
         # Deactivate any previous overall monthly budget; create the new one.
         await session.execute(
             update(Budget)
@@ -133,11 +134,11 @@ async def overall_budget_progress(
 
     # Current month expense total — uses effective amounts so a distributed
     # vacation's per-month chunk counts (not the full source amount).
-    from app.services.analytics_service import _effective_amounts
+    from app.services.analytics_service import effective_amounts
 
-    today = date.today()
-    month_start = date(today.year, today.month, 1)
-    eff = _effective_amounts(user_id)
+    tz = local_time.user_tz(user)
+    month_start = local_time.today_in(tz).replace(day=1)
+    eff = effective_amounts(user_id, tz)
     spent_q = select(func.coalesce(func.sum(eff.c.amount), 0)).where(
         eff.c.transaction_type == "expense",
         eff.c.status == "completed",

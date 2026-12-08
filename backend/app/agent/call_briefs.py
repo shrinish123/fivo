@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import languages
 from app.agent.tools import calls
+from app.core import local_time
 from app.models.agent_proposal import AgentProposal
 
 if TYPE_CHECKING:
@@ -184,7 +185,6 @@ async def _fingerprint(session: AsyncSession, call: VoiceCall, user: User) -> st
     from app.models.recurring import RecurringTransaction
     from app.models.transaction import Transaction
     from app.models.weekly_goal import WeeklyGoal
-    from app.services import voice_call_service
 
     def stamp(model: Any, mine: Any) -> Any:
         return (
@@ -214,7 +214,7 @@ async def _fingerprint(session: AsyncSession, call: VoiceCall, user: User) -> st
             )
         )
     ).one()
-    today = voice_call_service.local_now(user).date().isoformat()
+    today = local_time.local_now(user).date().isoformat()
     return "|".join([today, call.kind, str(user.updated_at), *row])
 
 
@@ -244,13 +244,12 @@ async def remember(session: AsyncSession, call: VoiceCall, user: User, summary: 
 
 async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
     """The system prompt for one turn of ``call``."""
-    from app.services import voice_call_service  # imports the agent's tools
 
     known = _known.get(call.id)
     if known is None or known.fingerprint != await _fingerprint(session, call, user):
         known = await _work_out(session, call, user)
     summary, call_state = known.today_context, known.call_state
-    now = voice_call_service.local_now(user)
+    now = local_time.local_now(user)
     values = {
         "user_name": user.first_name,
         "today": now.strftime("%A, %d %B %Y"),

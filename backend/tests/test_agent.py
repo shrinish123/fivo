@@ -277,7 +277,27 @@ async def test_write_turn_asking_for_details_is_shown(auth_client, monkeypatch) 
 @pytest.mark.asyncio
 async def test_read_turns_still_stream(auth_client, monkeypatch) -> None:
     """Only change requests are held back whole; other replies go out a
-    sentence at a time, as each one is checked."""
+    sentence at a time, as each one is checked, once they are past the
+    length of a remark before a tool call."""
+    client, _ = auth_client
+    opening = "You spent ₹500 this month, " + "which is less than usual, " * 8 + "all told. "
+    assert len(opening) > 200
+    _script_rounds(
+        monkeypatch,
+        [[("text", opening), ("text", "Mostly on "), ("text", "food. "), ("text", "Well done.")]],
+    )
+
+    resp = await client.post(
+        "/api/v1/agent/messages", json={"content": "How much did I spend this month?"}
+    )
+    deltas = [d["delta"] for n, d in _events(resp.text) if n == "text.delta"]
+    assert deltas == [opening, "Mostly on food. ", "Well done."]
+
+
+@pytest.mark.asyncio
+async def test_a_short_reply_goes_out_whole(auth_client, monkeypatch) -> None:
+    """A round's opening waits, in case it is a remark before a tool call.
+    When the round ends there, it was the reply."""
     client, _ = auth_client
     _script_rounds(
         monkeypatch,
@@ -288,13 +308,44 @@ async def test_read_turns_still_stream(auth_client, monkeypatch) -> None:
         "/api/v1/agent/messages", json={"content": "How much did I spend this month?"}
     )
     deltas = [d["delta"] for n, d in _events(resp.text) if n == "text.delta"]
-    assert deltas == ["You spent ₹500 this month. ", "Mostly on food."]
+    assert deltas == ["You spent ₹500 this month. Mostly on food."]
+
+
+@pytest.mark.asyncio
+async def test_a_remark_before_a_tool_call_is_not_shown(auth_client, monkeypatch) -> None:
+    """ "The user wants to log an expense... Category: Transport. I've
+    drafted..." reached the chat: what a model writes on its way to a tool
+    is its working, not the reply."""
+    client, _ = auth_client
+    await _make_account(client)
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                ("text", "The user wants to log an expense: auto, 240. Category: Transport. "),
+                ("text", "I'll draft that."),
+                _call(
+                    "propose_create_transaction", {"items": [{"merchant": "Auto", "amount": 240}]}
+                ),
+            ],
+            [("text", "The ₹240 auto fare is ready to review.")],
+        ],
+    )
+
+    resp = await client.post("/api/v1/agent/messages", json={"content": "auto ke 240 diye"})
+
+    assert _text(resp.text) == "The ₹240 auto fare is ready to review."
+    session_id = next(d["session_id"] for n, d in _events(resp.text) if n == "message.created")
+    history = await client.get(f"/api/v1/agent/sessions/{session_id}/messages")
+    assert history.json()["messages"][-1]["content"] == "The ₹240 auto fare is ready to review."
 
 
 @pytest.mark.asyncio
 async def test_real_draft_streams_its_reply(auth_client, monkeypatch) -> None:
     """Once a draft card is on screen, the reply streams as usual."""
     client, _ = auth_client
+    opening = "Here's the draft. " + "It has the amount and the shop you gave. " * 5
+    assert len(opening) > 200
     _script_rounds(
         monkeypatch,
         [
@@ -304,13 +355,13 @@ async def test_real_draft_streams_its_reply(auth_client, monkeypatch) -> None:
                     {"items": [{"merchant": "Subway", "amount": 250}]},
                 )
             ],
-            [("text", "Here's the draft. "), ("text", "Save it when it looks right.")],
+            [("text", opening), ("text", "Save it when it looks right.")],
         ],
     )
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "log 250 for Subway"})
     deltas = [d["delta"] for n, d in _events(resp.text) if n == "text.delta"]
-    assert deltas == ["Here's the draft. ", "Save it when it looks right."]
+    assert deltas == [opening, "Save it when it looks right."]
 
 
 # --- Tool registry dispatch -------------------------------------------------
@@ -1595,8 +1646,13 @@ async def test_category_breakdown_comparison_reports_deltas(auth_client) -> None
         ("2026-05-01", "2026-06-30", ("2026-03-01", "2026-04-30")),
         ("2027-01-01", "2027-01-31", ("2026-12-01", "2026-12-31")),
         ("2028-03-01", "2028-03-31", ("2028-02-01", "2028-02-29")),
-        # Month to date is not a whole month: the same number of days before.
-        ("2026-11-01", "2026-11-20", ("2026-10-12", "2026-10-31")),
+        # A month so far compares with the same days of the month before.
+        ("2026-11-01", "2026-11-20", ("2026-10-01", "2026-10-20")),
+        ("2026-12-01", "2026-12-01", ("2026-11-01", "2026-11-01")),
+        # ...as far as that month goes.
+        ("2026-03-01", "2026-03-30", ("2026-02-01", "2026-02-28")),
+        # Not from the 1st: the same number of days before.
+        ("2026-11-02", "2026-11-20", ("2026-10-14", "2026-11-01")),
         # A single day compares with the day before.
         ("2026-11-30", "2026-11-30", ("2026-11-29", "2026-11-29")),
     ],
@@ -2065,7 +2121,7 @@ async def test_a_new_budget_starts_on_the_users_own_first_of_the_month(
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
-    from app.services import voice_call_service
+    from app.core import local_time
 
     client, user_dict = auth_client
     await _make_account(client)
@@ -2073,9 +2129,9 @@ async def test_a_new_budget_starts_on_the_users_own_first_of_the_month(
     user_id = uuid.UUID(user_dict["id"])
     session_id = await _agent_session(user_id)
     monkeypatch.setattr(
-        voice_call_service,
-        "local_now",
-        lambda user, now=None: datetime(2027, 1, 1, 1, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+        local_time,
+        "today_in",
+        lambda tz: datetime(2027, 1, 1, 1, 0, tzinfo=ZoneInfo("Asia/Kolkata")).date(),
     )
 
     draft = await _propose(
@@ -2435,11 +2491,14 @@ async def test_an_event_that_cannot_be_sent_ends_with_an_error_event(
 async def test_failure_after_a_draft_keeps_text_already_shown(auth_client, monkeypatch) -> None:
     """Sentences shown before the failure stay in the reply and the stock
     line ends it; the half sentence the model was cut off in was never
-    shown and is dropped. Shown and stored text match."""
+    shown and is dropped, like the remark before the tool call. Shown and
+    stored text match."""
     from app import gateway
 
     client, _ = auth_client
     await _make_account(client)
+    said = "Your lunch at Subway is drafted" + ", with the amount and the shop you gave" * 5 + "."
+    assert len(said) > 200
     _script_rounds(
         monkeypatch,
         [
@@ -2450,7 +2509,7 @@ async def test_failure_after_a_draft_keeps_text_already_shown(auth_client, monke
                     {"items": [{"merchant": "Subway", "amount": 250}]},
                 ),
             ],
-            [("text", "Here's your draft for"), gateway.Unavailable("dropped")],
+            [("text", f"{said} "), ("text", "It is filed"), gateway.Unavailable("dropped")],
         ],
     )
 
@@ -2461,9 +2520,7 @@ async def test_failure_after_a_draft_keeps_text_already_shown(auth_client, monke
     names = [n for n, _ in events]
     assert "error" not in names and "card.proposal" in names and "done" in names
     shown = _text(resp.text)
-    assert shown == (
-        "Sure, drafting that. Here's the draft. Check it and save when it looks right."
-    )
+    assert shown == f"{said} Here's the draft. Check it and save when it looks right."
     session_id = events[0][1]["session_id"]
     stored = (await client.get(f"/api/v1/agent/sessions/{session_id}/messages")).json()
     assert stored["messages"][-1]["content"] == shown
@@ -2533,17 +2590,21 @@ async def test_claim_made_alongside_a_tool_call_is_not_shown(auth_client, monkey
 
 @pytest.mark.asyncio
 async def test_text_from_two_rounds_is_spaced(auth_client, monkeypatch) -> None:
+    """Text long enough to have streamed before a tool call stays, and the
+    next round's text doesn't run into it."""
     client, _ = auth_client
+    looking = "Let me check that for you" + ", going through every category you have" * 5 + "."
+    assert len(looking) > 200
     _script_rounds(
         monkeypatch,
         [
-            [("text", "Let me check."), _call("list_categories", {})],
+            [("text", looking), _call("list_categories", {})],
             [("text", "You have a few.")],
         ],
     )
 
     resp = await client.post("/api/v1/agent/messages", json={"content": "categories?"})
-    assert _text(resp.text) == "Let me check. You have a few."
+    assert _text(resp.text) == f"{looking} You have a few."
 
 
 @pytest.mark.asyncio
