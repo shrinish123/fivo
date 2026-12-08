@@ -290,3 +290,45 @@ async def test_materialize_due_is_idempotent(auth_client):
     txns = (await client.get("/api/v1/transactions")).json()
     rows = [t for g in txns["groups"] for t in g["transactions"] if t["merchant_name"] == "Idempo"]
     assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_run_due_says_how_many_it_added(auth_client):
+    """The page shows "Added 2 transactions" from this number; it used to
+    pull the first digits out of the English message."""
+    import uuid
+
+    from sqlalchemy import update
+
+    from app.core.database import async_session_factory
+    from app.models.recurring import RecurringTransaction
+
+    client, user = auth_client
+    await _make_account(client)
+    today = datetime.utcnow().date()
+    created = await client.post(
+        "/api/v1/recurring",
+        json={
+            "merchant_name": "Milk",
+            "amount": 30,
+            "frequency": "daily",
+            "start_date": (today + timedelta(days=5)).isoformat(),
+        },
+    )
+    assert created.status_code == 201
+
+    nothing = (await client.post("/api/v1/recurring/run-due")).json()
+    assert nothing["created"] == 0
+
+    # Two days have gone by without the app being opened.
+    async with async_session_factory() as session:
+        await session.execute(
+            update(RecurringTransaction)
+            .where(RecurringTransaction.user_id == uuid.UUID(user["id"]))
+            .values(next_run_date=today - timedelta(days=1))
+        )
+        await session.commit()
+
+    caught_up = (await client.post("/api/v1/recurring/run-due")).json()
+    assert caught_up["created"] == 2
+    assert caught_up["message"] == "Materialized 2 transaction(s)"

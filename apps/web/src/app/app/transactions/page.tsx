@@ -193,7 +193,7 @@ export default function TransactionsPage() {
             type="button"
             disabled={exporting}
             data-testid="tx-export-csv"
-            title="Download the transactions matching your current filters as CSV"
+            title="Download every transaction in the chosen date range as CSV (the search and other filters don't apply)"
             onClick={async () => {
               setExportError(null);
               setExporting(true);
@@ -276,6 +276,25 @@ export default function TransactionsPage() {
           )}
         </button>
       </section>
+
+      {/* A search that is on is always in view. It is typed in the top
+          bar, which a phone doesn't show, or in the Filters panel, which
+          may be closed: without this the list would be cut down with
+          nothing on screen saying why. */}
+      {query.trim() !== "" && (
+        <p data-testid="tx-search-chip" className="mb-4 flex items-center gap-2 text-[13px]">
+          <span className="ui-chip">
+            Search: <span className="font-medium text-on-surface">{query.trim()}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            className="ui-btn ui-btn-ghost ui-btn-sm"
+          >
+            Clear search
+          </button>
+        </p>
+      )}
 
       {/* Advanced filter panel */}
       {advancedOpen && (

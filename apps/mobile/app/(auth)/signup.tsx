@@ -1,6 +1,6 @@
 import { ApiError, signup } from "@fivo/api";
 import { Link, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type TextInput,
 } from "react-native";
 
 import { FormError } from "@/components/FormError";
@@ -26,8 +27,13 @@ export default function SignupScreen() {
   const [lastName, setLastName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Return moves to the next field; on the last one it submits.
+  const lastNameRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
 
   async function onSubmit() {
+    if (submitting) return; // Return pressed again while the first is on its way
     setError(null);
     if (!email.trim() || !password || !firstName.trim() || !lastName.trim()) {
       setError("All fields are required.");
@@ -74,8 +80,9 @@ export default function SignupScreen() {
                 onChangeText={setFirstName}
                 autoCapitalize="words"
                 autoComplete="given-name"
-                returnKeyType="go"
-                onSubmitEditing={onSubmit}
+                returnKeyType="next"
+                onSubmitEditing={() => lastNameRef.current?.focus()}
+                blurOnSubmit={false}
               />
             </View>
             <View style={[styles.field, styles.nameCol]}>
@@ -85,8 +92,10 @@ export default function SignupScreen() {
                 onChangeText={setLastName}
                 autoCapitalize="words"
                 autoComplete="family-name"
-                returnKeyType="go"
-                onSubmitEditing={onSubmit}
+                ref={lastNameRef}
+                returnKeyType="next"
+                onSubmitEditing={() => emailRef.current?.focus()}
+                blurOnSubmit={false}
               />
             </View>
           </View>
@@ -98,8 +107,10 @@ export default function SignupScreen() {
               autoCapitalize="none"
               autoComplete="email"
               keyboardType="email-address"
-              returnKeyType="go"
-              onSubmitEditing={onSubmit}
+              ref={emailRef}
+              returnKeyType="next"
+              onSubmitEditing={() => passwordRef.current?.focus()}
+              blurOnSubmit={false}
             />
           </View>
           <View style={[styles.field, { marginTop: spacing.lg }]}>
@@ -108,6 +119,7 @@ export default function SignupScreen() {
               value={password}
               onChangeText={setPassword}
               autoComplete="new-password"
+              inputRef={passwordRef}
               returnKeyType="go"
               onSubmitEditing={onSubmit}
             />

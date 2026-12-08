@@ -86,21 +86,40 @@ describe("RecurringPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
+    // Only what was changed is sent.
     await waitFor(() =>
       expect(updateRecurring).toHaveBeenCalledWith(NETFLIX.id, {
         merchant_name: "Netflix India",
         amount: 799,
-        transaction_type: "expense",
-        frequency: "monthly",
-        interval: 1,
-        category_id: SUBSCRIPTIONS.id,
-        description: "Premium plan",
       }),
     );
     expect(createRecurring).not.toHaveBeenCalled();
     // The form closes and the list is read again.
     await waitFor(() => expect(screen.queryByTestId("recurring-form")).toBeNull());
     expect(listRecurring).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends nothing when nothing was changed", async () => {
+    render(<RecurringPage />);
+    fireEvent.click(await screen.findByTestId("recurring-edit"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.queryByTestId("recurring-form")).toBeNull());
+    expect(updateRecurring).not.toHaveBeenCalled();
+  });
+
+  it("leaves the rule being edited alone until the form is closed", async () => {
+    // Pausing or deleting it under an open form would leave the form
+    // pointing at something else.
+    render(<RecurringPage />);
+    fireEvent.click(await screen.findByTestId("recurring-edit"));
+
+    expect(screen.getByRole("button", { name: "Pause" })).toBeDisabled();
+    expect(screen.getByTestId("recurring-delete")).toBeDisabled();
+
+    fireEvent.click(within(screen.getByTestId("recurring-form")).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Pause" })).toBeEnabled();
   });
 
   it("goes back to an empty new-rule form after an edit is cancelled", async () => {
@@ -135,8 +154,8 @@ describe("RecurringPage", () => {
   it("says what Run due now did", async () => {
     // It used to finish without a word, so it looked like nothing happened.
     vi.mocked(runDueRecurring)
-      .mockResolvedValueOnce({ message: "Materialized 0 transaction(s)" })
-      .mockResolvedValueOnce({ message: "Materialized 2 transaction(s)" });
+      .mockResolvedValueOnce({ message: "Materialized 0 transaction(s)", created: 0 })
+      .mockResolvedValueOnce({ message: "Materialized 2 transaction(s)", created: 2 });
     render(<RecurringPage />);
     await screen.findByTestId("recurring-edit");
 
@@ -164,9 +183,12 @@ describe("RecurringPage", () => {
     expect(screen.queryByTestId("recurring-delete-confirm")).toBeNull();
 
     fireEvent.click(screen.getByTestId("recurring-delete"));
+    // A double click is one delete, not a delete and a "not found".
+    fireEvent.click(screen.getByTestId("recurring-delete-confirm"));
     fireEvent.click(screen.getByTestId("recurring-delete-confirm"));
 
     await waitFor(() => expect(deleteRecurring).toHaveBeenCalledWith(NETFLIX.id));
+    expect(deleteRecurring).toHaveBeenCalledTimes(1);
     expect((await screen.findByTestId("recurring-notice")).textContent).toBe(
       "Deleted the rule for Netflix.",
     );

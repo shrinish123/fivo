@@ -1,6 +1,6 @@
 import { ApiError, login } from "@fivo/api";
 import { Link, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type TextInput,
 } from "react-native";
 
 import { FormError } from "@/components/FormError";
@@ -24,8 +25,11 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Return moves to the next field; on the last one it submits.
+  const passwordRef = useRef<TextInput>(null);
 
   async function onSubmit() {
+    if (submitting) return; // Return pressed again while the first is on its way
     setError(null);
     if (!email.trim() || !password) {
       setError("Email and password are required.");
@@ -69,8 +73,9 @@ export default function LoginScreen() {
               autoComplete="email"
               keyboardType="email-address"
               placeholder="you@example.com"
-              returnKeyType="go"
-              onSubmitEditing={onSubmit}
+              returnKeyType="next"
+              onSubmitEditing={() => passwordRef.current?.focus()}
+              blurOnSubmit={false}
             />
           </View>
           <View style={[styles.field, { marginTop: spacing.lg }]}>
@@ -80,6 +85,7 @@ export default function LoginScreen() {
               onChangeText={setPassword}
               autoComplete="current-password"
               placeholder="••••••••"
+              inputRef={passwordRef}
               returnKeyType="go"
               onSubmitEditing={onSubmit}
             />
