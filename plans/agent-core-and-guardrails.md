@@ -139,9 +139,10 @@ Consequences:
 - Fivo can't change when a turn ends; fragments are normal input and the
   guard must pass them. Cut-off turns are tuned with `endpointing`.
 - Dropped requests are routine: never commit a write on an abandoned turn.
-- Every call turn depends on the backend. Render's free plan can sleep and
-  sits in Ohio; an always-on instance is needed before prod, and the extra
-  hop should add no more than 100 ms to first token.
+- Every call turn depends on the backend. Render's free plan can sleep
+  (the server is in Singapore since 9 Dec 2026); an always-on instance is
+  needed before prod, and the extra hop should add no more than 100 ms to
+  first token.
 
 ## 5. Phases
 

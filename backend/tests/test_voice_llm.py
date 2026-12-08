@@ -108,8 +108,8 @@ async def test_needs_the_bolna_token(client) -> None:
             await client.get("/api/v1/voice-llm/v1/models", headers=headers)
         ).status_code == 401
     models = await client.get("/api/v1/voice-llm/v1/models", headers=HEADERS)
-    # The one id prod registers, and this host's own for a dev tunnel.
-    assert [m["id"] for m in models.json()["data"]] == ["fivo-agent", "fivo-agent-dev-test"]
+    # Both carry this host: what a deployed server registers, and a dev tunnel.
+    assert [m["id"] for m in models.json()["data"]] == ["fivo-agent-test", "fivo-agent-dev-test"]
     bad = await client.post(URL, json={"prompt": "hi"}, headers=HEADERS)
     assert bad.status_code == 422
 

@@ -52,9 +52,17 @@ if not logger.handlers:
 MODEL_ID = "fivo-agent"
 
 
+def server_model_id(host: str) -> str:
+    """The id a deployed server's model is registered under at Bolna. A
+    model's URL can't be changed there, so the name carries the host: a
+    server at a new address registers a new name, and an old name is never
+    left answering for it from the old address."""
+    return f"{MODEL_ID}-{host.split('.')[0]}"[:60]
+
+
 def dev_model_id(host: str) -> str:
-    """The id a dev tunnel's model is registered under at Bolna: a model's
-    URL can't be changed there, and every tunnel has a new one."""
+    """The id a dev tunnel's model is registered under at Bolna, for the
+    same reason: every tunnel has a new address."""
     return f"{MODEL_ID}-dev-{host.split('.')[0]}"[:60]
 
 

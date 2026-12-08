@@ -38,7 +38,7 @@ import httpx
 
 from app.agent.languages import HANDOFF, PROMPT_NAMES
 from app.config import settings
-from app.services.voice_llm_service import MODEL_ID, dev_model_id
+from app.services.voice_llm_service import MODEL_ID, dev_model_id, server_model_id
 
 # The agent prod's Render service uses (render.yaml). Never point it at a
 # tunnel: that silently moves every prod call onto a laptop.
@@ -70,21 +70,37 @@ def pointer(code: str) -> str:
 
 
 def model_name(public_url: str) -> str:
-    """The id the model is registered under at Bolna: one for prod, and one
-    per tunnel for dev, since a registered model's URL can't be changed."""
+    """The id the model is registered under at Bolna. It carries the host,
+    for prod and for each dev tunnel, since a registered model's URL can't
+    be changed: a new address always means a new name."""
     host = urlparse(public_url).hostname or ""
-    return MODEL_ID if host == PROD_HOST else dev_model_id(host)
+    return server_model_id(host) if host == PROD_HOST else dev_model_id(host)
+
+
+def _models(headers: dict[str, str]) -> list[dict[str, Any]]:
+    """The custom models registered at Bolna; empty when it can't say."""
+    resp = httpx.get(f"{settings.bolna_api_base}/user/model/custom", headers=headers, timeout=30)
+    if resp.status_code >= 400:
+        return []
+    data = resp.json()
+    rows = data if isinstance(data, list) else data.get("models") or data.get("data") or []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _name(row: dict[str, Any]) -> str:
+    return str(row.get("model") or row.get("custom_model_name") or row.get("name") or "")
 
 
 def register_model(public_url: str, headers: dict[str, str]) -> str:
     """Make sure Bolna knows this backend as a custom model; returns the
     model's name. Bolna calls the endpoint to check it before saving."""
     name = model_name(public_url)
+    url = f"{public_url}{LLM_PATH}"
     resp = httpx.post(
         f"{settings.bolna_api_base}/user/model/custom",
         json={
             "custom_model_name": name,
-            "custom_model_url": f"{public_url}{LLM_PATH}",
+            "custom_model_url": url,
             "custom_model_key": settings.bolna_tool_token,
             "custom_model_family": "claude",
             "custom_model_languages": ",".join(["en", "hi", *PROMPT_NAMES]),
@@ -93,26 +109,42 @@ def register_model(public_url: str, headers: dict[str, str]) -> str:
         timeout=60,
     )
     if resp.status_code == 409:
-        return name  # registered on an earlier run, at this same URL
+        # The name is taken: fine when an earlier run registered it at this
+        # same URL, and a silent miss otherwise, since calls would keep
+        # going to wherever the name already points.
+        stored = next(
+            (str(row.get("base_url") or "") for row in _models(headers) if _name(row) == name),
+            None,
+        )
+        if stored is None or stored.rstrip("/") != url.rstrip("/"):
+            where = stored or "an address it would not show"
+            raise RuntimeError(
+                f"Bolna already has a model named {name} at {where}, not {url}. "
+                "Delete that model at Bolna, then run this again."
+            )
+        return name
     if resp.status_code >= 400:
         raise RuntimeError(f"Bolna {resp.status_code} registering the model: {resp.text}")
     return name
 
 
-def drop_old_dev_models(keep: str, headers: dict[str, str]) -> None:
-    """Remove the models earlier tunnels left behind. Best effort: Bolna
+def is_left_behind(name: str, keep: str) -> bool:
+    """Whether a model at Bolna is an earlier address of the server ``keep``
+    is for: a dev run clears old tunnels, a prod run clears prod's old
+    hosts, and neither touches the other's."""
+    if name == keep or not (name == MODEL_ID or name.startswith(f"{MODEL_ID}-")):
+        return False
+    dev = dev_model_id("")
+    return name.startswith(dev) == keep.startswith(dev)
+
+
+def drop_old_models(keep: str, headers: dict[str, str]) -> None:
+    """Remove the models earlier addresses left behind. Best effort: Bolna
     refuses to delete one an agent still uses."""
-    resp = httpx.get(f"{settings.bolna_api_base}/user/model/custom", headers=headers, timeout=30)
-    if resp.status_code >= 400:
-        return
-    data = resp.json()
-    rows = data if isinstance(data, list) else data.get("models") or data.get("data") or []
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        name = str(row.get("custom_model_name") or row.get("model") or row.get("name") or "")
+    for row in _models(headers):
+        name = _name(row)
         model_id = row.get("id") or row.get("model_id")
-        if name.startswith(dev_model_id("")) and name != keep and model_id:
+        if is_left_behind(name, keep) and model_id:
             httpx.delete(
                 f"{settings.bolna_api_base}/user/model/custom/{model_id}",
                 headers=headers,
@@ -330,7 +362,7 @@ def main() -> int:
         print(f"Bolna {resp.status_code}: {resp.text}", file=sys.stderr)
         return 1
     data = resp.json()
-    drop_old_dev_models(registered, headers)
+    drop_old_models(registered, headers)
     if settings.bolna_agent_id:
         print(f"Updated agent {settings.bolna_agent_id}.")
     else:
