@@ -5,6 +5,9 @@ import { useState } from "react";
 import type { ProposalCard } from "@fivo/store";
 import { useAgentStore } from "@fivo/store";
 
+import { useUser } from "@/components/user-provider";
+import { dateInZone, middayInZone } from "@/lib/dates";
+
 /**
  * Confirmation card for kind="transaction" proposals.
  *
@@ -61,10 +64,12 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
   const [txType, setTxType] = useState<"expense" | "income">(
     payload.transaction_type ?? "expense",
   );
-  // The backend stores occurred_at as full ISO; the date input wants YYYY-MM-DD.
-  const [occurredDate, setOccurredDate] = useState(
-    payload.occurred_at ? payload.occurred_at.slice(0, 10) : "",
-  );
+  // The draft's moment as a date on the user's own calendar: at 1 am in
+  // India it is still yesterday in UTC.
+  const { user } = useUser();
+  const timeZone = user?.timezone || undefined;
+  const draftedDate = payload.occurred_at ? dateInZone(payload.occurred_at, timeZone) : "";
+  const [occurredDate, setOccurredDate] = useState(draftedDate);
   const [description, setDescription] = useState(payload.description ?? "");
   const [payment, setPayment] = useState(payload.payment_method ?? "card");
 
@@ -118,11 +123,13 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
     // An update payload has no occurred_at — the transaction keeps the
     // date it already has. Only creates carry one.
     if (!isEdit) {
-      // The backend expects occurred_at as ISO. Convert YYYY-MM-DD to noon
-      // UTC so the timezone-agnostic date selection lands on the intended day.
-      edits.occurred_at = occurredDate
-        ? `${occurredDate}T12:00:00+00:00`
-        : payload.occurred_at;
+      // Left as drafted, it keeps the draft's own moment. A date the user
+      // picked is saved as midday on that day where they are, so it stays
+      // on that day in every report.
+      edits.occurred_at =
+        occurredDate && occurredDate !== draftedDate
+          ? middayInZone(occurredDate, timeZone)
+          : payload.occurred_at;
     }
     void confirmProposal(proposal.proposalId, edits);
   };

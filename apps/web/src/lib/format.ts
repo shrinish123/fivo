@@ -1,3 +1,5 @@
+import { monthRange, todayInZone } from "./dates";
+
 const ICON_BY_KEYWORD: Record<string, string> = {
   income: "payments",
   groceries: "shopping_bag",
@@ -114,13 +116,7 @@ export function describeDistribution(
   )} – ${monthFmt(dist.end_month)} (${dist.months} months)`;
 }
 
-export function currentMonthRange(): { start: string; end: string } {
-  const d = new Date();
-  const start = new Date(d.getFullYear(), d.getMonth(), 1)
-    .toISOString()
-    .slice(0, 10);
-  const end = new Date(d.getFullYear(), d.getMonth() + 1, 0)
-    .toISOString()
-    .slice(0, 10);
-  return { start, end };
+/** The first and last day of the month the user is in now. */
+export function currentMonthRange(timeZone?: string): { start: string; end: string } {
+  return monthRange(todayInZone(timeZone));
 }

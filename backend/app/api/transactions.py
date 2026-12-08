@@ -4,6 +4,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import local_time
 from app.core.database import get_session
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -129,7 +130,7 @@ async def set_transaction_distribution(
     months starting from `start_month`. Replace-style: any existing
     distribution is wiped and rebuilt. Rejects recurring-derived txns."""
     txn = await distribution_service.set_distribution(session, user.id, transaction_id, data)
-    return _to_response(txn)
+    return _to_response(txn, local_time.user_tz(user))
 
 
 @router.delete("/{transaction_id}/distribution", response_model=TransactionResponse)
@@ -141,4 +142,4 @@ async def clear_transaction_distribution(
     """Remove this transaction's distribution; reverts to single-month
     budget impact in the month it occurred."""
     txn = await distribution_service.clear_distribution(session, user.id, transaction_id)
-    return _to_response(txn)
+    return _to_response(txn, local_time.user_tz(user))

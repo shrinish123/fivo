@@ -27,6 +27,9 @@ _WRITE_INTENT = re.compile(
     r"\b(log|add|record|note|spent|paid|pay|bought|buy|got|received|earned|salary|"
     r"refund|change|edit|update|fix|correct|rename|delete|remove|undo|set|create|"
     r"make|cap|limit|pause|resume|cancel|stop|spread|distribute|split|move|"
+    # A standing rule for a merchant: "put Swiggy under Food", "always
+    # file Uber as Transport", "treat Zepto as groceries".
+    r"put|file|treat|categori[sz]e|always|from\s+now\s+on|hamesha|"
     r"kar\s*(do|de|diya|dena)|diy[ae]|liy[ae]|bhar[ae]|daal\s*do)\b"
     # An amount ("Swiggy 450") usually means "log this". A question with a
     # number only loses streaming, never its answer.
@@ -43,6 +46,10 @@ _CLAIM = re.compile(
     rf"\b(has|have)\s+been\s+({_DONE_VERBS}|set)\b"
     rf"|\b(i've|i\s+have|i)\s+(just\s+|now\s+)?({_DONE_VERBS}|set\s+up|drafted)\b"
     rf"|\b(is|are)\s+(now\s+)?(saved|logged|recorded|added|updated|deleted|paused|cancell?ed)\b"
+    # A standing rule said to be in force: "Swiggy will now go under
+    # Food", "goes under Shopping from now on", or a bare "Done."
+    r"|\b(will|goes|go)\s+(now\s+)?(go\s+|be\s+filed\s+)?under\b|\bfrom\s+now\s+on\b"
+    r"|^\W*done\s*[.!,]"
     r"|\bdraft\s+(is\s+)?ready\b|\bconfirmation\s+card\b|\bready\s+to\s+(review|save)\b"
     r"|\b(kar|kr)\s+(diya|di|dia)\b|\bho\s+gaya\b",
     re.IGNORECASE,
@@ -51,9 +58,11 @@ _CLAIM = re.compile(
 NUDGE: dict[str, Any] = {
     "role": "user",
     "content": (
-        "(Check: nothing has been saved or drafted. No propose_* tool ran this "
-        "turn. If I asked to add or change something, call the right propose_* "
-        "tool now; if details are missing, ask me for them. Don't say it's done.)"
+        "(Check: nothing has been saved or drafted. No tool that drafts or "
+        "saves ran this turn. If I asked to add or change something, call the "
+        "right tool now: a propose_* tool, or set_merchant_category for a "
+        "standing rule about a merchant. If details are missing, ask me for "
+        "them. Don't say it's done.)"
     ),
 }
 

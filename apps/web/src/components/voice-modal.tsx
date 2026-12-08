@@ -13,6 +13,8 @@ import { useAgentStore } from "@fivo/store";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { shiftDate, todayInZone } from "@/lib/dates";
+
 type Phase =
   | "idle"
   | "recording"
@@ -43,29 +45,24 @@ interface ResultState {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayInZone();
 }
 
 /** Advance a YYYY-MM-DD date by one cycle of the given recurrence.
  *  Used when the user unchecks "Log first today" — the rule needs to start
  *  firing one cycle from now instead of today, so we don't double-log. */
 function nextCycleIso(frequency: RecurrenceFrequency, interval: number): string {
-  const d = new Date();
+  const today = todayIso();
   switch (frequency) {
     case "daily":
-      d.setDate(d.getDate() + interval);
-      break;
+      return shiftDate(today, { days: interval });
     case "weekly":
-      d.setDate(d.getDate() + 7 * interval);
-      break;
+      return shiftDate(today, { days: 7 * interval });
     case "monthly":
-      d.setMonth(d.getMonth() + interval);
-      break;
+      return shiftDate(today, { months: interval });
     case "yearly":
-      d.setFullYear(d.getFullYear() + interval);
-      break;
+      return shiftDate(today, { years: interval });
   }
-  return d.toISOString().slice(0, 10);
 }
 
 export function VoiceModal({

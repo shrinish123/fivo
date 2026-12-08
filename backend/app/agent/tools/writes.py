@@ -238,7 +238,9 @@ async def propose_distribute_transaction(
             "error": "Transaction amount must be positive to distribute.",
         }
 
-    start_month_raw = args.start_month or txn.occurred_at.date()
+    # The month it happened in for the user, which is where it counts now.
+    tz = await local_time.tz_of(session, user_id)
+    start_month_raw = args.start_month or txn.occurred_at.astimezone(tz).date()
     start_month = start_month_raw.replace(day=1)
 
     months = args.months
@@ -567,9 +569,14 @@ async def propose_create_transaction(
     proposals: list[dict[str, Any]] = []
     lines: list[str] = []
     for item in args.items:
-        category = await resolve_category(
-            session, user_id, item.category
-        ) or await merchant_category_service.category_for(session, user_id, item.merchant)
+        category = await resolve_category(session, user_id, item.category)
+        if category is None and not (item.category or "").strip():
+            # Nothing was named: file it as this merchant is always, or
+            # was last, filed. A name that matches no category stays on
+            # the card as typed, for the user to sort out.
+            category = await merchant_category_service.category_for(
+                session, user_id, item.merchant, item.transaction_type
+            )
         occurred = item.occurred_at or datetime.now(UTC)
         payload: dict[str, Any] = {
             "op": "create",
@@ -931,7 +938,12 @@ async def propose_clear_distribution(
         "merchant_name": txn.merchant_name,
         "total": str(Decimal(str(txn.amount))),
         "months": len(allocations),
-        "restore_month": txn.occurred_at.date().replace(day=1).isoformat(),
+        "restore_month": (
+            txn.occurred_at.astimezone(await local_time.tz_of(session, user_id))
+            .date()
+            .replace(day=1)
+            .isoformat()
+        ),
     }
     proposal = await _persist(
         session,

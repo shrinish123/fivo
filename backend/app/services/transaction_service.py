@@ -25,15 +25,19 @@ from app.schemas.transaction import (
 logger = logging.getLogger(__name__)
 
 
-def _to_response(txn: Transaction) -> TransactionResponse:
+def _to_response(txn: Transaction, tz: ZoneInfo) -> TransactionResponse:
     """Build a TransactionResponse from an ORM Transaction with eager-loaded
     `allocations` and `category`. Computes the `distribution` payload from
-    allocations so the API surface always reflects the truth in DB."""
+    allocations so the API surface always reflects the truth in DB. ``tz``
+    is the user's: a month's slice is "projected" until that month starts
+    for them."""
     # Avoid circular import at module load time.
     from app.services.distribution_service import build_distribution_summary
 
     response = TransactionResponse.model_validate(txn)
-    response.distribution = build_distribution_summary(list(txn.allocations or []))
+    response.distribution = build_distribution_summary(
+        list(txn.allocations or []), local_time.today_in(tz)
+    )
     return response
 
 
@@ -111,7 +115,7 @@ async def list_transactions(
     result = await session.execute(query)
     transactions = result.scalars().all()
 
-    tx_responses = [_to_response(t) for t in transactions]
+    tx_responses = [_to_response(t, tz) for t in transactions]
 
     today = local_time.today_in(tz)
     groups = (
@@ -135,7 +139,7 @@ async def get_transaction(
     session: AsyncSession, user_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> TransactionResponse:
     txn = await _get_transaction_or_404(session, user_id, transaction_id)
-    return _to_response(txn)
+    return _to_response(txn, await local_time.tz_of(session, user_id))
 
 
 async def _apply_to_balance(
@@ -207,7 +211,7 @@ async def create_transaction(
     await session.flush()
     await session.refresh(txn)
     await session.refresh(txn, ["category", "allocations"])
-    return _to_response(txn)
+    return _to_response(txn, await local_time.tz_of(session, user_id))
 
 
 async def update_transaction(
@@ -238,7 +242,7 @@ async def update_transaction(
     await session.flush()
     await session.refresh(txn)
     await session.refresh(txn, ["category", "allocations"])
-    return _to_response(txn)
+    return _to_response(txn, await local_time.tz_of(session, user_id))
 
 
 async def delete_transaction(
@@ -261,7 +265,8 @@ async def get_recent_transactions(
         .limit(limit)
     )
     transactions = result.scalars().all()
-    return [_to_response(t) for t in transactions]
+    tz = await local_time.tz_of(session, user_id)
+    return [_to_response(t, tz) for t in transactions]
 
 
 def _apply_filters(

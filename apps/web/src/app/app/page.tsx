@@ -36,7 +36,7 @@ export default function DashboardHome() {
   const summary = useApi(() => getAccountsSummary(), [refreshTick]);
   const recent = useApi(() => getRecentTransactions(8), [refreshTick]);
 
-  const range = currentMonthRange();
+  const range = currentMonthRange(timezone);
   const month = useApi(
     () =>
       listTransactions({

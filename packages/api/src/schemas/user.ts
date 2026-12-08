@@ -94,6 +94,7 @@ export type UserUpdate = z.infer<typeof userUpdate>;
 export const loginRequest = z.object({
   email: z.string().email(),
   password: z.string(),
+  timezone: z.string().max(50).optional(),
 });
 export type LoginRequest = z.infer<typeof loginRequest>;
 

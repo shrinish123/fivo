@@ -438,10 +438,12 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                 if guard_action != "release":
                     break
                 text = "".join(round_text)
-                if (hold or opening) and calls:
+                if (hold or opening) and calls and not last_round:
                     # Not shown yet, and the round goes on to call tools:
                     # it was thinking aloud on the way to them. Never said;
-                    # the reply comes after the tools.
+                    # the reply comes after the tools. (Not on the last
+                    # round: its tools never run, so what it wrote is all
+                    # the answer there will be.)
                     text = ""
                 elif unchecked and check.claims(text):
                     # Claimed a change with no tool behind it.

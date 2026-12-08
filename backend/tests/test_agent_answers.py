@@ -160,10 +160,19 @@ async def test_the_chart_row_for_small_categories_is_not_named_like_a_category(
 # ---------------------------------------------------------------------------
 
 
+def _today_is(monkeypatch, day: date) -> None:
+    from app.core import local_time
+
+    monkeypatch.setattr(local_time, "today_in", lambda tz: day)
+
+
 @pytest.mark.asyncio
-async def test_a_month_so_far_compares_with_the_same_days_of_last_month(auth_client) -> None:
+async def test_a_month_so_far_compares_with_the_same_days_of_last_month(
+    auth_client, monkeypatch
+) -> None:
     _client, user = auth_client
     user_id = uuid.UUID(user["id"])
+    _today_is(monkeypatch, date(2026, 12, 8))
     await _spend(
         user_id,
         [
@@ -190,11 +199,50 @@ async def test_a_month_so_far_compares_with_the_same_days_of_last_month(auth_cli
     assert (result["previous_month"], result["previous_month_total"]) == ("2026-11", 1200)
     assert "all of November: 1200.00" in result["summary"]
 
+    # Asked for as the whole month, it is still eight days against eight.
+    whole = await _ask(
+        user_id,
+        "category_breakdown",
+        {"start_date": "2026-12-01", "end_date": "2026-12-31", "compare_to_previous": True},
+    )
+    assert (whole["previous_start_date"], whole["previous_end_date"]) == (
+        "2026-11-01",
+        "2026-11-08",
+    )
+    assert (whole["previous_total"], whole["previous_month_total"]) == (300, 1200)
+
 
 @pytest.mark.asyncio
-async def test_a_whole_month_or_a_week_adds_no_month_total(auth_client) -> None:
+async def test_a_finished_week_that_began_on_the_1st_is_compared_as_a_week(
+    auth_client, monkeypatch
+) -> None:
+    """On the 20th, 1-7 Dec is "that week", not "this month so far"."""
     _client, user = auth_client
     user_id = uuid.UUID(user["id"])
+    _today_is(monkeypatch, date(2026, 12, 20))
+    await _spend(
+        user_id, [("Food", "900", date(2026, 11, 25)), ("Food", "120", date(2026, 12, 2))]
+    )
+
+    result = await _ask(
+        user_id,
+        "category_breakdown",
+        {"start_date": "2026-12-01", "end_date": "2026-12-07", "compare_to_previous": True},
+    )
+
+    assert (result["previous_start_date"], result["previous_end_date"]) == (
+        "2026-11-24",
+        "2026-11-30",
+    )
+    assert result["previous_total"] == 900
+    assert "previous_month_total" not in result
+
+
+@pytest.mark.asyncio
+async def test_a_whole_month_or_a_week_adds_no_month_total(auth_client, monkeypatch) -> None:
+    _client, user = auth_client
+    user_id = uuid.UUID(user["id"])
+    _today_is(monkeypatch, date(2026, 12, 8))
     await _spend(user_id, [("Food", "300", date(2026, 11, 3))])
 
     month = await _ask(
@@ -439,3 +487,203 @@ async def test_saving_a_rule_in_chat_may_be_reported_as_done(auth_client, monkey
         from app.services import merchant_category_service
 
         assert await merchant_category_service.rules(db, user_id) == [("Swiggy", "Food")]
+
+
+# ---------------------------------------------------------------------------
+# Found in review of the fixes above.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_category_that_matches_nothing_stays_as_typed(auth_client) -> None:
+    """ "Add Uber 900 under Parcels" with no Parcels category: the card
+    shows what was typed, not the merchant's rule."""
+    _client, user = auth_client
+    user_id = uuid.UUID(user["id"])
+    session_id = await _session_for(user_id)
+    await _spend(user_id, [("Food", "200", DAY)])
+    await _do(user_id, "set_merchant_category", {"merchant": "Uber", "category": "Food"})
+
+    result = await _do(
+        user_id,
+        "propose_create_transaction",
+        {"items": [{"merchant": "Uber", "amount": 900, "category": "Parcels"}]},
+        session_id,
+    )
+
+    payload = result["proposals"][0]["payload"]
+    assert (payload["category_id"], payload["category_name"]) == (None, "Parcels")
+
+
+@pytest.mark.asyncio
+async def test_an_expense_is_not_filed_like_the_merchants_refund(auth_client) -> None:
+    """The latest Amazon entry is a refund filed as income. An expense
+    there goes where the last Amazon expense went."""
+    from sqlalchemy import select, update
+
+    _client, user = auth_client
+    user_id = uuid.UUID(user["id"])
+    session_id = await _session_for(user_id)
+    await _spend(
+        user_id,
+        [("Shopping", "1500", date(2026, 11, 1)), ("Refunds", "300", date(2026, 11, 20))],
+    )
+    async with async_session_factory() as db:
+        refunds = (
+            await db.execute(
+                select(Category.id).where(Category.user_id == user_id, Category.name == "Refunds")
+            )
+        ).scalar_one()
+        # Stored with stray spacing and capitals, as typed.
+        await db.execute(
+            update(Transaction)
+            .where(Transaction.user_id == user_id)
+            .values(merchant_name="  AMAZON   India ")
+        )
+        await db.execute(
+            update(Transaction)
+            .where(Transaction.category_id == refunds)
+            .values(transaction_type="income")
+        )
+        await db.commit()
+
+    expense = await _drafted_category(
+        user_id, session_id, {"merchant": "amazon india", "amount": 1200}
+    )
+    income = await _drafted_category(
+        user_id,
+        session_id,
+        {"merchant": "Amazon India", "amount": 250, "transaction_type": "income"},
+    )
+
+    assert expense == "Shopping"
+    assert income == "Refunds"
+
+
+def _scripted(monkeypatch, rounds: list) -> None:
+    from app import gateway
+
+    steps = iter(rounds)
+
+    async def stream(req, *, stub_text=None):
+        step = next(steps)
+        if isinstance(step, Exception):
+            raise step
+        for event in step:
+            yield event
+        yield ("done", gateway.Result(target="scripted"))
+
+    monkeypatch.setattr(gateway, "stream", stream)
+
+
+async def _chat(user_id: uuid.UUID, text: str) -> tuple[str, list]:
+    from app.agent import core, surfaces
+    from app.models.user import User
+
+    session_id = await _session_for(user_id)
+    async with async_session_factory() as db:
+        turn = core.Turn(
+            user=await db.get(User, user_id),
+            text=text,
+            history=[{"role": "user", "content": text}],
+            session_id=session_id,
+        )
+        events = [e async for e in core.run_turn(db, surfaces.CHAT, turn)]
+    return "".join(e.delta for e in events if isinstance(e, core.TextDelta)), events
+
+
+def _rule_call() -> tuple[str, list]:
+    import json
+
+    args = json.dumps({"merchant": "Swiggy", "category": "Food"})
+    return ("tool_calls", [{"id": "c1", "name": "set_merchant_category", "arguments": args}])
+
+
+@pytest.mark.asyncio
+async def test_saying_a_rule_is_saved_without_saving_it_is_caught(
+    auth_client, monkeypatch
+) -> None:
+    """There is no card for a rule, so a "Done" with no tool behind it
+    would be believed. It is sent back to the model, which then saves."""
+    from app.services import merchant_category_service
+
+    _client, user = auth_client
+    user_id = uuid.UUID(user["id"])
+    await _spend(user_id, [("Food", "200", DAY)])
+    _scripted(
+        monkeypatch,
+        [
+            [("text", "Done. Swiggy goes under Food from now on.")],  # nothing ran
+            [_rule_call()],
+            [("text", "Done. Swiggy goes under Food from now on.")],
+        ],
+    )
+
+    reply, _events = await _chat(user_id, "From now on put Swiggy under Food")
+
+    assert reply == "Done. Swiggy goes under Food from now on."
+    async with async_session_factory() as db:
+        assert await merchant_category_service.rules(db, user_id) == [("Swiggy", "Food")]
+
+
+@pytest.mark.asyncio
+async def test_a_rule_never_saved_is_never_reported_as_saved(auth_client, monkeypatch) -> None:
+    from app.guardrails import write_safety
+    from app.services import merchant_category_service
+
+    _client, user = auth_client
+    user_id = uuid.UUID(user["id"])
+    _scripted(
+        monkeypatch,
+        [
+            [("text", "Done. Swiggy goes under Food from now on.")],
+            [("text", "Swiggy will now go under Food.")],  # again, still no tool
+        ],
+    )
+
+    reply, _events = await _chat(user_id, "From now on put Swiggy under Food")
+
+    assert reply == write_safety.SAFE_REPLY
+    async with async_session_factory() as db:
+        assert await merchant_category_service.rules(db, user_id) == []
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_fails_after_a_rule_is_saved_still_says_so(
+    auth_client, monkeypatch
+) -> None:
+    from app import gateway
+    from app.agent import core
+    from app.services import merchant_category_service
+
+    _client, user = auth_client
+    user_id = uuid.UUID(user["id"])
+    await _spend(user_id, [("Food", "200", DAY)])
+    _scripted(monkeypatch, [[_rule_call()], gateway.Unavailable("dropped")])
+
+    reply, events = await _chat(user_id, "From now on put Swiggy under Food")
+
+    assert reply == "That's saved."
+    assert not [e for e in events if isinstance(e, core.TurnError)]
+    async with async_session_factory() as db:
+        assert await merchant_category_service.rules(db, user_id) == [("Swiggy", "Food")]
+
+
+@pytest.mark.asyncio
+async def test_the_last_round_keeps_its_answer_when_it_also_calls_a_tool(
+    auth_client, monkeypatch
+) -> None:
+    """Out of rounds, the model is asked to answer and may still call a
+    tool. That tool never runs, so what it wrote is the answer."""
+    from app.agent import core, surfaces
+
+    _client, user = auth_client
+    user_id = uuid.UUID(user["id"])
+    looking = ("tool_calls", [{"id": "", "name": "list_categories", "arguments": "{}"}])
+    rounds = [[looking] for _ in range(surfaces.CHAT.max_rounds)]
+    rounds.append([("text", "You have sixteen categories."), looking])
+    _scripted(monkeypatch, rounds)
+
+    reply, _events = await _chat(user_id, "which categories do I have?")
+
+    assert reply == f"You have sixteen categories. {core.ROUNDS_EXHAUSTED_REPLY}"

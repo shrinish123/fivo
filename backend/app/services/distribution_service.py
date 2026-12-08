@@ -8,7 +8,7 @@ sum in place of the source amount when present.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from dateutil.relativedelta import relativedelta
@@ -113,13 +113,14 @@ async def clear_distribution(
 
 
 def build_distribution_summary(
-    allocations: list[TransactionAllocation],
+    allocations: list[TransactionAllocation], today: date
 ) -> TransactionDistributionResponse | None:
     """Compose the response payload from a txn's allocations. Returns None
-    when there are no allocations (i.e. the txn is not distributed)."""
+    when there are no allocations (i.e. the txn is not distributed).
+    ``today`` is the user's own date: a month's slice is projected until
+    that month has started for them."""
     if not allocations:
         return None
-    today = datetime.now(UTC).date()
     items = [
         TransactionAllocationItem(
             id=a.id,

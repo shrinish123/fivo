@@ -54,7 +54,8 @@ export default function AnalyticsPage() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<"csv" | "pdf" | null>(null);
   const summary = useApi(() => getAccountsSummary());
-  const range = currentMonthRange();
+  const { user } = useUser();
+  const range = currentMonthRange(user?.timezone || undefined);
   const monthSummary = useApi(() => getMonthlySummary());
   const categoryBreakdown = useApi(
     () =>

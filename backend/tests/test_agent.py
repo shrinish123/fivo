@@ -1637,32 +1637,40 @@ async def test_category_breakdown_comparison_reports_deltas(auth_client) -> None
 
 
 @pytest.mark.parametrize(
-    "start,end,expected",
+    "start,end,today,expected",
     [
         # A week compares with the 7 days just before it.
-        ("2026-11-24", "2026-11-30", ("2026-11-17", "2026-11-23")),
-        # Whole calendar months compare with the months before them.
-        ("2026-06-01", "2026-06-30", ("2026-05-01", "2026-05-31")),
-        ("2026-05-01", "2026-06-30", ("2026-03-01", "2026-04-30")),
-        ("2027-01-01", "2027-01-31", ("2026-12-01", "2026-12-31")),
-        ("2028-03-01", "2028-03-31", ("2028-02-01", "2028-02-29")),
-        # A month so far compares with the same days of the month before.
-        ("2026-11-01", "2026-11-20", ("2026-10-01", "2026-10-20")),
-        ("2026-12-01", "2026-12-01", ("2026-11-01", "2026-11-01")),
-        # ...as far as that month goes.
-        ("2026-03-01", "2026-03-30", ("2026-02-01", "2026-02-28")),
+        ("2026-11-24", "2026-11-30", "2026-11-30", ("2026-11-17", "2026-11-23")),
+        # Whole calendar months in the past compare with the months before them.
+        ("2026-06-01", "2026-06-30", "2026-12-08", ("2026-05-01", "2026-05-31")),
+        ("2026-05-01", "2026-06-30", "2026-12-08", ("2026-03-01", "2026-04-30")),
+        ("2027-01-01", "2027-01-31", "2027-03-02", ("2026-12-01", "2026-12-31")),
+        ("2028-03-01", "2028-03-31", "2028-04-01", ("2028-02-01", "2028-02-29")),
+        # The month so far compares with the same days of the month before,
+        ("2026-12-01", "2026-12-08", "2026-12-08", ("2026-11-01", "2026-11-08")),
+        ("2026-12-01", "2026-12-01", "2026-12-01", ("2026-11-01", "2026-11-01")),
+        # ...also when asked for as the whole month, which has no later days yet,
+        ("2026-12-01", "2026-12-31", "2026-12-08", ("2026-11-01", "2026-11-08")),
+        # ...and as far as that month goes.
+        ("2026-03-01", "2026-03-30", "2026-03-30", ("2026-02-01", "2026-02-28")),
+        # A week that happens to start on the 1st, once it is over, is a week.
+        ("2026-12-01", "2026-12-07", "2026-12-20", ("2026-11-24", "2026-11-30")),
+        # From the 1st of an earlier month, part way: the same number of days.
+        ("2026-11-01", "2026-11-20", "2026-12-08", ("2026-10-12", "2026-10-31")),
         # Not from the 1st: the same number of days before.
-        ("2026-11-02", "2026-11-20", ("2026-10-14", "2026-11-01")),
+        ("2026-11-02", "2026-11-20", "2026-11-20", ("2026-10-14", "2026-11-01")),
         # A single day compares with the day before.
-        ("2026-11-30", "2026-11-30", ("2026-11-29", "2026-11-29")),
+        ("2026-11-30", "2026-11-30", "2026-11-30", ("2026-11-29", "2026-11-29")),
     ],
 )
-def test_previous_window(start: str, end: str, expected: tuple[str, str]) -> None:
+def test_previous_window(start: str, end: str, today: str, expected: tuple[str, str]) -> None:
     from datetime import date
 
     from app.agent.tools.reads import _previous_window
 
-    prev = _previous_window(date.fromisoformat(start), date.fromisoformat(end))
+    prev = _previous_window(
+        date.fromisoformat(start), date.fromisoformat(end), date.fromisoformat(today)
+    )
     assert tuple(d.isoformat() for d in prev) == expected
 
 

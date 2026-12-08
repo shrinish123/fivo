@@ -30,6 +30,7 @@ import {
   formatTime,
   pickIcon,
 } from "@/lib/format";
+import { dateInZone } from "@/lib/dates";
 
 const ALL_FILTER_ID = "all";
 const DEFAULT_CATEGORY_LIMIT = 4;
@@ -466,6 +467,7 @@ export default function TransactionsPage() {
         <EditTransactionModal
           tx={editingTx}
           categories={categories.data ?? []}
+          timezone={timezone}
           onClose={() => setEditingTx(null)}
           onSaved={() => {
             setEditingTx(null);
@@ -657,11 +659,13 @@ function FilterField({
 function EditTransactionModal({
   tx,
   categories,
+  timezone,
   onClose,
   onSaved,
 }: {
   tx: TransactionResponse;
   categories: CategoryResponse[];
+  timezone?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -683,8 +687,8 @@ function EditTransactionModal({
   // own endpoint. `enabled` toggles the section; on submit we diff against
   // the original tx.distribution to decide PUT vs DELETE vs no-op.
   const isRecurring = tx.recurring_transaction_id != null;
-  const txMonth =
-    tx.occurred_at.slice(0, 7) || new Date().toISOString().slice(0, 7);
+  // The month it happened in for the user, which is where it counts.
+  const txMonth = dateInZone(tx.occurred_at, timezone).slice(0, 7);
   const [dist, setDist] = useState({
     enabled: tx.distribution != null,
     startMonth:
@@ -945,7 +949,7 @@ function EditTransactionModal({
               const [startYearStr, startMonthStr] = dist.startMonth.split("-");
               const startYear = Number.parseInt(startYearStr, 10);
               const startMonthNum = Number.parseInt(startMonthStr, 10);
-              const txYear = Number.parseInt(tx.occurred_at.slice(0, 4), 10);
+              const txYear = Number.parseInt(txMonth.slice(0, 4), 10);
               const thisYear = new Date().getFullYear();
               const yearMin = Math.min(txYear, thisYear) - 2;
               const yearMax = Math.max(txYear, thisYear) + 5;
