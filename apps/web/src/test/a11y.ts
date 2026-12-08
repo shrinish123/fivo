@@ -15,7 +15,8 @@ const text = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
  * assistive technology (icon glyphs are `aria-hidden`). */
 function shownText(el: Element): string {
   const clone = el.cloneNode(true) as Element;
-  clone.querySelectorAll("[aria-hidden], [aria-hidden='true']").forEach((n) => n.remove());
+  // (`aria-hidden="false"` hides nothing.)
+  clone.querySelectorAll("[aria-hidden='true'], [aria-hidden='']").forEach((n) => n.remove());
   return text(clone.textContent ?? "");
 }
 

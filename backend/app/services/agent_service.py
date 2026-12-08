@@ -61,7 +61,11 @@ async def list_agent_sessions(session: AsyncSession, user_id: uuid.UUID) -> list
         select(ChatSession)
         .where(
             ChatSession.user_id == user_id,
-            ~exists().where(VoiceCall.session_id == ChatSession.id),
+            ~exists().where(
+                # By user first: that column is indexed, session_id is not.
+                VoiceCall.user_id == user_id,
+                VoiceCall.session_id == ChatSession.id,
+            ),
         )
         .order_by(desc(ChatSession.updated_at))
     )

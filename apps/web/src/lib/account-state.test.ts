@@ -10,7 +10,7 @@ vi.mock("@fivo/api", () => ({
 
 import { useAgentStore } from "@fivo/store";
 
-import { clearAccountState } from "./account-state";
+import { clearAccountState, inDemoSession, markDemoSession } from "./account-state";
 
 describe("clearAccountState", () => {
   it("leaves nothing of the last account's conversation behind", () => {
@@ -29,5 +29,15 @@ describe("clearAccountState", () => {
       messages: [],
       currentTurn: null,
     });
+  });
+
+  it("ends the demo session", () => {
+    expect(inDemoSession()).toBe(false);
+    markDemoSession();
+    expect(inDemoSession()).toBe(true);
+
+    clearAccountState(); // signing in to a real account
+
+    expect(inDemoSession()).toBe(false);
   });
 });

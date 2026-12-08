@@ -51,7 +51,7 @@ export function DemoGuide() {
           </p>
         </div>
         <Link
-          href="/signup?from=demo"
+          href="/signup"
           data-testid="demo-guide-signup"
           className="ui-btn ui-btn-ghost ui-btn-sm shrink-0"
         >

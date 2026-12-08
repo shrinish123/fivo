@@ -1,5 +1,7 @@
 import { ApiError } from "@fivo/api";
 import {
+  boldRuns,
+  replyBlocks,
   useAgentStore,
   useRefreshStore,
   type AgentMessage,
@@ -353,7 +355,11 @@ function TurnBody({
       {proposals.map((p) => (
         <DraftCard key={p.proposalId} proposal={p} steps={steps} />
       ))}
-      {content ? <ReplyText content={content} /> : waiting ? <TypingDots /> : null}
+      {content ? (
+        <ReplyText content={content} streaming={waiting} />
+      ) : waiting ? (
+        <TypingDots />
+      ) : null}
     </View>
   );
 }
@@ -630,31 +636,32 @@ function DraftCard({
   );
 }
 
-// The reply as paragraphs and bullet lists, with **bold** runs.
-function ReplyText({ content }: { content: string }) {
+// The reply as paragraphs, bullet lists and headings, with **bold** runs
+// (the rules are in @fivo/store's reply-text, shared with the web app).
+function ReplyText({ content, streaming }: { content: string; streaming: boolean }) {
   const { colors, text } = useTheme();
   const styles = useMemo(() => makeStyles(colors, text), [colors, text]);
-  const lines = content.split("\n").filter((l) => l.trim() !== "");
   return (
     <View style={styles.reply}>
-      {lines.map((line, i) => {
-        const bullet = /^\s*[-•*]\s+(.*)$/.exec(line);
-        if (!bullet) {
-          return (
-            <Text key={i} style={styles.assistantText}>
-              <Inline value={line.trimEnd()} />
-            </Text>
-          );
-        }
-        return (
-          <View key={i} style={styles.bulletRow}>
-            <View style={styles.bulletDot} />
-            <Text style={[styles.assistantText, { flex: 1 }]}>
-              <Inline value={bullet[1]} />
-            </Text>
-          </View>
-        );
-      })}
+      {replyBlocks(content, streaming).map((block, i) =>
+        block.kind === "ul" ? (
+          block.items.map((item, j) => (
+            <View key={`${i}-${j}`} style={styles.bulletRow}>
+              <View style={styles.bulletDot} />
+              <Text style={[styles.assistantText, { flex: 1 }]}>
+                <Inline value={item} />
+              </Text>
+            </View>
+          ))
+        ) : (
+          <Text
+            key={i}
+            style={[styles.assistantText, block.kind === "heading" && { fontWeight: "600" }]}
+          >
+            <Inline value={block.text} />
+          </Text>
+        ),
+      )}
     </View>
   );
 }
@@ -662,14 +669,13 @@ function ReplyText({ content }: { content: string }) {
 function Inline({ value }: { value: string }) {
   return (
     <>
-      {value.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-        part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
+      {boldRuns(value).map((run, i) =>
+        run.bold ? (
           <Text key={i} style={{ fontWeight: "600" }}>
-            {part.slice(2, -2)}
+            {run.text}
           </Text>
         ) : (
-          // A marker with no partner yet (mid-stream) is never shown.
-          part.replaceAll("**", "")
+          run.text
         ),
       )}
     </>

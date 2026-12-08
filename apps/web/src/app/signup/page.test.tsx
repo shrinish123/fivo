@@ -4,11 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
-  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
+// The real demo flag (it lives in localStorage); only the reset is watched.
 const clearAccountState = vi.fn();
-vi.mock("@/lib/account-state", () => ({ clearAccountState: () => clearAccountState() }));
+vi.mock("@/lib/account-state", async (original) => ({
+  ...(await original<typeof import("@/lib/account-state")>()),
+  clearAccountState: () => clearAccountState(),
+}));
 
 vi.mock("@fivo/api", () => ({
   ApiError: class ApiError extends Error {
@@ -28,6 +31,8 @@ vi.mock("@fivo/api", () => ({
 let signedIn = false;
 
 import { signup } from "@fivo/api";
+
+import { markDemoSession } from "@/lib/account-state";
 import SignupPage from "./page";
 
 const mockSignup = vi.mocked(signup);
@@ -37,7 +42,7 @@ describe("SignupPage", () => {
     vi.clearAllMocks();
     mockSignup.mockResolvedValue({} as never);
     signedIn = false;
-    window.history.replaceState({}, "", "/signup");
+    window.localStorage.clear();
   });
 
   it("sends someone already signed in back to the app", async () => {
@@ -49,7 +54,7 @@ describe("SignupPage", () => {
   it("lets a demo visitor through to make a real account", async () => {
     // "Create your account" on the demo card: signed in, but to a sample account.
     signedIn = true;
-    window.history.replaceState({}, "", "/signup?from=demo");
+    markDemoSession();
     render(<SignupPage />);
 
     expect(await screen.findByText(/the demo's sample data stays in the demo/i)).toBeInTheDocument();
@@ -91,7 +96,6 @@ describe("SignupPage", () => {
         password: "Sup3rSecret!",
         first_name: "S",
         last_name: "I",
-        preferred_currency: "USD",
       });
     });
   });

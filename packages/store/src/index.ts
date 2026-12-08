@@ -7,3 +7,9 @@ export {
   type ProposalCard,
   type ToolStep,
 } from "./agent-store";
+export {
+  boldRuns,
+  replyBlocks,
+  withoutHalfMarkers,
+  type ReplyBlock,
+} from "./reply-text";

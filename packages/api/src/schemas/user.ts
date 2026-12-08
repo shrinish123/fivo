@@ -54,7 +54,8 @@ export const userCreate = z.object({
   password: z.string().min(8).max(128),
   first_name: z.string().min(1).max(100),
   last_name: z.string().min(1).max(100),
-  preferred_currency: z.string().max(3).default("USD"),
+  // Left out, the server's default applies (INR).
+  preferred_currency: z.string().max(3).optional(),
   timezone: z.string().max(50).optional(),
 });
 export type UserCreate = z.infer<typeof userCreate>;
