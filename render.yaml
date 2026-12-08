@@ -101,8 +101,12 @@ services:
       # --- Credentials (owned by the Render dashboard, never committed) ---
       - key: DATABASE_URL
         sync: false
+      # The Key Value store below, over Render's private network.
       - key: REDIS_URL
-        sync: false
+        fromService:
+          type: keyvalue
+          name: fivo-state
+          property: connectionString
       - key: JWT_SECRET_KEY
         sync: false
       - key: GOOGLE_CLIENT_ID
@@ -135,3 +139,15 @@ services:
       # Shared secret Bolna sends on tool calls and the post-call webhook.
       - key: BOLNA_TOOL_TOKEN
         sync: false
+
+  # Redis for the model gateway's state (app/gateway): cooldowns and daily
+  # counters per model target, nothing per user. Same region as the API so
+  # it is reached over the private network. Losing it is safe: the gateway
+  # falls back to process memory. Keep it after the web service, since the
+  # env sync workflow reads `services[0]`.
+  - type: keyvalue
+    name: fivo-state
+    plan: free
+    region: singapore
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []          # private network only

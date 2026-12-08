@@ -286,12 +286,7 @@ export default function PrivacyPage() {
               <Row
                 provider="Render Services, Inc. (US)"
                 purpose="Backend application hosting"
-                data="In-transit traffic; no persistent storage"
-              />
-              <Row
-                provider="Upstash, Inc. (US)"
-                purpose="In-memory cache / queue"
-                data="Short-lived session metadata"
+                data="In-transit traffic; short-lived service health counters, no personal data"
               />
               <Row
                 provider="Netlify, Inc. (US)"

@@ -24,9 +24,10 @@ router = APIRouter(
 @router.get("/models")
 async def list_models(request: Request) -> dict[str, Any]:
     """Bolna checks the key and the model's name against this when the
-    model is registered: the one id in prod, and this host's own id when
-    it is a dev tunnel (bolna/sync_agent.py)."""
-    ids = [voice_llm_service.MODEL_ID, voice_llm_service.dev_model_id(request.url.hostname or "")]
+    model is registered. Both names carry this host: the one a deployed
+    server registers and the one a dev tunnel does (bolna/sync_agent.py)."""
+    host = request.url.hostname or ""
+    ids = [voice_llm_service.server_model_id(host), voice_llm_service.dev_model_id(host)]
     return {
         "object": "list",
         "data": [{"id": model_id, "object": "model", "owned_by": "fivo"} for model_id in ids],

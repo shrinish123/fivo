@@ -6,7 +6,7 @@
   "scripts": {
     "capture": "smartui exec -- node capture.js",
     "capture:local": "SMARTUI_BASE_URL=http://localhost:3000 smartui exec -- node capture.js",
-    "capture:prod": "SMARTUI_BASE_URL=https://fivoai.netlify.app smartui exec -- node capture.js"
+    "capture:prod": "SMARTUI_BASE_URL=https://fivoai.netlify.app SMARTUI_API_URL=https://fivo-api.onrender.com/api/v1 smartui exec -- node capture.js"
   },
   "dependencies": {
     "@lambdatest/selenium-driver": "^1.0.0",
