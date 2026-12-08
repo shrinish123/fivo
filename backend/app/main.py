@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import api_router
 from app.config import settings
 from app.core import storage
-from app.core.database import async_session_factory, engine
+from app.core.database import CommitBeforeResponse, async_session_factory, engine
 from app.core.llm_usage import LLMUsageContextMiddleware
 from app.services import call_scheduler, lender_service
 from app.services.category_service import seed_default_categories
@@ -97,6 +97,7 @@ def create_app() -> FastAPI:
     )
 
     app.add_middleware(LLMUsageContextMiddleware)
+    app.add_middleware(CommitBeforeResponse)
 
     app.include_router(api_router)
 
