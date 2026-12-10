@@ -328,31 +328,28 @@ button:disabled,
   .ui-btn .material-symbols-outlined {
     font-size: 17px;
   }
-  .ui-btn-primary {
-    background: var(--color-on-surface);
-    color: var(--color-surface);
-  }
-  .ui-btn-primary:hover:not(:disabled) {
-    opacity: 0.88;
-  }
-  /* The sidebar's "Ask Fivo". Dark theme (the default): a raised surface
-     with a hairline border. Light theme: the ink of .ui-btn-primary. */
-  .ui-btn-voice {
-    background: var(--color-surface-container-high);
-    border-color: var(--color-outline-variant);
-    color: var(--color-on-surface);
-  }
-  .ui-btn-voice:hover:not(:disabled) {
-    background: var(--color-surface-container-highest);
-  }
+  .ui-btn-primary,
   .light .ui-btn-voice {
     background: var(--color-on-surface);
     border-color: transparent;
     color: var(--color-surface);
   }
+  .ui-btn-primary:hover:not(:disabled),
   .light .ui-btn-voice:hover:not(:disabled) {
     background: var(--color-on-surface);
     opacity: 0.88;
+  }
+  /* Buttons that open the voice modal ("Ask Fivo", "Log an expense").
+     Dark theme (the default): a raised surface, a step above the selected
+     nav row, with a visible edge. Light theme: the ink of .ui-btn-primary
+     (grouped with it above). */
+  .ui-btn-voice {
+    background: var(--color-surface-container-highest);
+    border-color: color-mix(in srgb, var(--color-on-surface) 22%, transparent);
+    color: var(--color-on-surface);
+  }
+  .ui-btn-voice:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-on-surface) 10%, var(--color-surface-container-highest));
   }
   .ui-btn-secondary {
     background: var(--color-surface-container);

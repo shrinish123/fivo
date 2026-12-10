@@ -87,7 +87,7 @@ export default function DashboardHome() {
             <Link href="/app/transactions" className="ui-btn ui-btn-secondary">
               View transactions
             </Link>
-            <button onClick={() => openVoice()} className="ui-btn ui-btn-primary">
+            <button onClick={() => openVoice()} className="ui-btn ui-btn-voice">
               <span className="material-symbols-outlined" aria-hidden>mic</span>
               Log an expense
             </button>
