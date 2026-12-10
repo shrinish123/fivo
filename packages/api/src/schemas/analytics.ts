@@ -22,6 +22,8 @@ export const dailySpendResponse = z.object({
   previous_spend: z.array(moneyOut),
   logged: z.array(z.boolean()),
   budget: moneyOut.nullable(),
+  budget_starts_on: dateOnly.nullable(),
+  currency: z.string(),
 });
 export type DailySpendResponse = z.infer<typeof dailySpendResponse>;
 

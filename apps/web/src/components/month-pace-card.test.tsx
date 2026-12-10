@@ -19,12 +19,19 @@ const DEC: DailySpendResponse = {
   previous_spend: Array.from({ length: 30 }, () => 2500),
   logged: Array.from({ length: 31 }, (_, i) => i < 10 && i !== 3),
   budget: 30000,
+  budget_starts_on: null,
+  currency: "INR",
 };
 
 function show(data: DailySpendResponse) {
   vi.mocked(getDailySpend).mockResolvedValue(data);
   return render(
-    <MonthPaceCard refreshKey={0} currency="INR" balance={83272} accounts={1} income={65000} />,
+    <MonthPaceCard
+      refreshKey={0}
+      balance={{ value: 83272, loading: false }}
+      accounts={1}
+      income={{ value: 65000, loading: false }}
+    />,
   );
 }
 
@@ -87,7 +94,7 @@ describe("MonthPaceCard", () => {
   it("without a budget, invites one and still compares with last month", async () => {
     show({ ...DEC, budget: null });
     expect(await screen.findByText(/No monthly budget yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Set one" }).getAttribute("href")).toMatch(/^\/app\/settings\/?$/);
+    expect(screen.getByRole("link", { name: "Ask the agent" }).getAttribute("href")).toMatch(/^\/app\/agent\/?$/);
     expect(screen.queryByText(/budget's pace/)).not.toBeInTheDocument();
     expect(screen.getByTestId("month-vs-last")).toBeInTheDocument();
   });
@@ -106,5 +113,44 @@ describe("MonthPaceCard", () => {
     expect(screen.getByRole("img")).toHaveAccessibleName(
       "Spending this month: ₹18,000 so far, ₹25,000 by this day last month, against a ₹30,000 budget.",
     );
+  });
+});
+
+describe("MonthPaceCard edge cases", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("counts an expense dated later this month in the total, not in today's pace", async () => {
+    const spend = [...DEC.spend];
+    spend[19] = 5000; // dated the 20th
+    show({ ...DEC, spend });
+    expect(await screen.findByTestId("month-spent")).toHaveTextContent("₹23,000");
+    expect(screen.getByText("₹7,000 left of ₹30,000")).toBeInTheDocument();
+    // Last month is compared up to today only.
+    expect(screen.getByTestId("month-vs-last")).toHaveTextContent("₹7,000 less than by this day last month");
+  });
+
+  it("says when a budget set for later starts", async () => {
+    show({ ...DEC, budget: null, budget_starts_on: "2027-01-01" });
+    expect(await screen.findByText("Your monthly budget starts on January 1.")).toBeInTheDocument();
+  });
+
+  it("shows a dash, not a spinner, for a figure that failed to load", async () => {
+    vi.mocked(getDailySpend).mockResolvedValue(DEC);
+    render(
+      <MonthPaceCard
+        refreshKey={0}
+        balance={{ value: null, loading: false }}
+        accounts={null}
+        income={{ value: null, loading: true }}
+      />,
+    );
+    await screen.findByTestId("month-spent");
+    expect(screen.getByText("Balance").nextElementSibling).toHaveTextContent("—");
+    expect(screen.getByText("Income").nextElementSibling).toHaveTextContent("…");
+  });
+
+  it("formats in the currency the server says", async () => {
+    show({ ...DEC, currency: "USD" });
+    expect(await screen.findByTestId("month-spent")).toHaveTextContent("$18,000");
   });
 });
