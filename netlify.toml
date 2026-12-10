@@ -13,6 +13,16 @@
   command = "pnpm install --frozen-lockfile && pnpm --filter @fivo/web build"
 
 [[redirects]]
+  # A build file that doesn't exist (an old script asked for by a tab left
+  # open across a deploy) is a 404, not the app page below: everything under
+  # /_next/static/ is cached for a year (apps/web/public/_headers), and a
+  # browser would otherwise keep the page as that script. Only applies when
+  # no file matches, like every rule here.
+  from = "/_next/static/*"
+  to = "/404.html"
+  status = 404
+
+[[redirects]]
   # SPA fallback — all unknown paths serve index.html so client-side routing
   # works on direct loads / refreshes of /transactions, /analytics, etc.
   from = "/*"

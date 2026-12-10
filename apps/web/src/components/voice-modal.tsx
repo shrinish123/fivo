@@ -525,7 +525,9 @@ export function VoiceModal({
                 >
                   <span
                     className="material-symbols-outlined text-[24px] text-surface"
-                    style={{ fontVariationSettings: "'FILL' 1" }}
+                    // Filled, at the app's icon weight (the icon font has
+                    // no other weight).
+                    style={{ fontVariationSettings: "'FILL' 1, 'wght' 200" }}
                     aria-hidden
                   >
                     {phase === "recording"
