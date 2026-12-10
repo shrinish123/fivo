@@ -17,6 +17,7 @@ import { useState } from "react";
 
 import { InsightsPanel } from "@/components/insights-panel";
 import { PageHeader } from "@/components/page-header";
+import { DailySpendCard } from "@/components/daily-spend-card";
 import { Tooltip } from "@/components/tooltip";
 import { useUser } from "@/components/user-provider";
 import { useApi } from "@/hooks/use-api";
@@ -220,6 +221,8 @@ export default function AnalyticsPage() {
           </div>
         ))}
       </section>
+
+      <DailySpendCard />
 
       {/* Spending trend + category breakdown */}
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-5">

@@ -9,7 +9,7 @@ import { NextDuesCard } from "@/components/next-dues-card";
 import { StreakCard } from "@/components/streak-card";
 import { WeeklyGoalCard } from "@/components/weekly-goal-card";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
-import { MonthPaceCard } from "@/components/month-pace-card";
+import { MonthSummaryCard } from "@/components/month-summary-card";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { PageHeader } from "@/components/page-header";
 import { Tooltip } from "@/components/tooltip";
@@ -67,12 +67,15 @@ export default function DashboardHome() {
 
       <DemoGuide />
 
-      <MonthPaceCard
-        refreshKey={refreshTick}
-        balance={{ value: summary.data?.total_balance ?? null, loading: summary.loading }}
-        accounts={summary.data?.total_accounts ?? null}
-        income={{ value: month.data?.income ?? null, loading: month.loading }}
-      />
+      {/* The month at a glance, and what Fivo noticed about it, side by side */}
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <MonthSummaryCard
+          refreshKey={refreshTick}
+          balance={{ value: summary.data?.total_balance ?? null, loading: summary.loading }}
+          income={{ value: month.data?.income ?? null, loading: month.loading }}
+        />
+        <InsightsFeedCard refreshKey={refreshTick} limit={2} />
+      </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         {/* Recent activity */}
@@ -158,7 +161,6 @@ export default function DashboardHome() {
           <NextDuesCard refreshKey={refreshTick} />
           <StreakCard refreshKey={refreshTick} />
           <WeeklyGoalCard refreshKey={refreshTick} />
-          <InsightsFeedCard refreshKey={refreshTick} limit={2} />
         </div>
       </div>
     </div>
