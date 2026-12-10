@@ -2,10 +2,11 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@fivo/api", () => ({ getInsightsFeed: vi.fn() }));
+vi.mock("./user-provider", () => ({ useUser: () => ({ user: { preferred_currency: "INR" } }) }));
 
 import { getInsightsFeed } from "@fivo/api";
 
-import { InsightsFeedCard } from "./insights-feed-card";
+import { InsightsFeedCard, moneyInText } from "./insights-feed-card";
 
 const feed = vi.mocked(getInsightsFeed);
 const INSIGHT = {
@@ -115,5 +116,51 @@ describe("InsightsFeedCard", () => {
     await settle();
 
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("InsightsFeedCard rows", () => {
+  it("shows the tone, the amount and a share of spending at a glance", async () => {
+    feed.mockResolvedValue({
+      items: [
+        {
+          ...INSIGHT,
+          title: "Housing dominates expenses",
+          description: "Housing accounts for INR 15000 (63% of total spending).",
+          impact_value: 15000,
+          impact_percentage: 63,
+          action_type: "reduce_spending",
+        },
+        {
+          ...INSIGHT,
+          id: "00000000-0000-0000-0000-000000000002",
+          insight_type: "budget_alert",
+          title: "Food & Dining budget underused",
+          description: "Only INR3241 spent versus INR6,000.",
+          impact_value: 2759,
+          action_type: "reallocate",
+        },
+      ],
+      age_seconds: 10,
+      refreshing: false,
+    } as never);
+    render(<InsightsFeedCard />);
+    await settle();
+
+    const [housing, food] = screen.getAllByTestId("insight-feed-item");
+    expect(housing.dataset.tone).toBe("watch");
+    expect(food.dataset.tone).toBe("good");
+    expect(screen.getAllByTestId("insight-amount").map((e) => e.textContent)).toEqual(["₹15,000", "₹2,759"]);
+    expect(screen.getByTestId("insight-share")).toHaveTextContent("63% of spending");
+    expect(housing).toHaveTextContent("Housing accounts for ₹15,000 (63% of total spending).");
+    expect(food).toHaveTextContent("Only ₹3,241 spent versus ₹6,000.");
+  });
+});
+
+describe("moneyInText", () => {
+  it("writes amounts the way the app does", () => {
+    expect(moneyInText("INR 15000 and INR1,272.50, USD 40")).toBe("₹15,000 and ₹1,272.50, $40");
+    expect(moneyInText("63% of INR23728")).toBe("63% of ₹23,728");
+    expect(moneyInText("no money here")).toBe("no money here");
   });
 });
