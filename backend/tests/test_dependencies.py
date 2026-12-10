@@ -64,3 +64,13 @@ def test_google_error_pages_are_not_kept(monkeypatch, status) -> None:
     request("https://www.googleapis.com/oauth2/v1/certs")
     request("https://www.googleapis.com/oauth2/v1/certs")
     assert len(calls) == 2
+
+
+async def test_a_malformed_token_is_a_401_not_google_being_down(client, monkeypatch) -> None:
+    """google-auth's MalformedError is a GoogleAuthError and a ValueError;
+    it's the token's fault, so it must not read as Google being down."""
+    monkeypatch.setattr(
+        auth_service.settings, "google_client_id", "client.apps.googleusercontent.com"
+    )
+    resp = await client.post("/api/v1/auth/google", json={"id_token": "not-a-jwt-" * 5})
+    assert resp.status_code == 401, resp.text

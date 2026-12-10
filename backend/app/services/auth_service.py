@@ -188,6 +188,13 @@ def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
             _google_request,
             settings.google_client_id,
         )
+    except ValueError as exc:
+        # First: google-auth's MalformedError is both a ValueError and a
+        # GoogleAuthError, and a malformed token is the user's, not Google's.
+        # Surface the actual reason in logs — the response body is JSON-only
+        # and doesn't reach Render's stdout where we'd see it.
+        logger.warning("google id_token verify failed: %s", exc)
+        raise UnauthorizedError(f"Invalid Google token: {exc}") from None
     except GoogleAuthError as exc:
         # Couldn't reach Google for its certs (network, timeout, an error
         # page): not the user's fault, and worth a retry.
@@ -197,11 +204,6 @@ def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
             code="GOOGLE_UNAVAILABLE",
             message="Couldn't reach Google to check the sign-in. Try again in a moment.",
         ) from None
-    except ValueError as exc:
-        # Surface the actual reason in logs — the response body is JSON-only
-        # and doesn't reach Render's stdout where we'd see it.
-        logger.warning("google id_token verify failed: %s", exc)
-        raise UnauthorizedError(f"Invalid Google token: {exc}") from None
 
     # google.oauth2 already checks aud, exp, iat, and signature; just sanity
     # check the issuer to be safe.
