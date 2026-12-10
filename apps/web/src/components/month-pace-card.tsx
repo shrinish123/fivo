@@ -2,7 +2,7 @@
 
 import { type DailySpendResponse, getDailySpend } from "@fivo/api";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useApi } from "@/hooks/use-api";
 import { formatCurrency } from "@/lib/format";
@@ -21,15 +21,17 @@ const M = { top: 14, right: 44, bottom: 22, left: 44 };
 const SPEND = "var(--color-chart-spend)";
 const LAST = "var(--color-outline)";
 
+/** A figure from another request: its value, or still loading, or failed. */
+type Figure = { value: number | null; loading: boolean };
+
 type Props = {
   refreshKey: number;
-  currency: string;
-  balance: number | null;
+  balance: Figure;
   accounts: number | null;
-  income: number | null;
+  income: Figure;
 };
 
-export function MonthPaceCard({ refreshKey, currency, balance, accounts, income }: Props) {
+export function MonthPaceCard({ refreshKey, balance, accounts, income }: Props) {
   const daily = useApi(() => getDailySpend(), [refreshKey]);
   const data = daily.data;
   const label = data ? monthLabel(data.month) : "";
@@ -48,7 +50,7 @@ export function MonthPaceCard({ refreshKey, currency, balance, accounts, income 
       ) : daily.error || !data ? (
         <p className="px-4 py-6 text-[13px] text-error">{daily.error ?? "Couldn't load this month."}</p>
       ) : (
-        <PaceBody data={data} currency={currency} balance={balance} accounts={accounts} income={income} />
+        <PaceBody data={data} balance={balance} accounts={accounts} income={income} />
       )}
     </section>
   );
@@ -56,18 +58,19 @@ export function MonthPaceCard({ refreshKey, currency, balance, accounts, income 
 
 function PaceBody({
   data,
-  currency,
   balance,
   accounts,
   income,
 }: Omit<Props, "refreshKey"> & { data: DailySpendResponse }) {
   const m = useMemo(() => model(data), [data]);
+  const currency = data.currency;
   const whole = (n: number) => formatCurrency(Math.round(n), currency).replace(/\.00$/, "");
+  const figure = (f: Figure) => (f.value != null ? whole(f.value) : f.loading ? "…" : "—");
 
   return (
     <div className="grid gap-6 p-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col">
-        <p className="ui-label">Spent so far</p>
+        <p className="ui-label">Spent this month</p>
         <p
           data-testid="month-spent"
           className="ui-num mt-1 text-[34px] font-semibold leading-none tracking-[-0.03em] text-on-surface"
@@ -85,16 +88,22 @@ function PaceBody({
           </>
         ) : (
           <p className="ui-meta mt-2">
-            No monthly budget yet.{" "}
-            <Link href="/app/settings/" className="underline underline-offset-2">
-              Set one
-            </Link>{" "}
-            to see your pace.
+            {data.budget_starts_on ? (
+              <>Your monthly budget starts on {longDate(data.budget_starts_on)}.</>
+            ) : (
+              <>
+                No monthly budget yet.{" "}
+                <Link href="/app/agent/" className="underline underline-offset-2">
+                  Ask the agent
+                </Link>{" "}
+                to set one, like “set a 25k monthly budget”, to see your pace.
+              </>
+            )}
           </p>
         )}
         {m.lastAtSameDay != null && (
           <p className="ui-meta ui-num mt-0.5" data-testid="month-vs-last">
-            {lastMonthLine(m.spent, m.lastAtSameDay, whole)}
+            {lastMonthLine(m.spentToday, m.lastAtSameDay, whole)}
           </p>
         )}
 
@@ -102,7 +111,7 @@ function PaceBody({
           <div>
             <dt className="ui-meta">Balance</dt>
             <dd className="ui-num mt-0.5 text-[14px] font-medium text-on-surface">
-              {balance == null ? "…" : whole(balance)}
+              {figure(balance)}
             </dd>
             {accounts != null && (
               <dd className="ui-meta">
@@ -113,7 +122,7 @@ function PaceBody({
           <div>
             <dt className="ui-meta">Income</dt>
             <dd className="ui-num mt-0.5 text-[14px] font-medium text-on-surface">
-              {income == null ? "…" : whole(income)}
+              {figure(income)}
             </dd>
           </div>
         </dl>
@@ -129,7 +138,11 @@ type Model = {
   todayIdx: number; // last day with data to draw (today, or the month's end)
   cum: number[];
   lastCum: number[];
+  // The whole month's spending, expenses dated later this month included,
+  // so it agrees with the budget bars and the agent; the chart stops at
+  // today, so its end point can be less.
   spent: number;
+  spentToday: number;
   lastAtSameDay: number | null;
   maxDay: number;
 };
@@ -142,12 +155,14 @@ function model(data: DailySpendResponse): Model {
   const lastCum: number[] = [];
   data.previous_spend.forEach((v, i) => lastCum.push((lastCum[i - 1] ?? 0) + v));
   const sameDay = Math.min(todayIdx, lastCum.length - 1);
+  // "By this day last month" compares like with like: up to today only.
   return {
     days,
     todayIdx,
     cum,
     lastCum,
-    spent: cum[todayIdx] ?? 0,
+    spent: cum[days - 1] ?? 0,
+    spentToday: cum[todayIdx] ?? 0,
     lastAtSameDay: lastCum.length && lastCum[lastCum.length - 1] > 0 ? lastCum[sameDay] : null,
     maxDay: Math.max(0, ...data.spend.slice(0, todayIdx + 1)),
   };
@@ -163,6 +178,7 @@ function paceLine(m: Model, budget: number, whole: (n: number) => string): strin
 }
 
 function lastMonthLine(spent: number, last: number, whole: (n: number) => string): string {
+  // spent here is up to today, like last month's figure.
   const diff = spent - last;
   if (Math.abs(diff) < 1) return "Same as by this day last month";
   return `${whole(Math.abs(diff))} ${diff < 0 ? "less" : "more"} than by this day last month`;
@@ -179,17 +195,14 @@ function PaceChart({
   whole: (n: number) => string;
   currency: string;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const width = useWidth(ref);
+  const [width, ref] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
 
   const plotW = Math.max(120, width - M.left - M.right);
   const plotH = H - M.top - M.bottom;
   // Last month is drawn only if it had any spending to compare with.
   const shown = m.lastAtSameDay != null ? Math.min(m.lastCum.length, m.days) : 0;
-  const top = niceMax(
-    Math.max(m.spent, data.budget ?? 0, ...m.lastCum.slice(0, shown), m.cum[m.days - 1] ?? 0),
-  );
+  const top = niceMax(Math.max(m.spent, data.budget ?? 0, ...m.lastCum.slice(0, shown)));
   const x = (i: number) => M.left + (m.days > 1 ? (i / (m.days - 1)) * plotW : 0);
   const y = (v: number) => M.top + plotH - (v / top) * plotH;
   const ticks = [0, top / 2, top];
@@ -203,8 +216,9 @@ function PaceChart({
   const mon = Number(data.month.slice(5, 7));
 
   const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    // The hit area reaches half a day past each end; measure from day 1.
     const box = e.currentTarget.getBoundingClientRect();
-    const i = Math.round(((e.clientX - box.left) / box.width) * (m.days - 1));
+    const i = Math.round(((e.clientX - box.left - step / 2) / plotW) * (m.days - 1));
     setHover(Math.max(0, Math.min(m.days - 1, i)));
   };
 
@@ -235,7 +249,7 @@ function PaceChart({
           width="100%"
           height={H}
           role="img"
-          aria-label={`Spending this month: ${whole(m.spent)} so far${
+          aria-label={`Spending this month: ${whole(m.spentToday)} so far${
             m.lastAtSameDay != null ? `, ${whole(m.lastAtSameDay)} by this day last month` : ""
           }${data.budget != null ? `, against a ${whole(data.budget)} budget` : ""}.`}
         >
@@ -278,9 +292,9 @@ function PaceChart({
           )}
           <path d={area} style={{ fill: SPEND }} opacity={0.1} />
           <path d={linePath(thisVals)} fill="none" style={{ stroke: SPEND }} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-          <circle cx={x(m.todayIdx)} cy={y(m.spent)} r={4} style={{ fill: SPEND, stroke: "var(--color-surface-container)" }} strokeWidth={2} />
-          <text x={x(m.todayIdx) + 8} y={y(m.spent) - 6} className="ui-num" style={{ fill: "var(--color-on-surface)", fontSize: 12, fontWeight: 600 }}>
-            {compact(m.spent, currency)}
+          <circle cx={x(m.todayIdx)} cy={y(m.spentToday)} r={4} style={{ fill: SPEND, stroke: "var(--color-surface-container)" }} strokeWidth={2} />
+          <text x={x(m.todayIdx) + 8} y={y(m.spentToday) - 6} className="ui-num" style={{ fill: "var(--color-on-surface)", fontSize: 12, fontWeight: 600 }}>
+            {compact(m.spentToday, currency)}
           </text>
 
           {hover != null && (
@@ -454,17 +468,21 @@ function MonthStrip({
   );
 }
 
-function useWidth(ref: React.RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(640);
-  useEffect(() => {
-    const el = ref.current;
-    // The observer reports the starting width too, on its first callback.
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width) || 640));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref]);
-  return width;
+/** The element's width, measured when it mounts (before the first paint,
+ *  so a phone never sees a 640 px chart) and on every resize. 0 until then.
+ *  Where layout isn't measured (tests), 640. */
+function useWidth(): [number, (el: HTMLDivElement | null) => void] {
+  const [width, setWidth] = useState(0);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    if (!el) return;
+    setWidth(el.clientWidth || 640);
+    if (typeof ResizeObserver === "undefined") return;
+    observer.current = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width) || 640));
+    observer.current.observe(el);
+  }, []);
+  return [width, ref];
 }
 
 function niceMax(v: number): number {
@@ -488,6 +506,11 @@ function xTicks(days: number): number[] {
   const out = [0, 7, 14, 21].filter((i) => i < days - 3);
   out.push(days - 1);
   return out;
+}
+
+function longDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 }
 
 function monthLabel(month: string): string {

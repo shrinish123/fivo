@@ -30,6 +30,10 @@ class DailySpendResponse(BaseModel):
     logged: list[bool]
     # The overall monthly budget for this month, if there is one.
     budget: float | None
+    # When there's none this month but one is set to start later, its first day.
+    budget_starts_on: date | None
+    # The currency to show these amounts in: the primary account's.
+    currency: str
 
 
 class CategoryBreakdownItem(BaseModel):

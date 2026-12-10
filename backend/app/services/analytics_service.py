@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Subquery
 
 from app.core import local_time
+from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.transaction import Transaction
@@ -97,7 +98,8 @@ def _parse_month(month: str) -> tuple[int, int]:
 
 async def daily_spend(session: AsyncSession, user: User, *, month: str) -> DailySpendResponse:
     """Spending per day for ``month`` and the month before, which days
-    have something logged, and the overall monthly budget. Three queries."""
+    have something logged, the overall monthly budget and the currency.
+    Six queries."""
     year, m = _parse_month(month)
     first, last = _month_bounds(year, m)
     prev_first, prev_last = _month_bounds(
@@ -122,17 +124,27 @@ async def daily_spend(session: AsyncSession, user: User, *, month: str) -> Daily
         return [by_day.get(start + timedelta(days=i), 0.0) for i in range((end - start).days + 1)]
 
     logged = await streak_service.logged_days(session, user, first)
-    budget = await session.scalar(
-        select(Budget.amount)
-        .where(
-            Budget.user_id == user.id,
-            Budget.category_id.is_(None),
-            Budget.period == "monthly",
-            Budget.is_active.is_(True),
-            Budget.start_date <= last,
-            (Budget.end_date.is_(None)) | (Budget.end_date >= first),
+    # The overall monthly budget covering this month; failing that, one
+    # that starts later (set up ahead, so the card can say when).
+    overall = (
+        await session.execute(
+            select(Budget.amount, Budget.start_date)
+            .where(
+                Budget.user_id == user.id,
+                Budget.category_id.is_(None),
+                Budget.period == "monthly",
+                Budget.is_active.is_(True),
+                (Budget.end_date.is_(None)) | (Budget.end_date >= first),
+            )
+            .order_by(Budget.start_date.desc())
         )
-        .order_by(Budget.start_date.desc())
+    ).all()
+    current = next((row for row in overall if row.start_date <= last), None)
+    upcoming = min((row.start_date for row in overall if row.start_date > last), default=None)
+    currency = await session.scalar(
+        select(Account.currency)
+        .where(Account.user_id == user.id, Account.is_active.is_(True))
+        .order_by(Account.is_primary.desc(), Account.created_at)
         .limit(1)
     )
     today = local_time.today_in(tz)
@@ -143,7 +155,9 @@ async def daily_spend(session: AsyncSession, user: User, *, month: str) -> Daily
         previous_month=prev_first.strftime("%Y-%m"),
         previous_spend=series(prev_first, prev_last),
         logged=[first + timedelta(days=i) in logged for i in range((last - first).days + 1)],
-        budget=float(budget) if budget is not None else None,
+        budget=float(current.amount) if current is not None else None,
+        budget_starts_on=upcoming if current is None else None,
+        currency=currency or user.preferred_currency,
     )
 
 

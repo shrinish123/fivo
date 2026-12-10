@@ -56,6 +56,8 @@ async def test_days_of_this_month_and_last(auth_client):
     assert body["previous_spend"][4] == 70.0 and sum(body["previous_spend"]) == 70.0
     assert body["logged"][0] is True
     assert body["budget"] is None
+    assert body["budget_starts_on"] is None
+    assert body["currency"] == "INR"
 
 
 async def test_overall_budget_and_a_past_month(auth_client):
@@ -75,7 +77,27 @@ async def test_overall_budget_and_a_past_month(auth_client):
     assert past["previous_month"] == "2026-01"
 
 
+async def test_a_budget_that_starts_next_month(auth_client):
+    client, _ = auth_client
+    await _account(client)
+    now = datetime.now(IST).date()
+    next_first = (now.replace(day=28) + timedelta(days=4)).replace(day=1)
+    resp = await client.post(
+        "/api/v1/onboarding/complete",
+        json={
+            "monthly_budget_amount": 20000,
+            "monthly_budget_start_date": next_first.isoformat(),
+            "preferred_currency": "INR",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = (await client.get("/api/v1/analytics/daily")).json()
+    assert body["budget"] is None
+    assert body["budget_starts_on"] == next_first.isoformat()
+
+
 async def test_rejects_a_month_that_does_not_exist(auth_client):
     client, _ = auth_client
-    resp = await client.get("/api/v1/analytics/daily", params={"month": "2026-13"})
-    assert resp.status_code == 422
+    for month in ("2026-13", "0001-01"):
+        resp = await client.get("/api/v1/analytics/daily", params={"month": month})
+        assert resp.status_code == 422, (month, resp.status_code)

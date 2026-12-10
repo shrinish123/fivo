@@ -47,7 +47,7 @@ async def get_daily(
 ) -> DailySpendResponse:
     try:
         return await analytics_service.daily_spend(session, user, month=_month(user, month))
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:  # Overflow: a month before year 1's
         raise ValidationError(str(exc)) from None
 
 

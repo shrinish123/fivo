@@ -69,10 +69,9 @@ export default function DashboardHome() {
 
       <MonthPaceCard
         refreshKey={refreshTick}
-        currency={currency}
-        balance={summary.data?.total_balance ?? null}
+        balance={{ value: summary.data?.total_balance ?? null, loading: summary.loading }}
         accounts={summary.data?.total_accounts ?? null}
-        income={month.data?.income ?? null}
+        income={{ value: month.data?.income ?? null, loading: month.loading }}
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
