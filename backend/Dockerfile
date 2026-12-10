@@ -11,8 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgdk-pixbuf-2.0-0 \
     libffi-dev \
     shared-mime-info \
-    # A font with the ₹ glyph for PDF exports
+    # A font with the ₹ glyph for PDF exports, and one for Hindi
+    # category names (the bundled PDF font is Latin only)
     fonts-dejavu-core \
+    fonts-lohit-deva \
     && rm -rf /var/lib/apt/lists/*
 
 # Exact versions from requirements.lock, so a deploy installs what was

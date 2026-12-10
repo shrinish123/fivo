@@ -151,11 +151,11 @@ def test_money_in_the_users_currency() -> None:
     assert _fmt(10, "AED") == "AED 10.00"
 
 
-def _render_summary(category_names: list[str]) -> bytes:
+def _render_summary(category_names: list[str], session=None) -> bytes:  # noqa: ANN001
     """The summary PDF for a month whose categories carry these names."""
     import asyncio
     from types import SimpleNamespace
-    from unittest.mock import patch
+    from unittest.mock import AsyncMock, patch
 
     from app.services import export_service
 
@@ -179,7 +179,7 @@ def _render_summary(category_names: list[str]) -> bytes:
             ),
         ):
             return await export_service.monthly_summary_pdf(
-                None, uuid.uuid4(), month="2026-12", currency="INR"
+                session or AsyncMock(), uuid.uuid4(), month="2026-12", currency="INR"
             )
 
     return asyncio.run(run())
@@ -293,3 +293,60 @@ async def test_pdf_renderer_warms_up_after_boot(monkeypatch) -> None:
         if rendered:
             break
     assert len(rendered) == 1 and "Fivo PDF Sans" in rendered[0]
+
+
+def test_pdf_gives_back_its_connection_before_rendering() -> None:
+    """The request's transaction is committed (and its connection returned
+    to the pool) before the export waits for the render thread."""
+    pytest.importorskip("weasyprint")
+    from unittest.mock import AsyncMock, patch
+
+    import weasyprint
+
+    order: list[str] = []
+    session = AsyncMock()
+    session.commit.side_effect = lambda: order.append("commit")
+    real = weasyprint.HTML.write_pdf
+
+    def spy(self, *a, **k):  # noqa: ANN001, ANN002, ANN003
+        order.append("render")
+        return real(self, *a, **k)
+
+    with patch.object(weasyprint.HTML, "write_pdf", spy):
+        try:
+            _render_summary(["Food"], session=session)
+        except OSError:
+            pytest.skip("WeasyPrint native libs not available locally")
+    assert order == ["commit", "render"], order
+
+
+def test_pdf_queue_is_short(monkeypatch) -> None:
+    """With the render thread's queue full, a further export is told to try
+    again instead of waiting behind all of them."""
+    from app.core.exceptions import AppException
+    from app.services import export_service
+
+    monkeypatch.setattr(export_service, "_pdf_waiting", export_service.PDF_QUEUE_LIMIT)
+    with pytest.raises(AppException) as raised:
+        _render_summary(["Food"])
+    assert raised.value.status_code == 503
+
+
+async def test_pdf_renderer_stops_at_shutdown(monkeypatch) -> None:
+    """Shutdown cancels the pending warm-up and refuses new renders, so the
+    process doesn't wait on PDF work while it exits."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.services import export_service
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(export_service, "_PDF_RENDERER", executor)
+    monkeypatch.setattr(export_service, "WARM_AFTER_S", 3600.0)
+    export_service.warm_pdf_renderer()
+    timer = export_service._warm_timer
+    assert timer is not None and not timer.cancelled()
+
+    export_service.stop_pdf_renderer()
+    assert timer.cancelled()
+    with pytest.raises(RuntimeError):
+        executor.submit(lambda: None)

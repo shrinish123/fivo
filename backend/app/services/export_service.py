@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import local_time
+from app.core.exceptions import AppException
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services import analytics_service
@@ -84,7 +85,8 @@ async def transactions_csv(
 # signs (app/assets/fonts, license alongside). WeasyPrint subsets every font
 # it embeds, and doing that to the full 750 KB DejaVu took about 100 ms of
 # CPU per export, more than the whole layout. Characters outside the cut
-# (Devanagari, Greek, ...) fall through to the system fonts named after it.
+# (Devanagari, Greek, ...) fall back to the system fonts: the Dockerfile
+# installs DejaVu and a Devanagari font for Hindi category names.
 _FONTS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 _FONT_FACES = "".join(
     f'@font-face {{{{ font-family: "Fivo PDF Sans"; font-weight: {weight}; '
@@ -210,23 +212,46 @@ async def monthly_summary_pdf(
         budget_block=budget_block,
     )
 
-    # Rendering is CPU work (60 ms here, several times that on the server):
-    # off the event loop, so other requests keep being answered, and one at
-    # a time, since WeasyPrint's font handling isn't safe to run in
-    # parallel threads and one render at a time also caps its memory.
-    return await asyncio.get_running_loop().run_in_executor(_PDF_RENDERER, _render_pdf, html)
+    # Done with the database: give the connection back before waiting for
+    # the render thread, which may be busy with other exports.
+    await session.commit()
+    # Rendering is CPU work (60 ms here, several times that on the server),
+    # done on another thread so the event loop keeps answering requests.
+    # They still slow down while it runs: the render competes for the same
+    # CPU and the GIL. One at a time, since WeasyPrint's font handling isn't
+    # safe in parallel threads, and a short queue, so a burst of exports
+    # gets "try again" instead of waiting minutes.
+    global _pdf_waiting
+    if _pdf_waiting >= PDF_QUEUE_LIMIT:
+        raise AppException(
+            status_code=503,
+            code="PDF_BUSY",
+            message="A lot of PDFs are being made right now. Try again in a minute.",
+        )
+    _pdf_waiting += 1
+    try:
+        return await asyncio.get_running_loop().run_in_executor(_PDF_RENDERER, _render_pdf, html)
+    finally:
+        _pdf_waiting -= 1
 
 
 _PDF_RENDERER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pdf")
+# Exports rendering or waiting to render, and how many may.
+_pdf_waiting = 0
+PDF_QUEUE_LIMIT = 4
+_warm_timer: asyncio.TimerHandle | None = None
 
 
 def warm_pdf_renderer() -> None:
     """Load WeasyPrint and draw one small page on the render thread, so the
-    first export after a restart costs what every later one does: done at
-    boot, that first render took 28 s on the server (0.1 CPU) instead of
-    about 3. Costs about 35 MB of memory. Started 30 s after boot, so it
-    doesn't slow the server becoming ready (it did, by about 30 s on 0.1
-    CPU); a machine without WeasyPrint's native libraries just logs it."""
+    first export after a restart costs what every later one does: unwarmed,
+    the first export took 28 s at Render's free-plan CPU instead of about 3.
+    Costs about 35 MB of memory, and while it runs (about 10 s on 0.1 CPU)
+    other requests slow down, one by up to 3 s: once per boot, instead of
+    on the first export's request.
+    Started 30 s after boot, so it doesn't slow the server becoming ready
+    (it did, by about 30 s on 0.1 CPU); a machine without WeasyPrint's
+    native libraries just logs it."""
 
     def warm() -> None:
         try:
@@ -243,9 +268,19 @@ def warm_pdf_renderer() -> None:
                 )
             )
         except Exception as exc:  # noqa: BLE001 - only a warm-up
-            logger.info("PDF renderer not warmed: %s", exc)
+            logger.warning("PDF renderer not warmed: %s", exc)
 
-    asyncio.get_running_loop().call_later(WARM_AFTER_S, _PDF_RENDERER.submit, warm)
+    global _warm_timer
+    _warm_timer = asyncio.get_running_loop().call_later(WARM_AFTER_S, _PDF_RENDERER.submit, warm)
+
+
+def stop_pdf_renderer() -> None:
+    """At shutdown: drop the pending warm-up and any queued renders, so the
+    process doesn't wait on them past Render's 30 s grace period. A render
+    already running finishes (a thread can't be interrupted)."""
+    if _warm_timer is not None:
+        _warm_timer.cancel()
+    _PDF_RENDERER.shutdown(wait=False, cancel_futures=True)
 
 
 WARM_AFTER_S = 30.0
