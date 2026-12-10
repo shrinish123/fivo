@@ -1,5 +1,7 @@
 import asyncio
+import json
 import logging
+import re
 import time
 import uuid
 from decimal import Decimal
@@ -7,7 +9,8 @@ from typing import Any
 
 # At module level so a missing package stops the server at startup instead
 # of failing every Google sign-in (as `requests` did from 7 Dec 2026).
-from google.auth.exceptions import GoogleAuthError
+from google.auth.exceptions import GoogleAuthError, TransportError
+from google.auth.exceptions import TimeoutError as GoogleTimeoutError
 from google.auth.transport import requests as g_requests
 from google.oauth2 import id_token as g_id_token
 from sqlalchemy import select
@@ -161,11 +164,33 @@ class _GoogleRequest(g_requests.Request):
             **kwargs,
         )
         if method == "GET" and response.status == 200:
+            # Kept only when it's the JSON object the certs are: a 200 page
+            # from a proxy or an incident would otherwise fail every sign-in
+            # for an hour. Not JSON means Google couldn't be read: a 503.
+            try:
+                body_json = json.loads(response.data)
+            except ValueError:
+                body_json = None
+            if not isinstance(body_json, dict):
+                raise TransportError("Google's certs response wasn't JSON")  # type: ignore[no-untyped-call]
             self._certs[url] = (time.monotonic(), response)
         return response
 
+    def forget_certs(self) -> None:
+        self._certs.clear()
+
 
 _google_request = _GoogleRequest()
+
+# Seconds the server's clock may be behind Google's: without it a fresh
+# token can be "used too early" by a moment.
+GOOGLE_CLOCK_SKEW_S = 10
+
+
+def _redacted(exc: Exception, token: str) -> str:
+    """google-auth's message for the log, without the token in it."""
+    text = str(exc).replace(token, "<token>")
+    return re.sub(r"b'[^']{12,}'", "b'<token>'", text)
 
 
 def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
@@ -180,30 +205,47 @@ def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
             code="GOOGLE_AUTH_DISABLED",
             message="Google sign-in is not configured on this server.",
         )
-    try:
+
+    def verify() -> dict[str, Any]:
         # google-auth ships no annotations for this call, so pin the shape
         # here rather than letting Any leak into the return type.
-        info: dict[str, Any] = g_id_token.verify_oauth2_token(  # type: ignore[no-untyped-call]
+        claims: dict[str, Any] = g_id_token.verify_oauth2_token(  # type: ignore[no-untyped-call]
             id_token_str,
             _google_request,
             settings.google_client_id,
+            clock_skew_in_seconds=GOOGLE_CLOCK_SKEW_S,
         )
-    except ValueError as exc:
-        # First: google-auth's MalformedError is both a ValueError and a
-        # GoogleAuthError, and a malformed token is the user's, not Google's.
-        # Surface the actual reason in logs — the response body is JSON-only
-        # and doesn't reach Render's stdout where we'd see it.
-        logger.warning("google id_token verify failed: %s", exc)
-        raise UnauthorizedError(f"Invalid Google token: {exc}") from None
-    except GoogleAuthError as exc:
-        # Couldn't reach Google for its certs (network, timeout, an error
-        # page): not the user's fault, and worth a retry.
-        logger.warning("google id_token verify unavailable: %s", exc)
+        return claims
+
+    try:
+        try:
+            info = verify()
+        except ValueError as exc:
+            # Signed with a key our cached certs predate (Google rotated
+            # them): fetch them again once before calling the token bad.
+            if "Certificate for key id" not in str(exc):
+                raise
+            _google_request.forget_certs()
+            info = verify()
+    except (TransportError, GoogleTimeoutError) as exc:
+        # Couldn't read Google's certs (network, timeout, an error page):
+        # not the user's fault, and worth a retry.
+        logger.warning("google id_token verify unavailable: %s", _redacted(exc, id_token_str))
         raise AppException(
             status_code=503,
             code="GOOGLE_UNAVAILABLE",
             message="Couldn't reach Google to check the sign-in. Try again in a moment.",
         ) from None
+    except (ValueError, GoogleAuthError) as exc:
+        # Anything else is the token's: malformed, expired, wrong audience
+        # or issuer. The detail is for the log; the user gets a plain
+        # message (google-auth's can quote the token or blame their clock).
+        logger.warning(
+            "google id_token verify failed: %s: %s",
+            type(exc).__name__,
+            _redacted(exc, id_token_str),
+        )
+        raise UnauthorizedError("Google sign-in couldn't be verified. Try again.") from None
 
     # google.oauth2 already checks aud, exp, iat, and signature; just sanity
     # check the issuer to be safe.
