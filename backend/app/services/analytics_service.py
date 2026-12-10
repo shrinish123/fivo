@@ -12,6 +12,7 @@ from app.models.budget import Budget
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_allocation import TransactionAllocation
+from app.models.user import User
 from app.schemas.analytics import (
     BudgetContributionItem,
     BudgetContributionsResponse,
@@ -19,10 +20,12 @@ from app.schemas.analytics import (
     BudgetVsActualResponse,
     CategoryBreakdownItem,
     CategoryBreakdownResponse,
+    DailySpendResponse,
     MonthlySummaryResponse,
     TrendPoint,
     TrendResponse,
 )
+from app.services import streak_service
 
 _COMPLETED = ("completed",)
 # The label of the row that sums the categories past a breakdown's limit.
@@ -90,6 +93,58 @@ def _parse_month(month: str) -> tuple[int, int]:
     if len(parts) != 2:
         raise ValueError(f"Invalid month '{month}', expected YYYY-MM")
     return int(parts[0]), int(parts[1])
+
+
+async def daily_spend(session: AsyncSession, user: User, *, month: str) -> DailySpendResponse:
+    """Spending per day for ``month`` and the month before, which days
+    have something logged, and the overall monthly budget. Three queries."""
+    year, m = _parse_month(month)
+    first, last = _month_bounds(year, m)
+    prev_first, prev_last = _month_bounds(
+        *_parse_month((first - timedelta(days=1)).strftime("%Y-%m"))
+    )
+    tz = local_time.user_tz(user)
+
+    eff = effective_amounts(user.id, tz)
+    rows = await session.execute(
+        select(eff.c.effective_date, func.sum(eff.c.amount))
+        .where(
+            eff.c.transaction_type == "expense",
+            eff.c.status == "completed",
+            eff.c.effective_date >= prev_first,
+            eff.c.effective_date <= last,
+        )
+        .group_by(eff.c.effective_date)
+    )
+    by_day = {day: float(amount or 0) for day, amount in rows.all()}
+
+    def series(start: date, end: date) -> list[float]:
+        return [by_day.get(start + timedelta(days=i), 0.0) for i in range((end - start).days + 1)]
+
+    logged = await streak_service.logged_days(session, user, first)
+    budget = await session.scalar(
+        select(Budget.amount)
+        .where(
+            Budget.user_id == user.id,
+            Budget.category_id.is_(None),
+            Budget.period == "monthly",
+            Budget.is_active.is_(True),
+            Budget.start_date <= last,
+            (Budget.end_date.is_(None)) | (Budget.end_date >= first),
+        )
+        .order_by(Budget.start_date.desc())
+        .limit(1)
+    )
+    today = local_time.today_in(tz)
+    return DailySpendResponse(
+        month=f"{year:04d}-{m:02d}",
+        today=today if first <= today <= last else None,
+        spend=series(first, last),
+        previous_month=prev_first.strftime("%Y-%m"),
+        previous_spend=series(prev_first, prev_last),
+        logged=[first + timedelta(days=i) in logged for i in range((last - first).days + 1)],
+        budget=float(budget) if budget is not None else None,
+    )
 
 
 async def monthly_summary(

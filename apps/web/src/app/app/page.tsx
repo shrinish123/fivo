@@ -3,13 +3,13 @@
 import { getAccountsSummary, getMonthlySummary, getRecentTransactions } from "@fivo/api";
 import Link from "next/link";
 
-import { BudgetProgressCard } from "@/components/budget-progress-card";
 import { CallBadge } from "@/components/call-badge";
 import { DemoGuide } from "@/components/demo-guide";
 import { NextDuesCard } from "@/components/next-dues-card";
 import { StreakCard } from "@/components/streak-card";
 import { WeeklyGoalCard } from "@/components/weekly-goal-card";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
+import { MonthPaceCard } from "@/components/month-pace-card";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { PageHeader } from "@/components/page-header";
 import { Tooltip } from "@/components/tooltip";
@@ -39,41 +39,11 @@ export default function DashboardHome() {
   const month = useApi(() => getMonthlySummary(), [refreshTick]);
 
   const currency = summary.data?.currency ?? "USD";
-  const monthIncome = month.data?.income ?? 0;
-  const monthExpense = month.data?.expense ?? 0;
 
   const greeting = (() => {
     const h = new Date().getHours();
     return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
   })();
-
-  const stats: Array<{ label: string; value: React.ReactNode; meta?: string }> = [
-    {
-      label: "Total balance",
-      value: summary.loading ? (
-        <span className="inline-block h-6 w-32 animate-pulse rounded bg-surface-container-high" />
-      ) : summary.error ? (
-        <span className="text-[14px] text-error">{summary.error}</span>
-      ) : (
-        formatCurrency(summary.data?.total_balance ?? 0, currency)
-      ),
-      meta: summary.data
-        ? `Across ${summary.data.total_accounts} ${summary.data.total_accounts === 1 ? "account" : "accounts"}`
-        : undefined,
-    },
-    {
-      label: "Income this month",
-      value: month.loading ? "…" : formatCurrency(monthIncome, currency),
-    },
-    {
-      label: "Spent this month",
-      value: month.loading ? "…" : formatCurrency(monthExpense, currency),
-      meta:
-        summary.data?.change_percentage != null
-          ? `${summary.data.change_percentage >= 0 ? "+" : ""}${summary.data.change_percentage.toFixed(1)}% vs last month`
-          : undefined,
-    },
-  ];
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -97,18 +67,13 @@ export default function DashboardHome() {
 
       <DemoGuide />
 
-      {/* Stats strip: one panel, cells split by hairlines */}
-      <section className="ui-panel mb-6 grid grid-cols-1 divide-y divide-outline-variant sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        {stats.map((s) => (
-          <div key={s.label} className="px-4 py-4">
-            <p className="ui-label">{s.label}</p>
-            <p className="ui-num mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-on-surface">
-              {s.value}
-            </p>
-            {s.meta && <p className="ui-meta ui-num mt-1">{s.meta}</p>}
-          </div>
-        ))}
-      </section>
+      <MonthPaceCard
+        refreshKey={refreshTick}
+        currency={currency}
+        balance={summary.data?.total_balance ?? null}
+        accounts={summary.data?.total_accounts ?? null}
+        income={month.data?.income ?? null}
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         {/* Recent activity */}
@@ -195,7 +160,6 @@ export default function DashboardHome() {
           <StreakCard refreshKey={refreshTick} />
           <WeeklyGoalCard refreshKey={refreshTick} />
           <InsightsFeedCard refreshKey={refreshTick} limit={2} />
-          <BudgetProgressCard refreshKey={refreshTick} />
         </div>
       </div>
     </div>

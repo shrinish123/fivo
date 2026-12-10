@@ -12,6 +12,26 @@ class MonthlySummaryResponse(BaseModel):
     transaction_count: int
 
 
+class DailySpendResponse(BaseModel):
+    """A month's spending day by day beside the month before it: the
+    dashboard's pace chart and month strip."""
+
+    month: str  # "YYYY-MM"
+    # The user's today when it falls in this month, else None.
+    today: date | None
+    # Completed expenses per day, index 0 is the 1st. Counted like the
+    # other analytics: a spread-out purchase by its share, on the 1st of
+    # each month it covers.
+    spend: list[float]
+    previous_month: str
+    previous_spend: list[float]
+    # Days with something logged: a transaction or a finished daily call
+    # (the streak's rule).
+    logged: list[bool]
+    # The overall monthly budget for this month, if there is one.
+    budget: float | None
+
+
 class CategoryBreakdownItem(BaseModel):
     category_id: uuid.UUID | None
     category_name: str

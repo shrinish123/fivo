@@ -13,6 +13,7 @@ from app.schemas.analytics import (
     BudgetContributionsResponse,
     BudgetVsActualResponse,
     CategoryBreakdownResponse,
+    DailySpendResponse,
     MonthlySummaryResponse,
     TrendResponse,
 )
@@ -34,6 +35,18 @@ async def get_summary(
 ) -> MonthlySummaryResponse:
     try:
         return await analytics_service.monthly_summary(session, user.id, month=_month(user, month))
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+
+
+@router.get("/daily", response_model=DailySpendResponse)
+async def get_daily(
+    month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> DailySpendResponse:
+    try:
+        return await analytics_service.daily_spend(session, user, month=_month(user, month))
     except ValueError as exc:
         raise ValidationError(str(exc)) from None
 
