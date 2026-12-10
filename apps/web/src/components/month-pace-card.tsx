@@ -17,7 +17,7 @@ import { formatCurrency } from "@/lib/format";
  */
 
 const H = 184; // chart height in px
-const M = { top: 14, right: 64, bottom: 22, left: 44 };
+const M = { top: 14, right: 44, bottom: 22, left: 44 };
 const SPEND = "var(--color-chart-spend)";
 const LAST = "var(--color-outline)";
 
@@ -185,7 +185,8 @@ function PaceChart({
 
   const plotW = Math.max(120, width - M.left - M.right);
   const plotH = H - M.top - M.bottom;
-  const shown = Math.min(m.lastCum.length, m.days);
+  // Last month is drawn only if it had any spending to compare with.
+  const shown = m.lastAtSameDay != null ? Math.min(m.lastCum.length, m.days) : 0;
   const top = niceMax(
     Math.max(m.spent, data.budget ?? 0, ...m.lastCum.slice(0, shown), m.cum[m.days - 1] ?? 0),
   );
@@ -266,8 +267,8 @@ function PaceChart({
                 strokeWidth={1}
                 strokeDasharray="3 4"
               />
-              <text x={x(m.days - 1) + 8} y={y(data.budget) + 3.5} style={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }}>
-                Budget
+              <text x={x(m.days - 1)} y={y(data.budget) - 6} textAnchor="end" style={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }}>
+                Budget {compact(data.budget, currency)}
               </text>
             </g>
           )}
@@ -413,7 +414,9 @@ function MonthStrip({
     <div className="relative h-6" style={{ width }} data-testid="month-strip" onMouseLeave={() => setHover(null)}>
       {data.spend.map((v, i) => {
         const future = i > m.todayIdx;
-        const level = future || v <= 0 || m.maxDay <= 0 ? 0 : Math.ceil((v / m.maxDay) * 4);
+        // Square root of the share of the biggest day: one big day (rent on
+        // the 1st) doesn't wash every other day out to the palest shade.
+        const level = future || v <= 0 || m.maxDay <= 0 ? 0 : Math.max(1, Math.ceil(4 * Math.sqrt(v / m.maxDay)));
         const fill = future
           ? "transparent"
           : level === 0

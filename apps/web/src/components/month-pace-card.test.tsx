@@ -64,6 +64,26 @@ describe("MonthPaceCard", () => {
     expect(tip).toHaveTextContent("Logged that day");
   });
 
+  it("shades on a square-root scale, so one big day doesn't wash out the rest", async () => {
+    const spend = [...DEC.spend];
+    spend[0] = 15000; // rent
+    spend[1] = 500;
+    show({ ...DEC, spend });
+    await screen.findByTestId("month-strip");
+    expect(screen.getByTestId("month-day-1").dataset.level).toBe("4");
+    expect(screen.getByTestId("month-day-2").dataset.level).toBe("1");
+    expect(screen.getByTestId("month-day-3").dataset.level).toBe("2");
+  });
+
+  it("leaves last month out when it had no spending", async () => {
+    show({ ...DEC, previous_spend: DEC.previous_spend.map(() => 0) });
+    await screen.findByTestId("month-spent");
+    expect(screen.queryByText("Last month")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("month-vs-last")).not.toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByTestId("month-day-3"));
+    expect(screen.getByRole("status")).not.toHaveTextContent("Last month");
+  });
+
   it("without a budget, invites one and still compares with last month", async () => {
     show({ ...DEC, budget: null });
     expect(await screen.findByText(/No monthly budget yet/)).toBeInTheDocument();
