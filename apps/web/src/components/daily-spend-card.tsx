@@ -1,19 +1,17 @@
 "use client";
 
 import { type DailySpendResponse, getDailySpend } from "@fivo/api";
-import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useApi } from "@/hooks/use-api";
 import { formatCurrency } from "@/lib/format";
 
 /**
- * Home's "This month": how much has gone out, whether that is on pace for
- * the monthly budget, and the month so far as a chart (cumulative spend
- * against last month and the budget's straight-line pace) with a strip of
- * the month's days under it, shaded by spend and marked where something
- * was logged. Spend is amber (the app's spend colour), last month the
- * de-emphasis grey; text stays in the text colours.
+ * Analytics' "Day by day": the month so far as a chart, cumulative spend
+ * against last month and the monthly budget's straight-line pace, with a
+ * strip of the month's days under it, shaded by spend and marked where
+ * something was logged. Spend is amber (the app's spend colour), last
+ * month the de-emphasis grey; text stays in the text colours.
  */
 
 const H = 184; // chart height in px
@@ -21,116 +19,33 @@ const M = { top: 14, right: 44, bottom: 22, left: 44 };
 const SPEND = "var(--color-chart-spend)";
 const LAST = "var(--color-outline)";
 
-/** A figure from another request: its value, or still loading, or failed. */
-type Figure = { value: number | null; loading: boolean };
-
-type Props = {
-  refreshKey: number;
-  balance: Figure;
-  accounts: number | null;
-  income: Figure;
-};
-
-export function MonthPaceCard({ refreshKey, balance, accounts, income }: Props) {
-  const daily = useApi(() => getDailySpend(), [refreshKey]);
+export function DailySpendCard() {
+  const daily = useApi(() => getDailySpend(), []);
   const data = daily.data;
-  const label = data ? monthLabel(data.month) : "";
 
   return (
-    <section data-testid="month-pace" className="ui-panel mb-6">
+    <section data-testid="daily-spend" className="ui-panel mb-6">
       <div className="ui-panel-header">
-        <h2 className="ui-panel-title">This month</h2>
-        {label && <span className="ui-meta">{label}</span>}
+        <h2 className="ui-panel-title">Day by day</h2>
+        {data && <span className="ui-meta">{monthLabel(data.month)}</span>}
       </div>
       {daily.loading && !data ? (
-        <div className="grid gap-6 p-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          <div className="h-24 animate-pulse rounded bg-surface-container-high" />
-          <div className="h-48 animate-pulse rounded bg-surface-container-high" />
-        </div>
+        <div className="m-4 h-48 animate-pulse rounded bg-surface-container-high" />
       ) : daily.error || !data ? (
         <p className="px-4 py-6 text-[13px] text-error">{daily.error ?? "Couldn't load this month."}</p>
       ) : (
-        <PaceBody data={data} balance={balance} accounts={accounts} income={income} />
+        <div className="p-4">
+          <DailyChart data={data} />
+        </div>
       )}
     </section>
   );
 }
 
-function PaceBody({
-  data,
-  balance,
-  accounts,
-  income,
-}: Omit<Props, "refreshKey"> & { data: DailySpendResponse }) {
+function DailyChart({ data }: { data: DailySpendResponse }) {
   const m = useMemo(() => model(data), [data]);
-  const currency = data.currency;
-  const whole = (n: number) => formatCurrency(Math.round(n), currency).replace(/\.00$/, "");
-  const figure = (f: Figure) => (f.value != null ? whole(f.value) : f.loading ? "…" : "—");
-
-  return (
-    <div className="grid gap-6 p-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <div className="flex min-w-0 flex-col">
-        <p className="ui-label">Spent this month</p>
-        <p
-          data-testid="month-spent"
-          className="ui-num mt-1 text-[34px] font-semibold leading-none tracking-[-0.03em] text-on-surface"
-        >
-          {whole(m.spent)}
-        </p>
-        {data.budget != null ? (
-          <>
-            <p className="ui-num mt-2 text-[13.5px] text-on-surface">
-              {m.spent <= data.budget
-                ? `${whole(data.budget - m.spent)} left of ${whole(data.budget)}`
-                : `${whole(m.spent - data.budget)} over your ${whole(data.budget)} budget`}
-            </p>
-            <p className="ui-meta ui-num mt-0.5">{paceLine(m, data.budget, whole)}</p>
-          </>
-        ) : (
-          <p className="ui-meta mt-2">
-            {data.budget_starts_on ? (
-              <>Your monthly budget starts on {longDate(data.budget_starts_on)}.</>
-            ) : (
-              <>
-                No monthly budget yet.{" "}
-                <Link href="/app/agent/" className="underline underline-offset-2">
-                  Ask the agent
-                </Link>{" "}
-                to set one, like “set a 25k monthly budget”, to see your pace.
-              </>
-            )}
-          </p>
-        )}
-        {m.lastAtSameDay != null && (
-          <p className="ui-meta ui-num mt-0.5" data-testid="month-vs-last">
-            {lastMonthLine(m.spentToday, m.lastAtSameDay, whole)}
-          </p>
-        )}
-
-        <dl className="mt-auto grid grid-cols-2 gap-3 border-t border-outline-variant pt-3 max-lg:mt-4">
-          <div>
-            <dt className="ui-meta">Balance</dt>
-            <dd className="ui-num mt-0.5 text-[14px] font-medium text-on-surface">
-              {figure(balance)}
-            </dd>
-            {accounts != null && (
-              <dd className="ui-meta">
-                {accounts} {accounts === 1 ? "account" : "accounts"}
-              </dd>
-            )}
-          </div>
-          <div>
-            <dt className="ui-meta">Income</dt>
-            <dd className="ui-num mt-0.5 text-[14px] font-medium text-on-surface">
-              {figure(income)}
-            </dd>
-          </div>
-        </dl>
-      </div>
-
-      <PaceChart data={data} m={m} whole={whole} currency={currency} />
-    </div>
-  );
+  const whole = (n: number) => formatCurrency(Math.round(n), data.currency).replace(/\.00$/, "");
+  return <PaceChart data={data} m={m} whole={whole} currency={data.currency} />;
 }
 
 type Model = {
@@ -166,22 +81,6 @@ function model(data: DailySpendResponse): Model {
     lastAtSameDay: lastCum.length && lastCum[lastCum.length - 1] > 0 ? lastCum[sameDay] : null,
     maxDay: Math.max(0, ...data.spend.slice(0, todayIdx + 1)),
   };
-}
-
-function paceLine(m: Model, budget: number, whole: (n: number) => string): string {
-  const pace = (budget * (m.todayIdx + 1)) / m.days;
-  const diff = m.spent - pace;
-  const left = m.days - m.todayIdx - 1;
-  const days = left > 0 ? ` · ${left} ${left === 1 ? "day" : "days"} to go` : "";
-  if (Math.abs(diff) < budget * 0.02) return `Right on your budget's pace${days}`;
-  return `${whole(Math.abs(diff))} ${diff < 0 ? "below" : "above"} your budget's pace${days}`;
-}
-
-function lastMonthLine(spent: number, last: number, whole: (n: number) => string): string {
-  // spent here is up to today, like last month's figure.
-  const diff = spent - last;
-  if (Math.abs(diff) < 1) return "Same as by this day last month";
-  return `${whole(Math.abs(diff))} ${diff < 0 ? "less" : "more"} than by this day last month`;
 }
 
 function PaceChart({
