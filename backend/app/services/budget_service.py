@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import Date, Uuid, and_, cast, column, func, or_, select, values
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -92,8 +92,9 @@ async def get_budget_overview(session: AsyncSession, user_id: uuid.UUID) -> Budg
     total_allocated = Decimal("0.00")
     total_spent = Decimal("0.00")
 
+    spent = await _actual_spending(session, user_id, budgets)
     for budget in budgets:
-        actual = await _compute_actual_spending(session, user_id, budget)
+        actual = spent[budget.id]
         items.append(_build_budget_with_actual(budget, actual))
         total_allocated += Decimal(str(budget.amount))
         total_spent += actual
@@ -129,28 +130,54 @@ def period_window(budget: Budget, today: date) -> tuple[date, date]:
 async def _compute_actual_spending(
     session: AsyncSession, user_id: uuid.UUID, budget: Budget
 ) -> Decimal:
-    """What has been spent against a budget in its current period, on the
-    user's own calendar.
+    """What has been spent against one budget in its current period."""
+    return (await _actual_spending(session, user_id, [budget]))[budget.id]
+
+
+async def _actual_spending(
+    session: AsyncSession, user_id: uuid.UUID, budgets: Sequence[Budget]
+) -> dict[uuid.UUID, Decimal]:
+    """What has been spent against each budget in its current period, on
+    the user's own calendar, in one query however many budgets there are.
 
     Counted the way the analytics do (completed expenses, a spread-out
     purchase by the slice that falls in each month), so the figure here and
     the budget bars agree. No category is the user's overall budget: it
     sums ALL expenses, not just the uncategorized ones.
     """
+    spent = {budget.id: Decimal("0") for budget in budgets}
+    if not budgets:
+        return spent
     tz = await local_time.tz_of(session, user_id)
-    first, last = period_window(budget, local_time.today_in(tz))
+    today = local_time.today_in(tz)
+    windows = values(
+        column("budget_id", Uuid),
+        column("category_id", Uuid),
+        column("first_day", Date),
+        column("last_day", Date),
+        name="budget_windows",
+    ).data([(b.id, b.category_id, *period_window(b, today)) for b in budgets])
+    # Postgres types a VALUES column from its rows, and bound parameters
+    # (or a NULL category) arrive untyped, so each column is cast back.
+    category_id = cast(windows.c.category_id, Uuid)
     eff = analytics_service.effective_amounts(user_id, tz)
-    query = select(func.coalesce(func.sum(eff.c.amount), 0)).where(
-        eff.c.transaction_type == "expense",
-        eff.c.status == "completed",
-        eff.c.effective_date >= first,
-        eff.c.effective_date <= last,
+    query = (
+        select(cast(windows.c.budget_id, Uuid), func.sum(eff.c.amount))
+        .select_from(windows)
+        .join(
+            eff,
+            and_(
+                eff.c.effective_date >= cast(windows.c.first_day, Date),
+                eff.c.effective_date <= cast(windows.c.last_day, Date),
+                or_(category_id.is_(None), eff.c.category_id == category_id),
+            ),
+        )
+        .where(eff.c.transaction_type == "expense", eff.c.status == "completed")
+        .group_by(windows.c.budget_id)
     )
-    if budget.category_id is not None:
-        query = query.where(eff.c.category_id == budget.category_id)
-
-    result = await session.execute(query)
-    return Decimal(str(result.scalar() or 0))
+    for budget_id, amount in (await session.execute(query)).all():
+        spent[budget_id] = Decimal(str(amount or 0))
+    return spent
 
 
 def _build_budget_with_actual(budget: Budget, actual: Decimal) -> BudgetWithActualResponse:

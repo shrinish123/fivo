@@ -19,8 +19,14 @@ from app.config import settings
 engine = create_async_engine(
     settings.database_url,
     echo=settings.is_development,
-    pool_size=10,
-    max_overflow=20,
+    # Connections kept open between requests. Past pool_size, each extra
+    # connection is opened for one request and closed after it: a TLS
+    # handshake and login to the database every time, with an empty
+    # prepared-statement cache. Under load that churn (11 to 31 open
+    # connections and back, every few seconds) cost a third of the
+    # throughput, so most of the headroom is kept open instead.
+    pool_size=20,
+    max_overflow=10,
     # Hand out the connection used most recently, which is the one most
     # surely alive, and let the rest go idle (and be pinged when needed).
     pool_use_lifo=True,
