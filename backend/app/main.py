@@ -76,6 +76,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     for task in (scheduler, demo_warm):
         if task is not None:
             task.cancel()
+    export_service.stop_pdf_renderer()
     await engine.dispose()
 
 
