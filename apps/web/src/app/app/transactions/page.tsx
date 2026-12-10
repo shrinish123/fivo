@@ -15,7 +15,7 @@ import {
   type TransactionResponse,
 } from "@fivo/api";
 import { useSearchStore } from "@fivo/store";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 
 import { CallBadge } from "@/components/call-badge";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
@@ -486,8 +486,8 @@ export default function TransactionsPage() {
               timezone={timezone}
               menuFor={menuFor}
               setMenuFor={setMenuFor}
-              onEdit={(tx) => setEditingTx(tx)}
-              onDelete={(tx) => setDeletingTx(tx)}
+              onEdit={setEditingTx}
+              onDelete={setDeletingTx}
             />
           ))
         )}
@@ -527,7 +527,13 @@ export default function TransactionsPage() {
   );
 }
 
-function TransactionGroup({
+// Memoised: the page re-renders on every keystroke in the search box
+// (the search settles 300 ms later), and re-drawing every row each time was
+// about 70 component renders per letter. A day's rows only change when the
+// list itself does, so with stable props they skip those renders.
+const TransactionGroup = memo(TransactionGroupView);
+
+function TransactionGroupView({
   label,
   transactions,
   currency,

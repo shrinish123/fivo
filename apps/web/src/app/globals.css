@@ -3,14 +3,18 @@
 /* Material Symbols, declared here instead of via Google's stylesheet:
    that sheet loads unlayered, so its `font-size: 24px` beat every
    Tailwind size utility on an icon. In the base layer, sizes like
-   `text-[18px]` win and 24px stays the default. */
+   `text-[18px]` win and 24px stays the default.
+   The font is our own cut of it (fonts/material-symbols-outlined.woff2,
+   about 16 KB instead of 1.1 MB): only the icons listed in
+   fonts/material-symbols.txt, at weight 200. An icon missing from the cut
+   shows as its name in letters; src/test/icon-font.test.ts catches that
+   and scripts/update-icon-font.mjs rebuilds the cut. */
 @font-face {
   font-family: "Material Symbols Outlined";
   font-style: normal;
   font-weight: 100 700;
   font-display: block;
-  src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v380/kJEPBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oDMzBwG-RpA6RzaxHMPdY40KH8nGzv3fzfVJO1USv9ls.woff2)
-    format("woff2");
+  src: url("./fonts/material-symbols-outlined.woff2") format("woff2");
 }
 @layer base {
   .material-symbols-outlined {
