@@ -41,8 +41,10 @@ function iconsUsed(): Map<string, string> {
       if (m[1].startsWith("{")) outcomes(m[1]).forEach((n) => add(n, file));
       else add(m[1], file);
     }
-    // icon: "name", icon="name", icon={"name"}
-    for (const m of text.matchAll(/\bicon\s*[:=]\s*\{?\s*["']([a-z0-9_]+)["']/g)) add(m[1], file);
+    // icon: "name", icon="name", icon={live ? "mic" : "mic_off"}
+    for (const m of text.matchAll(/\bicon\s*[:=]\s*(\{[^}\n]*\}|[^,\n]+)/g)) {
+      outcomes(m[1]).forEach((n) => add(n, file));
+    }
     // ICON_FOR_TYPE = { kind: "name", … } and other icon lookup tables
     for (const m of text.matchAll(/\b[A-Z_]*ICON[A-Z_]*\b[^=\n]*=\s*\{([\s\S]*?)\};/g)) {
       for (const v of m[1].matchAll(/:\s*["']([a-z0-9_]+)["']/g)) add(v[1], file);
