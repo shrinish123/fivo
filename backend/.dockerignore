@@ -1,0 +1,14 @@
+# Never in the image: local secrets (prod's live in Render's dashboard).
+.env
+.env.*
+!.env.example
+keys/*
+!keys/.gitkeep
+
+# Local tooling
+.venv/
+**/__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log

@@ -1,10 +1,13 @@
+import asyncio
 import calendar
 import csv
 import io
 import logging
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from html import escape
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,8 +27,20 @@ async def transactions_csv(
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> str:
+    # Plain columns, not ORM objects: a 25,000-row history loaded as
+    # Transaction objects (plus their eagerly loaded category and
+    # allocations) peaked at 150 MB, a third of the server's memory.
     stmt = (
-        select(Transaction, Category.name)
+        select(
+            Transaction.occurred_at,
+            Transaction.merchant_name,
+            Transaction.amount,
+            Transaction.transaction_type,
+            Category.name.label("category"),
+            Transaction.payment_method,
+            Transaction.status,
+            Transaction.description,
+        )
         .outerjoin(Category, Transaction.category_id == Category.id)
         .where(Transaction.user_id == user_id)
         .order_by(Transaction.occurred_at.desc())
@@ -50,28 +65,42 @@ async def transactions_csv(
         ]
     )
     for row in rows:
-        t: Transaction = row.Transaction
-        cat_name: str | None = row.name
         writer.writerow(
             [
-                t.occurred_at.isoformat(),
-                t.merchant_name,
-                f"{float(t.amount):.2f}",
-                t.transaction_type,
-                cat_name or "",
-                t.payment_method,
-                t.status,
-                (t.description or "").replace("\n", " "),
+                row.occurred_at.isoformat(),
+                row.merchant_name,
+                f"{float(row.amount):.2f}",
+                row.transaction_type,
+                row.category or "",
+                row.payment_method,
+                row.status,
+                (row.description or "").replace("\n", " "),
             ]
         )
     return out.getvalue()
 
 
-_SUMMARY_HTML = """<!DOCTYPE html>
+# The PDF's font: DejaVu Sans cut down to Latin, punctuation and currency
+# signs (app/assets/fonts, license alongside). WeasyPrint subsets every font
+# it embeds, and doing that to the full 750 KB DejaVu took about 100 ms of
+# CPU per export, more than the whole layout. Characters outside the cut
+# (Devanagari, Greek, ...) fall through to the system fonts named after it.
+_FONTS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+_FONT_FACES = "".join(
+    f'@font-face {{{{ font-family: "Fivo PDF Sans"; font-weight: {weight}; '
+    f'src: url("{(_FONTS / name).as_uri()}"); }}}}'
+    for weight, name in (("normal", "FivoPdfSans-Regular.ttf"), ("bold", "FivoPdfSans-Bold.ttf"))
+)
+
+_SUMMARY_HTML = (
+    """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Fivo monthly summary</title>
 <style>
   @page {{ size: A4; margin: 18mm; }}
-  body {{ font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, "DejaVu Sans", sans-serif; color: #1a1a1a; }}
+  """
+    + _FONT_FACES
+    + """
+  body {{ font-family: "Fivo PDF Sans", "DejaVu Sans", sans-serif; color: #1a1a1a; }}
   h1 {{ font-size: 26px; margin: 0 0 6px 0; }}
   .sub {{ color: #6b6b6b; font-size: 12px; margin-bottom: 24px; }}
   .row {{ display: flex; gap: 16px; margin-bottom: 24px; }}
@@ -104,6 +133,7 @@ _SUMMARY_HTML = """<!DOCTYPE html>
 <h2>Budgets</h2>
 {budget_block}
 </body></html>"""
+)
 
 
 _SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
@@ -127,10 +157,6 @@ async def monthly_summary_pdf(
 ) -> bytes:
     """Render the monthly summary as a PDF using WeasyPrint, amounts in
     the user's currency."""
-    # Lazy import so importing this module doesn't blow up where the native
-    # libs are missing (e.g. when only the CSV path is exercised).
-    from weasyprint import HTML
-
     summary = await analytics_service.monthly_summary(session, user_id, month=month)
 
     year, m = int(month.split("-")[0]), int(month.split("-")[1])
@@ -183,6 +209,55 @@ async def monthly_summary_pdf(
         category_rows=cat_rows_html,
         budget_block=budget_block,
     )
+
+    # Rendering is CPU work (60 ms here, several times that on the server):
+    # off the event loop, so other requests keep being answered, and one at
+    # a time, since WeasyPrint's font handling isn't safe to run in
+    # parallel threads and one render at a time also caps its memory.
+    return await asyncio.get_running_loop().run_in_executor(_PDF_RENDERER, _render_pdf, html)
+
+
+_PDF_RENDERER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pdf")
+
+
+def warm_pdf_renderer() -> None:
+    """Load WeasyPrint and draw one small page on the render thread, so the
+    first export after a restart costs what every later one does: done at
+    boot, that first render took 28 s on the server (0.1 CPU) instead of
+    about 3. Costs about 35 MB of memory. Started 30 s after boot, so it
+    doesn't slow the server becoming ready (it did, by about 30 s on 0.1
+    CPU); a machine without WeasyPrint's native libraries just logs it."""
+
+    def warm() -> None:
+        try:
+            _render_pdf(
+                _SUMMARY_HTML.format(
+                    month_label="",
+                    income="₹0",
+                    expense="₹0",
+                    net="₹0",
+                    net_class="positive",
+                    txn_count=0,
+                    category_rows="",
+                    budget_block="",
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - only a warm-up
+            logger.info("PDF renderer not warmed: %s", exc)
+
+    asyncio.get_running_loop().call_later(WARM_AFTER_S, _PDF_RENDERER.submit, warm)
+
+
+WARM_AFTER_S = 30.0
+
+
+def _render_pdf(html: str) -> bytes:
+    # Imported here, on the render thread: the first import costs seconds
+    # of CPU on the server, and made on the event loop it stopped every
+    # other request for that long. Lazy so that importing this module works
+    # where WeasyPrint's native libraries are missing (it raises OSError,
+    # which the endpoint turns into a 503).
+    from weasyprint import HTML
 
     pdf: bytes = HTML(string=html).write_pdf()
     return pdf

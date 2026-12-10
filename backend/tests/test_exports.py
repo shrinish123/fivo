@@ -149,3 +149,147 @@ def test_money_in_the_users_currency() -> None:
     assert _fmt(1240, "INR") == "₹1,240.00"
     assert _fmt(-50.5, "USD") == "-$50.50"
     assert _fmt(10, "AED") == "AED 10.00"
+
+
+def _render_summary(category_names: list[str]) -> bytes:
+    """The summary PDF for a month whose categories carry these names."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from app.services import export_service
+
+    summary = SimpleNamespace(income=1000.0, expense=250.0, net=750.0, transaction_count=3)
+    items = [SimpleNamespace(category_name=n, amount=10.0, percentage=5.0) for n in category_names]
+
+    async def run() -> bytes:
+        with (
+            patch.object(
+                export_service.analytics_service, "monthly_summary", return_value=summary
+            ),
+            patch.object(
+                export_service.analytics_service,
+                "category_breakdown",
+                return_value=SimpleNamespace(items=items),
+            ),
+            patch.object(
+                export_service.analytics_service,
+                "budget_vs_actual",
+                return_value=SimpleNamespace(items=[]),
+            ),
+        ):
+            return await export_service.monthly_summary_pdf(
+                None, uuid.uuid4(), month="2026-12", currency="INR"
+            )
+
+    return asyncio.run(run())
+
+
+def _fonts_in(pdf: bytes) -> set[str]:
+    from pypdf import PdfReader
+
+    page = PdfReader(io.BytesIO(pdf)).pages[0]
+    fonts = page["/Resources"]["/Font"]
+    return {str(fonts[k].get_object()["/BaseFont"]).split("+", 1)[-1] for k in fonts}
+
+
+def test_summary_pdf_uses_the_bundled_font() -> None:
+    """The PDF is set in the bundled cut of DejaVu Sans, whatever fonts the
+    machine has, and the rupee sign is in it."""
+    pytest.importorskip("weasyprint")
+    try:
+        pdf = _render_summary(["Food & Dining", "Café"])
+    except OSError:
+        pytest.skip("WeasyPrint native libs not available locally")
+    from pypdf import PdfReader
+
+    # WeasyPrint names an embedded font after its CSS family.
+    assert _fonts_in(pdf) == {"Fivo-PDF-Sans", "Fivo-PDF-Sans-Bold"}, _fonts_in(pdf)
+    text = PdfReader(io.BytesIO(pdf)).pages[0].extract_text()
+    assert "₹1,000.00" in text and "Café" in text
+
+
+def test_summary_pdf_falls_back_for_other_scripts() -> None:
+    """A category named in a script the bundled font lacks still renders,
+    from a system font, rather than as empty boxes."""
+    pytest.importorskip("weasyprint")
+    try:
+        pdf = _render_summary(["Ωmega"])
+    except OSError:
+        pytest.skip("WeasyPrint native libs not available locally")
+    fonts = _fonts_in(pdf)
+    assert any(not f.startswith("Fivo-PDF-Sans") for f in fonts), fonts
+
+
+def test_summary_pdf_renders_off_the_event_loop() -> None:
+    """WeasyPrint runs on its own thread, so the server keeps answering
+    other requests while a PDF is being drawn."""
+    pytest.importorskip("weasyprint")
+    import threading
+    from unittest.mock import patch
+
+    import weasyprint
+
+    threads: list[str] = []
+    real = weasyprint.HTML.write_pdf
+
+    def spy(self, *a, **k):  # noqa: ANN001, ANN002, ANN003
+        threads.append(threading.current_thread().name)
+        return real(self, *a, **k)
+
+    with patch.object(weasyprint.HTML, "write_pdf", spy):
+        try:
+            _render_summary(["Food"])
+        except OSError:
+            pytest.skip("WeasyPrint native libs not available locally")
+    assert threads and threads[0].startswith("pdf"), threads
+
+
+async def test_csv_reads_plain_rows(seeded):
+    """The CSV is one query of plain columns: no Transaction objects, so no
+    follow-up loads of each row's category and allocations, which is what
+    made a large history's export use a third of the server's memory."""
+    from sqlalchemy import event
+
+    from app.core.database import engine
+
+    client, _ = seeded
+    statements: list[str] = []
+
+    def count(conn, cursor, statement, params, context, executemany):  # noqa: ANN001
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", count)
+    try:
+        resp = await client.get("/api/v1/exports/transactions.csv")
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count)
+    assert resp.status_code == 200
+    rows = list(csv.reader(io.StringIO(resp.text)))
+    assert {r[1] for r in rows[1:]} == {"Whole Foods", "Paycheck"}
+    assert {r[4] for r in rows[1:]} == {"Groceries", ""}
+    touched = [
+        s
+        for s in statements
+        if "transaction_allocations" in s or s.lstrip().startswith("SELECT categories")
+    ]
+    assert touched == [], touched
+
+
+async def test_pdf_renderer_warms_up_after_boot(monkeypatch) -> None:
+    """Startup schedules one throwaway render on the PDF thread, after a
+    delay, so the first real export isn't the one that loads WeasyPrint."""
+    import asyncio
+
+    from app.services import export_service
+
+    rendered: list[str] = []
+    monkeypatch.setattr(export_service, "WARM_AFTER_S", 0.01)
+    monkeypatch.setattr(export_service, "_render_pdf", lambda html: rendered.append(html) or b"")
+    export_service.warm_pdf_renderer()
+    assert rendered == []  # not during startup itself
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if rendered:
+            break
+    assert len(rendered) == 1 and "Fivo PDF Sans" in rendered[0]

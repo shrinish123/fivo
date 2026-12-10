@@ -12,7 +12,7 @@ from app.config import settings
 from app.core import storage
 from app.core.database import CommitBeforeResponse, async_session_factory, engine
 from app.core.llm_usage import LLMUsageContextMiddleware
-from app.services import call_scheduler, lender_service
+from app.services import call_scheduler, export_service, lender_service
 from app.services.category_service import seed_default_categories
 
 logger = logging.getLogger(__name__)
@@ -63,6 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         await storage.ensure_bucket()
     except Exception as exc:  # noqa: BLE001 - non-fatal at boot
         logger.warning("storage.ensure_bucket failed at startup: %s", exc)
+    export_service.warm_pdf_renderer()
     scheduler: asyncio.Task[None] | None = None
     if call_scheduler.should_run():
         scheduler = asyncio.create_task(call_scheduler.scheduler_loop())
@@ -94,6 +95,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # The web app is on another domain, so the browser asks permission
+        # (a preflight) before each new API URL. Two hours is the most
+        # Chrome will remember an answer for; Starlette's default is 10 min.
+        max_age=7200,
     )
 
     app.add_middleware(LLMUsageContextMiddleware)
