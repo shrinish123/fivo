@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { violations } from "@/test/a11y";
@@ -16,6 +16,10 @@ vi.mock("@fivo/api", () => ({
 }));
 
 vi.mock("@/components/insights-feed-card", () => ({ InsightsFeedCard: () => null }));
+vi.mock("@/lib/format", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/format")>();
+  return { ...real, pickIcon: vi.fn(real.pickIcon) };
+});
 vi.mock("@/components/voice-provider", () => ({
   useVoice: () => ({ refreshTick: 0, openVoice: vi.fn() }),
 }));
@@ -25,6 +29,7 @@ vi.mock("@/components/user-provider", () => ({
 
 import { getAccountsSummary, listCategories, listTransactions } from "@fivo/api";
 import { useSearchStore } from "@fivo/store";
+import { pickIcon } from "@/lib/format";
 import TransactionsPage from "./page";
 
 const TX = {
@@ -132,5 +137,38 @@ describe("TransactionsPage search", () => {
     fireEvent.click(screen.getByTestId("tx-filter-clear"));
 
     expect(useSearchStore.getState().query).toBe("");
+  });
+});
+
+describe("TransactionsPage rows while typing a search", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useSearchStore.getState().setQuery("");
+    vi.mocked(getAccountsSummary).mockResolvedValue({ currency: "INR" } as never);
+    vi.mocked(listCategories).mockResolvedValue([] as never);
+    vi.mocked(listTransactions).mockResolvedValue({
+      groups: [
+        { date: "2026-12-08", label: "Today", transactions: [TX] },
+        {
+          date: "2026-12-07",
+          label: "Yesterday",
+          transactions: [{ ...TX, id: "00000000-0000-0000-0000-000000000002" }],
+        },
+      ],
+      pagination: { page: 1, per_page: 50, total_items: 2, total_pages: 1 },
+    } as never);
+  });
+
+  it("doesn't redraw the rows on each keystroke before the search settles", async () => {
+    render(<TransactionsPage />);
+    await screen.findByTestId(`tx-menu-${TX.id}`);
+    const drawn = vi.mocked(pickIcon).mock.calls.length;
+    expect(drawn).toBeGreaterThan(0);
+
+    for (const text of ["s", "sw", "swi", "swig"]) {
+      act(() => useSearchStore.getState().setQuery(text));
+    }
+
+    expect(vi.mocked(pickIcon).mock.calls.length).toBe(drawn);
   });
 });
