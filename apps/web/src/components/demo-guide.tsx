@@ -45,10 +45,17 @@ export function DemoGuide() {
       className="ui-panel mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5"
     >
       <p className="min-w-0 text-[13px] text-on-surface-variant">
-        <span className="font-medium text-on-surface">You&apos;re in the demo.</span> Sample data,
-        wiped after 24 hours.
+        <span className="font-medium text-on-surface">You&apos;re in the demo.</span> Wiped after 24
+        hours.{" "}
+        <Link
+          href="/signup"
+          data-testid="demo-guide-signup"
+          className="font-medium text-on-surface underline underline-offset-2"
+        >
+          Create your account
+        </Link>
       </p>
-      <ul className="flex flex-wrap items-center gap-2">
+      <ul className="flex flex-wrap items-center gap-2 sm:ml-auto">
         {STEPS.map((step) => (
           <li key={step.href}>
             <Link
@@ -64,13 +71,6 @@ export function DemoGuide() {
           </li>
         ))}
       </ul>
-      <Link
-        href="/signup"
-        data-testid="demo-guide-signup"
-        className="ui-btn ui-btn-ghost ui-btn-sm ml-auto shrink-0"
-      >
-        Create your account
-      </Link>
     </section>
   );
 }

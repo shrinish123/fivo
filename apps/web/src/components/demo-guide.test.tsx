@@ -10,11 +10,11 @@ describe("DemoGuide", () => {
     render(<DemoGuide />);
     const links = screen.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")?.replace(/\/$/, "")]);
     expect(links).toEqual([
+      ["Create your account", "/signup"],
       ["callStart a call", "/talk"],
       ["event_repeatWeekly review", "/talk?kind=review"],
       ["historyPast calls", "/app/calls"],
       ["auto_awesomeAsk the agent", "/app/agent"],
-      ["Create your account", "/signup"],
     ]);
   });
 });
