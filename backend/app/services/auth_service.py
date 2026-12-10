@@ -1,8 +1,15 @@
+import asyncio
 import logging
+import time
 import uuid
 from decimal import Decimal
 from typing import Any
 
+# At module level so a missing package stops the server at startup instead
+# of failing every Google sign-in (as `requests` did from 7 Dec 2026).
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport import requests as g_requests
+from google.oauth2 import id_token as g_id_token
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -121,6 +128,46 @@ def _build_token_response(user: User) -> TokenResponse:
     )
 
 
+class _GoogleRequest(g_requests.Request):
+    """google-auth's HTTP transport with a 10 s timeout (its default is
+    120 s) and Google's signing certs kept for an hour, so a sign-in
+    doesn't fetch them every time. Google rotates them over days."""
+
+    CERTS_TTL_S = 3600.0
+    TIMEOUT_S = 10.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._certs: dict[str, tuple[float, Any]] = {}
+
+    def __call__(
+        self,
+        url: str,
+        method: str = "GET",
+        body: Any = None,
+        headers: Any = None,
+        timeout: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        cached = self._certs.get(url) if method == "GET" else None
+        if cached and time.monotonic() - cached[0] < self.CERTS_TTL_S:
+            return cached[1]
+        response = super().__call__(  # type: ignore[no-untyped-call]
+            url,
+            method=method,
+            body=body,
+            headers=headers,
+            timeout=timeout or self.TIMEOUT_S,
+            **kwargs,
+        )
+        if method == "GET" and response.status == 200:
+            self._certs[url] = (time.monotonic(), response)
+        return response
+
+
+_google_request = _GoogleRequest()
+
+
 def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
     """Verify a Google ID token and return its claims dict.
 
@@ -134,17 +181,22 @@ def _verify_google_id_token(id_token_str: str) -> dict[str, Any]:
             message="Google sign-in is not configured on this server.",
         )
     try:
-        # Import here so the dep is only required when this code path runs.
-        from google.auth.transport import requests as g_requests
-        from google.oauth2 import id_token as g_id_token
-
         # google-auth ships no annotations for this call, so pin the shape
         # here rather than letting Any leak into the return type.
         info: dict[str, Any] = g_id_token.verify_oauth2_token(  # type: ignore[no-untyped-call]
             id_token_str,
-            g_requests.Request(),
+            _google_request,
             settings.google_client_id,
         )
+    except GoogleAuthError as exc:
+        # Couldn't reach Google for its certs (network, timeout, an error
+        # page): not the user's fault, and worth a retry.
+        logger.warning("google id_token verify unavailable: %s", exc)
+        raise AppException(
+            status_code=503,
+            code="GOOGLE_UNAVAILABLE",
+            message="Couldn't reach Google to check the sign-in. Try again in a moment.",
+        ) from None
     except ValueError as exc:
         # Surface the actual reason in logs — the response body is JSON-only
         # and doesn't reach Render's stdout where we'd see it.
@@ -172,7 +224,9 @@ async def google_signin(
     and return tokens. Otherwise we create the user (+ default account)
     using the Google profile. New users get `onboarded_at=null` so they go
     through the same onboarding modal as email-signup users."""
-    info = _verify_google_id_token(id_token_str)
+    # On a thread: verifying may fetch Google's certs over the network,
+    # which would otherwise hold up every other request meanwhile.
+    info = await asyncio.to_thread(_verify_google_id_token, id_token_str)
     email = info["email"]
     given = info.get("given_name") or ""
     family = info.get("family_name") or ""

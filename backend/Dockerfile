@@ -24,11 +24,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #     --no-header -o requirements.lock
 COPY pyproject.toml requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.lock
-# Imports that only run on a request path and need an optional extra:
-# check them here, so a missing package fails the build (the old version
-# keeps serving) instead of failing users' requests. Google sign-in broke
-# that way on 7 Dec 2026 when `requests` stopped arriving indirectly.
-RUN python -c "from google.auth.transport import requests"
 
 COPY . .
 RUN pip install --no-cache-dir --no-deps -e .
