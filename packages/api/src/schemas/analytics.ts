@@ -12,6 +12,19 @@ export const monthlySummaryResponse = z.object({
 });
 export type MonthlySummaryResponse = z.infer<typeof monthlySummaryResponse>;
 
+/** A month's spending day by day beside the month before (index 0 is the
+ *  1st), the days with something logged, and the overall monthly budget. */
+export const dailySpendResponse = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  today: dateOnly.nullable(),
+  spend: z.array(moneyOut),
+  previous_month: z.string().regex(/^\d{4}-\d{2}$/),
+  previous_spend: z.array(moneyOut),
+  logged: z.array(z.boolean()),
+  budget: moneyOut.nullable(),
+});
+export type DailySpendResponse = z.infer<typeof dailySpendResponse>;
+
 export const categoryBreakdownItem = z.object({
   category_id: z.string().uuid().nullable(),
   category_name: z.string(),

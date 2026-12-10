@@ -130,6 +130,7 @@ export {
   getInsightsFeed,
   getCategoryBreakdown,
   getMonthlySummary,
+  getDailySpend,
   getSpendingTrend,
   googleSignin,
   listAccounts,
@@ -210,6 +211,7 @@ export {
   categoryBreakdownItem,
   categoryBreakdownResponse,
   monthlySummaryResponse,
+  dailySpendResponse,
   trendPoint,
   trendResponse,
   type BudgetContributionItem,
@@ -219,6 +221,7 @@ export {
   type CategoryBreakdownItem,
   type CategoryBreakdownResponse,
   type MonthlySummaryResponse,
+  type DailySpendResponse,
   type TrendPoint,
   type TrendResponse,
 } from "./schemas/analytics";

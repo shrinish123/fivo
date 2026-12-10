@@ -42,11 +42,13 @@ import {
   budgetVsActualResponse,
   categoryBreakdownResponse,
   monthlySummaryResponse,
+  dailySpendResponse,
   trendResponse,
   type BudgetContributionsResponse,
   type BudgetVsActualResponse,
   type CategoryBreakdownResponse,
   type MonthlySummaryResponse,
+  type DailySpendResponse,
   type TrendResponse,
 } from "./schemas/analytics";
 import {
@@ -624,6 +626,13 @@ export function listVoiceRecords(): Promise<VoiceRecordListResponse> {
 }
 
 // === Analytics ===
+
+export function getDailySpend(month?: string): Promise<DailySpendResponse> {
+  return request("/analytics/daily", {
+    query: month ? { month } : undefined,
+    schema: dailySpendResponse,
+  });
+}
 
 export function getMonthlySummary(month?: string): Promise<MonthlySummaryResponse> {
   return request("/analytics/summary", {
