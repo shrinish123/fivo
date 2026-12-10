@@ -33,7 +33,9 @@ dependencies = [
     "anthropic>=0.42",
 
     # OAuth (Google sign-in)
-    "google-auth>=2.35",
+    # [requests]: the transport Google sign-in verifies tokens with. It used
+    # to arrive indirectly, until a dependency that pulled it was removed.
+    "google-auth[requests]>=2.35",
 
     # Storage
     "boto3>=1.36",
