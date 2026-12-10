@@ -335,6 +335,25 @@ button:disabled,
   .ui-btn-primary:hover:not(:disabled) {
     opacity: 0.88;
   }
+  /* The sidebar's "Ask Fivo". Dark theme (the default): a raised surface
+     with a hairline border. Light theme: the ink of .ui-btn-primary. */
+  .ui-btn-voice {
+    background: var(--color-surface-container-high);
+    border-color: var(--color-outline-variant);
+    color: var(--color-on-surface);
+  }
+  .ui-btn-voice:hover:not(:disabled) {
+    background: var(--color-surface-container-highest);
+  }
+  .light .ui-btn-voice {
+    background: var(--color-on-surface);
+    border-color: transparent;
+    color: var(--color-surface);
+  }
+  .light .ui-btn-voice:hover:not(:disabled) {
+    background: var(--color-on-surface);
+    opacity: 0.88;
+  }
   .ui-btn-secondary {
     background: var(--color-surface-container);
     border-color: var(--color-outline-variant);

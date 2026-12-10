@@ -84,13 +84,15 @@ export function SideNav({ open, onClose }: { open: boolean; onClose: () => void 
           })}
         </nav>
 
-        {/* Voice: the primary action, styled like the landing's ink buttons */}
+        {/* Voice: the primary action. Ink on the light theme; on the dark
+            one a raised dark surface, since an ink (near-white) block was
+            the brightest thing on the page. The green mic is the accent. */}
         <button
           onClick={() => {
             onClose();
             openVoice();
           }}
-          className="ui-btn ui-btn-primary w-full justify-between !pr-1.5"
+          className="ui-btn ui-btn-voice w-full justify-between !pr-1.5"
         >
           Ask Fivo
           <span className="flex size-6 items-center justify-center rounded bg-primary text-on-primary">
