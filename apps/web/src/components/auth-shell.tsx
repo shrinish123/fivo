@@ -17,7 +17,7 @@ export function AuthShell({
   alt: { prompt: string; linkText: string; href: string };
 }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-6">
+    <div className="min-h-screen flex items-center justify-center px-6">
       <div className="w-full max-w-md">
         <Link
           href="/"

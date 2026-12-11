@@ -14,7 +14,7 @@ export default function TalkPage() {
   return (
     <AuthGuard>
       <UserProvider>
-        <div className="flex min-h-dvh flex-col bg-background text-[14px]">
+        <div className="flex min-h-dvh flex-col text-[14px]">
           <header className="flex h-14 items-center justify-between border-b border-outline-variant px-4 sm:px-6">
             <Link href="/app" aria-label="Back to Fivo">
               <BrandMark size={24} />

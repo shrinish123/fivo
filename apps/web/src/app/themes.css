@@ -25,6 +25,8 @@ html {
 }
 
 /* ---------- pieces every theme shares ---------- */
+/* The page's background, which a theme can make a gradient (Clear). Page
+   wrappers set no background of their own, so this is what shows. */
 body { background: var(--page-bg); background-attachment: fixed; }
 
 /* Money figures: the theme's figure face, in aligned digits. */
@@ -396,7 +398,7 @@ html[data-look="clear"].light {
   --color-outline: #94A0B8; --color-outline-variant: #DCE3EF;
   --color-primary: #165AEB; --color-on-primary: #FFFFFF; --color-surface-tint: #2563EB;
   --color-primary-container: #DCE8FF; --color-on-primary-container: #12357F;
-  --color-tertiary: #A35F00; --color-error: #C9372B;
+  --color-tertiary: #965700; --color-error: #BC3026;
   --color-chart-income: #1F9D55; --color-chart-spend: #E5484D;
   --color-voice: #2563EB; --color-on-voice: #FFFFFF;
   --color-budget-ok: #22A55A; --color-budget-warn: #D77D00; --color-budget-over: #E5484D;

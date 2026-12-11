@@ -68,6 +68,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return parseLook(localStorage.getItem(LOOK_STORAGE_KEY));
   });
 
+  // The first-paint script already put these on <html>. If React ever
+  // renders <html> afresh on the client (it does after a hydration error
+  // at the root), it resets the element to what the layout rendered: the
+  // default theme, dark. Putting them back keeps the page on what Settings
+  // shows as picked.
+  useEffect(() => {
+    applyLook(look);
+    apply(resolved);
+  }, [look, resolved]);
+
   // When the user picks "system", follow OS toggles.
   useEffect(() => {
     if (theme !== "system" || typeof window === "undefined") return;

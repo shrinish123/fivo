@@ -18,7 +18,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navOpen = openedOn === pathname;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen">
       <SideNav open={navOpen} onClose={() => setOpenedOn(null)} />
       <TopNav onOpenNav={() => setOpenedOn(pathname)} />
       <main className="mt-14 min-h-[calc(100vh-3.5rem)] px-4 py-5 text-[14px] md:ml-56 md:px-8 md:py-6">

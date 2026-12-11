@@ -90,7 +90,8 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
       </section>
     );
   }
-  if (daily.error || !data) {
+  // Only with nothing to show: a refresh that fails keeps the last figures.
+  if (!data) {
     return (
       <section data-testid="today-card" className="ui-panel hero-card mb-6 p-5">
         <p role="alert" className="text-[13px] text-on-surface">
