@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from difflib import SequenceMatcher
 from typing import Any
 
 from app.agent.tool_registry import CHAT, REGISTRY
@@ -95,7 +94,6 @@ NEARLY: dict[str, tuple[str, ...]] = {
     "accounts": ("account", "balance"),
     "insights": ("insight", "advice", "suggestion"),
 }
-_NEAR = 0.85
 # How far back the conversation counts: enough for "do it then" several
 # turns after the subject came up, without a long chat offering everything.
 _RECENT = 12
@@ -139,10 +137,23 @@ def select_tools(user_text: str, earlier: str | Iterable[str] = ()) -> list[str]
 
 
 def _nearly(word: str, telling: str) -> bool:
-    return (
-        abs(len(word) - len(telling)) <= 1
-        and SequenceMatcher(None, word, telling).ratio() >= _NEAR
-    )
+    """One slip apart: a letter dropped, added, wrong, or two swapped."""
+    if word == telling:
+        return True
+    if len(word) == len(telling):
+        differ = [i for i, (a, b) in enumerate(zip(word, telling, strict=True)) if a != b]
+        if len(differ) == 1:
+            return True
+        return (
+            len(differ) == 2
+            and differ[1] == differ[0] + 1
+            and word[differ[0]] == telling[differ[1]]
+            and word[differ[1]] == telling[differ[0]]
+        )
+    short, long = sorted((word, telling), key=len)
+    if len(long) - len(short) != 1:
+        return False
+    return any(long[:i] + long[i + 1 :] == short for i in range(len(long)))
 
 
 def _words(text: str) -> set[str]:

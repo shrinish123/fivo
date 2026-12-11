@@ -634,6 +634,9 @@ async def propose_create_transaction(
             )
             payload["distribution"] = {
                 "months": item.spread_months,
+                # No month was named: the spread starts in the month the
+                # purchase is dated, wherever the card's date ends up.
+                "follows_date": item.spread_from is None,
                 "start_month": start.isoformat(),
                 "per_month": str(per_month),
                 "schedule": schedule,
