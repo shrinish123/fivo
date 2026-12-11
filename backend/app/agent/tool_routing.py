@@ -6,18 +6,24 @@ so tools are deferred the way Anthropic's tool search tool defers them:
 
 1. ``ALWAYS``: the two most-used tools, offered on every call.
 2. Keyword routing: the groups whose keywords appear in this message or
-   the user's previous one (so a follow-up like "make it 270" keeps the
-   tools of the turn before). A local search with no extra model round.
+   in the conversation so far, either side of it (so "make it 270", or
+   "do it then" after the agent offered to, keeps the tools it is about).
+   A word typed nearly right ("ditribution") counts. A local search with
+   no extra model round.
 3. ``search_tools``: when the model needs a tool it wasn't given, it
    searches by a few words; the best matches are added for the next round.
 
 Keyword matching is deliberately loose: offering a group that isn't needed
-costs a few hundred tokens, while missing one costs a search round.
+costs a few hundred tokens, while missing one costs a search round, or,
+when the model doesn't search, a reply that says it can't do something it
+can.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from difflib import SequenceMatcher
 from typing import Any
 
 from app.agent.tool_registry import CHAT, REGISTRY
@@ -76,6 +82,24 @@ GROUPS: dict[str, tuple[tuple[str, ...], str]] = {
     "insights": (("list_insights",), r"insight|tip|advice|suggest|save more|how am i doing"),
 }
 
+# A group's telling words, for a message that misspells them: a word of
+# five letters or more counts when it is one slip away from one of these
+# (a letter dropped, added or swapped). "month" is not "monthly".
+NEARLY: dict[str, tuple[str, ...]] = {
+    "reads": ("compare", "merchant", "average", "category"),
+    "budget": ("budget", "overspent"),
+    "recurring": ("recurring", "subscription", "monthly", "cancel"),
+    "distribute": ("distribute", "distribution", "spread", "amortize"),
+    "filing": ("category", "always"),
+    "export": ("export", "download", "statement"),
+    "accounts": ("account", "balance"),
+    "insights": ("insight", "advice", "suggestion"),
+}
+_NEAR = 0.85
+# How far back the conversation counts: enough for "do it then" several
+# turns after the subject came up, without a long chat offering everything.
+_RECENT = 12
+
 SEARCH_TOOLS = "search_tools"
 
 SEARCH_TOOLS_DEFINITION: dict[str, Any] = {
@@ -98,13 +122,27 @@ SEARCH_TOOLS_DEFINITION: dict[str, Any] = {
 _STOP = {"a", "an", "the", "my", "of", "to", "for", "by", "and", "or", "in", "on", "tool"}
 
 
-def select_tools(user_text: str, previous_user_text: str = "") -> list[str]:
-    text = f"{user_text}\n{previous_user_text}".lower()
+def select_tools(user_text: str, earlier: str | Iterable[str] = ()) -> list[str]:
+    """The tools for a turn: ``ALWAYS``, plus each group that this message
+    or the recent conversation (``earlier``: what the user and the agent
+    said before it, oldest first) points at."""
+    said = [earlier] if isinstance(earlier, str) else list(earlier)
+    text = "\n".join([user_text, *said[-_RECENT:]]).lower()
+    words = {w for w in re.findall(r"[a-z]{5,}", text)}
     names = list(ALWAYS)
-    for tools, pattern in GROUPS.values():
-        if re.search(pattern, text):
+    for group, (tools, pattern) in GROUPS.items():
+        if re.search(pattern, text) or any(
+            _nearly(w, telling) for w in words for telling in NEARLY.get(group, ())
+        ):
             names.extend(t for t in tools if t not in names)
     return names
+
+
+def _nearly(word: str, telling: str) -> bool:
+    return (
+        abs(len(word) - len(telling)) <= 1
+        and SequenceMatcher(None, word, telling).ratio() >= _NEAR
+    )
 
 
 def _words(text: str) -> set[str]:

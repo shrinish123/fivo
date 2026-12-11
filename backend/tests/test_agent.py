@@ -95,6 +95,58 @@ def test_follow_up_keeps_the_previous_turns_tools() -> None:
     assert "propose_update_transaction" in names
 
 
+def test_a_follow_up_several_turns_on_keeps_what_the_conversation_is_about() -> None:
+    """A real conversation: the spread came up three messages back, the
+    agent offered to set it up, and the user then asked for it with a
+    typo. The tool was not offered, and the reply said it couldn't."""
+    earlier = [
+        "if i decide to spend my leftvoer budget only on weekend food, how much per weekend",
+        "The only budget set is your overall monthly budget: 20,000, with 5,838 left.",
+        "i also serviced my nike for 2138, add this as a expense over 6 months from june to dec",
+        "The draft is ready to review. Once you've saved it I can set up the distribution.",
+        "now how much per weekend left",
+        "Your bike service of 2,138 is already saved.",
+    ]
+    names = tool_routing.select_tools(
+        "so do the ditribution then, and then report m the final left for every weekend", earlier
+    )
+    assert "propose_distribute_transaction" in names
+    # "How much is left" is a budget question though it never says so here.
+    assert "list_budgets" in names
+
+
+def test_what_the_agent_offered_counts_when_the_user_just_says_yes() -> None:
+    earlier = [
+        "how is this month going",
+        "You're on track. I can draft a budget for food if you like.",
+    ]
+    assert "propose_set_budget" in tool_routing.select_tools("yes please", earlier)
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("do the ditribution", "propose_distribute_transaction"),
+        ("spred it out please", "propose_distribute_transaction"),
+        ("whats my buget", "list_budgets"),
+        ("cancel my subscripton", "propose_cancel_recurring"),
+    ],
+)
+def test_a_word_typed_nearly_right_still_finds_its_group(text: str, expected: str) -> None:
+    assert expected in tool_routing.select_tools(text)
+
+
+def test_a_near_miss_is_not_any_similar_word() -> None:
+    # "amount" is one letter-swap family away from "account", and isn't it.
+    assert "list_accounts" not in tool_routing.select_tools("what amount")
+    assert tool_routing.select_tools("thanks a lot") == list(tool_routing.ALWAYS)
+
+
+def test_only_the_recent_conversation_counts() -> None:
+    long_ago = ["spread my laptop over 6 months", "Done."] + ["ok", "Sure."] * 8
+    assert "propose_distribute_transaction" not in tool_routing.select_tools("hi", long_ago)
+
+
 def test_search_tools_adds_the_best_matches_once() -> None:
     offered = list(tool_routing.ALWAYS)
     added = tool_routing.search_tools("spending trend by month", offered)
@@ -1139,6 +1191,191 @@ async def test_commit_transaction_proposal_creates_real_txn(auth_client) -> None
     listed = (await client.get("/api/v1/transactions")).json()
     flat = [t for g in listed["groups"] for t in g["transactions"]]
     assert any(t["merchant_name"] == "Vinod's Wedding Gift" for t in flat)
+
+
+@pytest.mark.asyncio
+async def test_a_new_purchase_is_added_and_spread_by_one_draft(auth_client) -> None:
+    """ "Add my 2138 bike service, spread over 6 months from June": a spread
+    hangs on a saved transaction, and this one doesn't exist yet, so the
+    one draft carries both and saving it makes both."""
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=user_id)
+        db.add(chat)
+        await db.flush()
+        result = await dispatch(
+            "propose_create_transaction",
+            {
+                "items": [
+                    {
+                        "merchant": "Bike service",
+                        "amount": 2138,
+                        "occurred_at": "2026-12-11T10:00:00+00:00",
+                        "spread_months": 6,
+                        "spread_from": "2026-06-15",
+                    }
+                ]
+            },
+            session=db,
+            user_id=user_id,
+            session_id=chat.id,
+        )
+        await db.commit()
+    assert result["ok"] is True
+    assert result["summary"] == (
+        "Drafted transaction: Bike service · expense · 2138.00 · spread over 6 months from 2026-06"
+    )
+    (draft,) = result["proposals"]
+    plan = draft["payload"]["distribution"]
+    assert (plan["months"], plan["start_month"], plan["per_month"]) == (6, "2026-06-01", "356.33")
+    assert [m["period_start"] for m in plan["schedule"]] == [
+        "2026-06-01",
+        "2026-07-01",
+        "2026-08-01",
+        "2026-09-01",
+        "2026-10-01",
+        "2026-11-01",
+    ]
+    # The rounding remainder is the last month's.
+    assert [m["amount"] for m in plan["schedule"]] == ["356.33"] * 5 + ["356.35"]
+
+    resp = await client.post(f"/api/v1/agent/proposals/{draft['proposal_id']}/commit", json={})
+    assert resp.status_code == 200, resp.text
+    saved = resp.json()["resource"]
+    assert float(saved["amount"]) == 2138
+    spread = saved["distribution"]
+    assert spread["months"] == 6
+    assert spread["start_month"] == "2026-06-01"
+    assert sum(float(a["amount"]) for a in spread["allocations"]) == pytest.approx(2138)
+
+    # One transaction, already spread: nothing left for a second step.
+    listed = (await client.get("/api/v1/transactions?date_from=2026-12-01")).json()
+    flat = [t for g in listed["groups"] for t in g["transactions"]]
+    assert [(t["merchant_name"], t["distribution"]["months"]) for t in flat] == [
+        ("Bike service", 6)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_spread_follows_the_amount_edited_on_the_card(auth_client) -> None:
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=user_id)
+        db.add(chat)
+        await db.flush()
+        result = await dispatch(
+            "propose_create_transaction",
+            {"items": [{"merchant": "Laptop", "amount": 60000, "spread_months": 12}]},
+            session=db,
+            user_id=user_id,
+            session_id=chat.id,
+        )
+        await db.commit()
+    (draft,) = result["proposals"]
+
+    resp = await client.post(
+        f"/api/v1/agent/proposals/{draft['proposal_id']}/commit",
+        json={"edits": {"amount": "66000.00"}},
+    )
+    assert resp.status_code == 200, resp.text
+    spread = resp.json()["resource"]["distribution"]
+    assert spread["months"] == 12
+    assert {float(a["amount"]) for a in spread["allocations"]} == {5500.0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "item,why",
+    [
+        (
+            {
+                "merchant": "Salary",
+                "amount": 50000,
+                "transaction_type": "income",
+                "spread_months": 3,
+            },
+            "Only an expense",
+        ),
+        (
+            {"merchant": "Laptop", "amount": 60000, "spread_from": "2026-06-01"},
+            "spread_from needs spread_months",
+        ),
+        (
+            {"merchant": "Laptop", "amount": 60000, "spread_months": 1},
+            "greater than or equal to 2",
+        ),
+    ],
+)
+async def test_a_spread_that_makes_no_sense_is_refused_with_the_reason(
+    auth_client, item: dict, why: str
+) -> None:
+    from sqlalchemy import func, select
+
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+    from app.models.agent_proposal import AgentProposal
+    from app.models.chat import ChatSession
+
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=user_id)
+        db.add(chat)
+        await db.flush()
+        result = await dispatch(
+            "propose_create_transaction",
+            {"items": [item]},
+            session=db,
+            user_id=user_id,
+            session_id=chat.id,
+        )
+        drafts = (
+            await db.execute(
+                select(func.count())
+                .select_from(AgentProposal)
+                .where(AgentProposal.user_id == user_id)
+            )
+        ).scalar_one()
+    assert result["ok"] is False
+    assert why in str(result["error"])
+    assert drafts == 0
+
+
+@pytest.mark.asyncio
+async def test_a_saved_spread_draft_is_described_as_spread(auth_client) -> None:
+    from app.agent.surfaces import _describe
+
+    line = _describe(
+        "transaction",
+        {
+            "merchant_name": "Laptop",
+            "transaction_type": "expense",
+            "amount": "60000.00",
+            "distribution": {"months": 12, "start_month": "2026-12-01"},
+        },
+    )
+    assert line == "Laptop · expense · 60000.00 · spread over 12 months"
+    plain = _describe(
+        "transaction",
+        {"merchant_name": "Chai", "transaction_type": "expense", "amount": "20.00"},
+    )
+    assert plain == "Chai · expense · 20.00"
 
 
 # --- P9 recent actions + expiry ---------------------------------------------
