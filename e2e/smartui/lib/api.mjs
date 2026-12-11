@@ -32,10 +32,11 @@ export function loadMeta() {
 
 /** One session's recorded answers: { "GET /users/me": { status, body }, ... }. */
 export class Store {
-  constructor(session) {
+  /** `fresh`: start with nothing (a recording), instead of what is on disk. */
+  constructor(session, { fresh = false } = {}) {
     this.session = session;
     this.file = path.join(FIXTURES, `${session}.json`);
-    this.data = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, "utf8")) : {};
+    this.data = !fresh && fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, "utf8")) : {};
   }
   get(key) {
     return this.data[key];
@@ -52,13 +53,16 @@ export class Store {
 /**
  * Answer a context's API requests.
  *
- * store    the session's Store, or null for a signed-out page
- * mocks    the state's mocks, applied in order to the fixture's answer
- * record   true: ask the real API and keep the answer (GET only)
- * problems an array; requests nothing could answer are pushed onto it
- * env      { now, today, timezone } handed to each mock
+ * store      the session's Store, or null for a signed-out page
+ * mocks      the state's mocks, applied in order to the fixture's answer
+ * record     null, or { api } to ask the real API at that base URL and keep
+ *            its answers (GET only). Nothing is asked of any other address.
+ * liveErrors while recording, the answers a state expects to be an error:
+ *            { "/path": [403] }. Any other error fails the recording.
+ * problems   an array; whatever could not be answered properly is pushed on
+ * env        { now, today, timezone } handed to each mock
  */
-export async function answerApi(context, { store, mocks = [], record = false, problems, env }) {
+export async function answerApi(context, { store, mocks = [], record = null, liveErrors = {}, problems, env }) {
   await context.route(`**${PREFIX}/**`, async (route) => {
     const request = route.request();
     const method = request.method();
@@ -68,14 +72,26 @@ export async function answerApi(context, { store, mocks = [], record = false, pr
     let base = null;
     if (method === "GET" && store) {
       if (record) {
+        // The web app decides where its requests go. Only the API that
+        // record.mjs checked is ever asked; anything else is refused.
+        if (!request.url().startsWith(`${record.api}/`)) {
+          problems.push(`refused ${request.url().split("?")[0]}: not the API being recorded (${record.api})`);
+          return route.abort();
+        }
         const live = await route.fetch();
-        let body = null;
+        const status = live.status();
+        let body;
         try {
           body = await live.json();
         } catch {
-          body = null;
+          problems.push(`${key} answered ${status} with a body that is not JSON`);
+          return route.abort();
         }
-        base = { status: live.status(), body };
+        if (status >= 400 && !(liveErrors[call.path] ?? []).includes(status)) {
+          problems.push(`${key} answered ${status}; a fixture must not hold a failed answer`);
+          return route.abort();
+        }
+        base = { status, body };
         store.set(key, base);
       } else {
         base = store.get(key) ?? null;
@@ -87,7 +103,7 @@ export async function answerApi(context, { store, mocks = [], record = false, pr
       const next = await mock(call, answer, env);
       if (next !== undefined) answer = next;
     }
-    if (answer === "hang") return; // never answered: the page stays loading
+    if (answer?.problem) problems.push(answer.problem);
     if (!answer) {
       problems.push(`no fixture for ${key}`);
       answer = { status: 501, body: { detail: `No fixture for ${key}` } };
@@ -119,34 +135,73 @@ export const REAL_ACCOUNT = {
   streaks_enabled: true,
 };
 
-/** An account with nothing in it: every list empty, every total zero. */
-export const empty = (call, answer) => {
+// What a brand-new account's API answers, endpoint by endpoint (read off a
+// real one). Each rule turns the fixture's answer into that. `keep` leaves an
+// answer as it is; an endpoint with no rule fails the state, so a new request
+// can't slip through `empty` still full.
+const keep = (body) => body;
+const none = () => [];
+const zeroBalance = (account) => ({ ...account, balance: "0.00" });
+const EMPTY = {
+  "/users/me": keep,
+  "/categories": keep,
+  // A new account still has its one wallet, holding nothing.
+  "/accounts": (body) => body.map(zeroBalance),
+  "/accounts/summary": (body) => ({ ...body, total_balance: "0.00", change_percentage: null, accounts: body.accounts.map(zeroBalance) }),
+  "/agent/actions/recent": none,
+  "/agent/sessions": none,
+  "/analytics/budgets": (body) => ({ ...body, items: [] }),
+  "/analytics/budgets/contributions": (body) => ({ ...body, total: 0, items: [] }),
+  "/analytics/categories": (body) => ({ ...body, total: 0, items: [] }),
+  "/analytics/daily": (body) => ({
+    ...body,
+    spend: body.spend.map(() => 0),
+    previous_spend: body.previous_spend.map(() => 0),
+    logged: body.logged.map(() => false),
+    budget: null,
+    budget_starts_on: null,
+  }),
+  "/analytics/summary": (body) => ({ ...body, income: 0, expense: 0, net: 0, transaction_count: 0 }),
+  "/analytics/trend": (body) => ({ ...body, months: body.months.map((m) => ({ ...m, income: 0, expense: 0, net: 0 })) }),
+  // (A real new account says `refreshing: true` for its first minute; the
+  // state is the settled one.)
+  "/insights": (body) => ({ ...body, items: [] }),
+  "/insights/feed": (body) => ({ ...body, items: [], age_seconds: null, refreshing: false }),
+  "/loans": none,
+  "/recurring": none,
+  "/transactions": (body) => ({ ...body, groups: [], pagination: { ...body.pagination, total_items: 0, total_pages: 1 } }),
+  "/transactions/recent": none,
+  "/voice-agent/calls": none,
+  "/voice-agent/goal": () => null,
+  "/voice-agent/stats": (body) => ({
+    ...body,
+    calls: 0,
+    answered: 0,
+    answer_rate: null,
+    avg_seconds: null,
+    items_logged: 0,
+    items_per_call: null,
+    days_logged: 0,
+    by_kind: Object.fromEntries(Object.keys(body.by_kind).map((kind) => [kind, 0])),
+  }),
+  "/voice-agent/streak": (body, env) => ({
+    ...body,
+    current: 0,
+    best: 0,
+    today_done: false,
+    days: body.days.map((day) => ({ ...day, status: day.date === env.today ? "today" : "before" })),
+  }),
+};
+
+/** An account with nothing in it: no spends, balances, budgets, goal, calls or streak. */
+export const empty = (call, answer, env) => {
   if (call.method !== "GET" || !answer) return undefined;
-  if (call.path === "/users/me" || call.path === "/categories") return undefined;
-  const j = answer.body;
-  if (call.path === "/analytics/daily") {
-    return {
-      ...answer,
-      body: {
-        ...j,
-        spend: j.spend.map(() => 0),
-        previous_spend: j.previous_spend.map(() => 0),
-        logged: j.logged.map(() => false),
-        budget: null,
-        budget_starts_on: null,
-      },
-    };
+  const rule = EMPTY[call.path];
+  if (!rule) {
+    const problem = `the empty mock has no rule for ${call.path} (add one to EMPTY in lib/api.mjs)`;
+    return { status: 501, body: { detail: problem }, problem };
   }
-  if (call.path === "/voice-agent/streak") return { ...answer, body: { ...j, current: 0, today_done: false } };
-  if (Array.isArray(j)) return { ...answer, body: [] };
-  if (j && typeof j === "object") {
-    const body = { ...j };
-    for (const k of Object.keys(body)) if (Array.isArray(body[k])) body[k] = [];
-    if ("total" in body && typeof body.total !== "object") body.total = 0;
-    if ("refreshing" in body) body.refreshing = false;
-    return { ...answer, body };
-  }
-  return undefined;
+  return { ...answer, body: rule(answer.body, env) };
 };
 
 /** Every request but the account itself fails. */

@@ -10,8 +10,12 @@
 //   phone    true: 390x844 instead of 1440x900
 //   mocks    how the fixture's answers are changed for this state (lib/api.mjs)
 //   act      what to click once the page has loaded
-//   ready    a selector that is visible when the state has been reached; the
-//            run fails if it never shows
+//   ready    a selector (or several) visible only when the state has been
+//            reached: its own words, not a container the page always has.
+//            The run fails if one never shows
+//   liveErrors  while recording only: API answers this state expects to be
+//            an error, as { "/path": [403] }. Any other error fails the
+//            recording
 //   window   true: capture the window (the state has a pop-up fixed to it).
 //            Otherwise the whole page is captured, top to bottom.
 //   modeOnly true: the page ignores themes, so it is captured once per mode
@@ -62,7 +66,7 @@ export const STATES = [
   },
 
   // --- tier 2: the states a theme change is most likely to break --------------
-  { tier: 2, name: "home-empty", path: "/app/", mocks: [empty], ready: "[data-testid=today-card]" },
+  { tier: 2, name: "home-empty", path: "/app/", mocks: [empty], ready: ["text=No transactions yet", "text=No monthly budget yet", "[data-testid=weekly-goal-empty]"] },
   { tier: 2, name: "home-error", path: "/app/", mocks: [failing], ready: "[role=alert]" },
   { tier: 2, name: "home-onboarding-1", path: "/app/", mocks: [me({ onboarded_at: null })], ready: "[data-testid=onboarding-step-1]", window: true },
   // The call marker itself has no size; its label does.
@@ -70,7 +74,7 @@ export const STATES = [
   { tier: 2, name: "home-call-settled", path: "/app/", mocks: [me(CALLED), eveningCall("completed")], ready: "[data-testid=tonight-call][data-call=settled] span" },
   { tier: 2, name: "home-call-missed", path: "/app/", mocks: [me(CALLED), eveningCall("no-answer")], ready: "[data-testid=tonight-call][data-call=missed] span" },
   { tier: 2, name: "home-call-none", path: "/app/", mocks: [me({ ...REAL_ACCOUNT, daily_call_enabled: false }), eveningCall(null)], ready: "text=No call today" },
-  { tier: 2, name: "transactions-empty", path: "/app/transactions/", mocks: [empty] },
+  { tier: 2, name: "transactions-empty", path: "/app/transactions/", mocks: [empty], ready: "text=No transactions yet" },
   { tier: 2, name: "transactions-filters", path: "/app/transactions/", act: (page) => page.getByTestId("tx-advanced-toggle").click(), ready: "[data-testid=tx-advanced-panel]" },
   {
     tier: 2,
@@ -94,7 +98,7 @@ export const STATES = [
     ready: "[data-testid=tx-delete-modal]",
     window: true,
   },
-  { tier: 2, name: "analytics-empty", path: "/app/analytics/", mocks: [empty] },
+  { tier: 2, name: "analytics-empty", path: "/app/analytics/", mocks: [empty], ready: ["text=Once you log a few transactions", "text=No active budgets for this month yet"] },
   {
     tier: 2,
     name: "analytics-budget-open",
@@ -106,9 +110,9 @@ export const STATES = [
     },
     ready: "[data-testid=budget-contribution]",
   },
-  { tier: 2, name: "calls-empty", path: "/app/calls/", mocks: [empty] },
-  { tier: 2, name: "loans-empty", path: "/app/loans/", mocks: [empty] },
-  { tier: 2, name: "recurring-empty", path: "/app/recurring/", mocks: [empty] },
+  { tier: 2, name: "calls-empty", path: "/app/calls/", mocks: [empty], ready: "text=No calls yet" },
+  { tier: 2, name: "loans-empty", path: "/app/loans/", mocks: [empty], ready: "text=No loans or cards yet" },
+  { tier: 2, name: "recurring-empty", path: "/app/recurring/", mocks: [empty], ready: "text=No recurring rules yet" },
   { tier: 2, name: "loans-form", path: "/app/loans/", act: (page) => page.getByTestId("loan-add").click(), ready: "[data-testid=loan-form]" },
   { tier: 2, name: "recurring-form", path: "/app/recurring/", act: (page) => page.getByTestId("recurring-add").click(), ready: "[data-testid=recurring-form]" },
   { tier: 2, name: "settings-real-account", path: "/app/settings/", mocks: [me(REAL_ACCOUNT)], ready: "text=/call me now/i" },
@@ -117,10 +121,18 @@ export const STATES = [
     name: "voice-listening",
     path: "/app/",
     act: (page) => page.locator("aside").getByRole("button", { name: /ask fivo/i }).click(),
-    ready: "[data-testid=voice-modal]",
+    // The pop-up opens on "Ready / Starting..." and only then starts listening.
+    ready: "[data-testid=voice-headline]:text-is('Listening...')",
     window: true,
   },
-  { tier: 2, name: "notifications-open", path: "/app/", act: (page) => page.getByTestId("topnav-notifications").click(), ready: "[data-testid=notifications-popover]", window: true },
+  {
+    tier: 2,
+    name: "notifications-open",
+    path: "/app/",
+    act: (page) => page.getByTestId("topnav-notifications").click(),
+    ready: "[data-testid=notifications-popover]:has-text('all caught up')",
+    window: true,
+  },
   {
     tier: 2,
     name: "login-error",

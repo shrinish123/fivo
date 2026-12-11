@@ -12,15 +12,17 @@ export const dateIn = (instant, timezone) => new Intl.DateTimeFormat("en-CA", { 
  * jobs      from plan() in states.mjs
  * meta      { now, timezone } the clock is frozen at
  * tokens    { demo, lender }: what goes in localStorage for each session
- * record    true: ask the real API and write the answers to fixtures/
+ * record    null, or { api }: ask the real API there and keep its answers in
+ *           the returned stores (the caller scrubs and saves them)
  * snapshot  async (page, name, options) => void, or null to take none
  * shots     a folder for local PNGs of what was captured, or null
  * dom       a folder for the captured HTML, or null (two runs should match)
  */
-export async function run(jobs, { base, meta, tokens, record = false, snapshot = null, shots = null, dom = null, parallel = 4 }) {
+export async function run(jobs, { base, meta, tokens, record = null, snapshot = null, shots = null, dom = null, parallel = 4 }) {
   const now = new Date(meta.now);
   const env = { now, timezone: meta.timezone, today: dateIn(now, meta.timezone) };
-  const stores = { demo: new Store("demo"), lender: new Store("lender") };
+  const fresh = Boolean(record);
+  const stores = { demo: new Store("demo", { fresh }), lender: new Store("lender", { fresh }) };
   const browser = await launch();
   const queue = [...jobs];
   const failed = [];
@@ -46,7 +48,7 @@ export async function run(jobs, { base, meta, tokens, record = false, snapshot =
           return route.abort();
         },
       );
-      await answerApi(context, { store: session === "none" ? null : stores[session], mocks: state.mocks, record, problems, env });
+      await answerApi(context, { store: session === "none" ? null : stores[session], mocks: state.mocks, record, liveErrors: state.liveErrors, problems, env });
       const page = await context.newPage();
       page.on("pageerror", (error) => problems.push(`page error: ${String(error).slice(0, 200)}`));
 
@@ -56,7 +58,7 @@ export async function run(jobs, { base, meta, tokens, record = false, snapshot =
         await state.act(page);
       }
       await settle(page, { ready: state.ready });
-      await hold(page);
+      await hold(page, { year: env.today.slice(0, 4) });
       if (problems.length) throw new Error(problems.join("; "));
 
       const size = state.phone ? PHONE : DESKTOP;
@@ -85,6 +87,5 @@ export async function run(jobs, { base, meta, tokens, record = false, snapshot =
     }),
   );
   await browser.close();
-  if (record) for (const store of Object.values(stores)) store.save();
   return { failed, stores };
 }
