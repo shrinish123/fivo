@@ -41,6 +41,8 @@ const LIVE = new Set(["pending", "dialing", "initiated", "queued", "ringing", "i
 // How often to ask again: while a call is on, and while one is expected.
 const POLL_LIVE_MS = 15_000;
 const POLL_DUE_MS = 60_000;
+// A missed call may be rung again up to an hour later; stop looking at 11 pm.
+const RETRY_UNTIL = 23 * 60;
 // Spend labels: 12px type is about this wide per character, up to a cap.
 const LABEL_CHAR = 6.6;
 const LABEL_MAX = 168;
@@ -145,7 +147,9 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
   const today = todayInZone(tz);
   const now = minutesInZone(new Date(), tz);
 
-  const daily = useApi(() => getDailySpend(), [refreshKey, poll]);
+  // Every request also runs again when the day changes (`today`), so a
+  // card left open past midnight moves to the new day as a whole.
+  const daily = useApi(() => getDailySpend(), [refreshKey, poll, today]);
   // Today's expenses by date. (Not a slice of the recent list: income, a
   // busy day or future-dated entries would push some of today's out of it.)
   const listed = useApi(
@@ -161,8 +165,9 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
       }),
     [refreshKey, poll, today],
   );
-  const streak = useApi(() => (streaksOn ? getStreak() : Promise.resolve(null)), [refreshKey, streaksOn]);
-  const calls = useApi(() => listVoiceCalls(), [refreshKey, poll]);
+  // With `poll`: a call that settles is what makes today count in the streak.
+  const streak = useApi(() => (streaksOn ? getStreak() : Promise.resolve(null)), [refreshKey, poll, today, streaksOn]);
+  const calls = useApi(() => listVoiceCalls(), [refreshKey, poll, today]);
 
   // Today's daily calls, newest first.
   const dailies = (calls.data ?? [])
@@ -173,11 +178,18 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
     : { kind: calls.error ? "unknown" : "checking" };
 
   // While a call is on, or one is expected any minute, keep asking: the
-  // card should settle (and show what was logged) without a reload.
+  // card should settle (and show what was logged) without a reload. A
+  // missed call counts as expected while Fivo may still ring again
+  // (Settings → Missed calls), until that retry shows up or the evening ends.
+  const retryToCome =
+    call.kind === "missed" &&
+    !!user?.call_retry_enabled &&
+    !dailies.some((c) => c.trigger === "retry") &&
+    now < RETRY_UNTIL;
   const watch =
     call.kind === "calling"
       ? POLL_LIVE_MS
-      : call.kind === "due" && now >= call.at - 5 && now < call.at + DIAL_WINDOW
+      : (call.kind === "due" && now >= call.at - 5 && now < call.at + DIAL_WINDOW) || retryToCome
         ? POLL_DUE_MS
         : 0;
   useEffect(() => {

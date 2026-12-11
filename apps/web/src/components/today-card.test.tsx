@@ -171,6 +171,28 @@ describe("TodayCard", () => {
     ]);
   });
 
+  it("past midnight, moves to the new day as a whole", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    show("2026-12-10T18:29:30Z"); // 11:59:30 pm on the 10th in India
+    expect(await screen.findByTestId("today-spent")).toHaveTextContent("₹65");
+    const before = {
+      daily: vi.mocked(getDailySpend).mock.calls.length,
+      streak: vi.mocked(getStreak).mock.calls.length,
+      calls: vi.mocked(listVoiceCalls).mock.calls.length,
+    };
+    // The 11th: nothing spent yet.
+    vi.mocked(getDailySpend).mockResolvedValue({ ...DEC, today: "2026-12-11" });
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(await screen.findByText("₹0")).toBeInTheDocument();
+    expect(vi.mocked(getDailySpend).mock.calls.length).toBeGreaterThan(before.daily);
+    expect(vi.mocked(getStreak).mock.calls.length).toBeGreaterThan(before.streak);
+    expect(vi.mocked(listVoiceCalls).mock.calls.length).toBeGreaterThan(before.calls);
+    expect(listTransactions).toHaveBeenLastCalledWith(expect.objectContaining({ date_from: "2026-12-11" }));
+  });
+
   it("draws spends saved in the same minute as one mark that names them all", async () => {
     // Said to the agent in one sentence at 7:05 pm.
     const auto = spend("x", "Auto", 80, "2026-12-10T13:35:00Z");
@@ -405,6 +427,38 @@ describe("TodayCard", () => {
         vi.advanceTimersByTime(15_000);
       });
       expect(await screen.findByText("Settled at 8:42 pm · 3 logged on the call")).toBeInTheDocument();
+      // The streak is asked again too: the call is what makes today count.
+      expect(vi.mocked(getStreak).mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it("after a missed call, keeps looking while Fivo may ring again", async () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      user = { ...USER, call_retry_enabled: true };
+      const missed = { ...SETTLED, id: "call-2", status: "no-answer", duration_seconds: null, expense_count: 0 } as VoiceCallResponse;
+      show("2026-12-10T15:20:00Z", { calls: [missed] }); // 8:50 pm
+      expect(await screen.findByText("Missed tonight's call")).toBeInTheDocument();
+
+      // The retry rings and is answered.
+      const retry = { ...SETTLED, id: "call-3", trigger: "retry", created_at: "2026-12-10T15:30:00Z", expense_count: 2 } as VoiceCallResponse;
+      vi.mocked(listVoiceCalls).mockResolvedValue([retry, missed]);
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(await screen.findByText("Settled at 9:02 pm · 2 logged on the call")).toBeInTheDocument();
+    });
+
+    it("after a missed call with ringing again off, stops asking", async () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      const missed = { ...SETTLED, id: "call-2", status: "no-answer", duration_seconds: null } as VoiceCallResponse;
+      show("2026-12-10T15:20:00Z", { calls: [missed] });
+      expect(await screen.findByText("Missed tonight's call")).toBeInTheDocument();
+      const asked = vi.mocked(listVoiceCalls).mock.calls.length;
+      await act(async () => {
+        vi.advanceTimersByTime(3 * 60_000);
+      });
+      expect(vi.mocked(listVoiceCalls).mock.calls.length).toBe(asked);
     });
 
     it("names what was said on the call under the strip, not on the day's line", async () => {
