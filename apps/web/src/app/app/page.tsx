@@ -58,8 +58,10 @@ export default function DashboardHome() {
 
       <TodayCard refreshKey={refreshTick} />
 
-      {/* The month at a glance, and what Fivo noticed about it, side by side */}
-      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+      {/* The month at a glance, and what Fivo noticed about it, side by side.
+          With nothing noticed the insights card renders nothing, and the
+          month takes the whole row. */}
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">
         <MonthSummaryCard
           refreshKey={refreshTick}
           balance={{ value: summary.data?.total_balance ?? null, loading: summary.loading }}
