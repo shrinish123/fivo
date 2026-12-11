@@ -202,6 +202,9 @@ export function TodayCard({ refreshKey, onStale }: Props) {
   const behind = today !== clockDay;
   // Today's expenses by date. (Not a slice of the recent list: income, a
   // busy day or future-dated entries would push some of today's out of it.)
+  // The answer carries the day it was asked for: when the day rolls over,
+  // the previous day's list is still in hand for a moment and must not be
+  // read as today's.
   const listed = useApi(
     () =>
       listTransactions({
@@ -212,7 +215,7 @@ export function TodayCard({ refreshKey, onStale }: Props) {
         status: "completed",
         per_page: 100,
         group_by: "date",
-      }),
+      }).then((list) => ({ day: today, list })),
     [refreshKey, today],
   );
   const streak = useApi(() => (streaksOn ? getStreak() : Promise.resolve(null)), [refreshKey, streaksOn]);
@@ -295,7 +298,8 @@ export function TodayCard({ refreshKey, onStale }: Props) {
   const daysLeft = days - todayIdx;
   const perDay = data.budget != null ? Math.max(0, data.budget - spentMonth) / daysLeft : null;
 
-  const todays = (listed.data?.groups ?? [])
+  const list = listed.data?.day === today ? listed.data.list : null;
+  const todays = (list?.groups ?? [])
     .flatMap((g) => g.transactions)
     .filter(
       (t) =>
@@ -323,13 +327,13 @@ export function TodayCard({ refreshKey, onStale }: Props) {
   // instead of leaving a total with nothing under it.
   //
   // The share is the headline less the listed spends, two separate answers,
-  // so it is only worked out when both are fresh, neither failed, and the
-  // list is whole (it stops at 100 rows). Until then the last settled figure
+  // so it is only worked out when both are fresh and for this day, neither
+  // failed, and the list is whole (it stops at 100 rows). Until then the last settled figure
   // stays, as the rest of the card's figures do.
   const drawn = todays.reduce((sum, t) => sum + t.amount, 0);
-  const rows = (listed.data?.groups ?? []).reduce((n, g) => n + g.transactions.length, 0);
-  const wholeList = !!listed.data && (listed.data.pagination?.total_items ?? rows) <= rows;
-  const settled = !!listed.data && !listed.loading && !daily.loading && !listed.error && !daily.error;
+  const rows = (list?.groups ?? []).reduce((n, g) => n + g.transactions.length, 0);
+  const wholeList = !!list && (list.pagination?.total_items ?? rows) <= rows;
+  const settled = !!list && !listed.loading && !daily.loading && !listed.error && !daily.error;
   const share = !today.endsWith("-01")
     ? 0
     : !settled
