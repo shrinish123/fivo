@@ -303,6 +303,39 @@ describe("TodayCard", () => {
     expect(screen.queryByTestId("today-spread")).not.toBeInTheDocument();
   });
 
+  it("at the turn of the month, doesn't read the last day's list as the 1st's", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const nov: DailySpendResponse = {
+      ...DEC,
+      month: "2026-11",
+      today: "2026-11-30",
+      spend: Array.from({ length: 30 }, (_, i) => (i === 29 ? 65 : 0)),
+    };
+    const tea = spend("t", "Tea", 65, "2026-11-30T04:00:00Z");
+    show("2026-11-30T18:29:30Z", { data: nov, spends: [tea] }); // 11:59:30 pm on 30 November
+    expect(await screen.findByRole("button", { name: "Tea ₹65 at 9:30 am" })).toBeInTheDocument();
+
+    // 1 December: a ₹5,000 spread share and a ₹250 lunch are in the headline;
+    // the new day's list can't be fetched.
+    vi.mocked(getDailySpend).mockResolvedValue({
+      ...DEC,
+      today: "2026-12-01",
+      spend: Array.from({ length: 31 }, (_, i) => (i === 0 ? 5250 : 0)),
+    });
+    vi.mocked(listTransactions).mockRejectedValue(new Error("down"));
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(await screen.findByText("₹5,250")).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Nothing is claimed from yesterday's list: no line, and no dots from the 30th.
+    expect(screen.queryByTestId("today-spread")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Tea/ })).not.toBeInTheDocument();
+  });
+
   it("says nothing about spread purchases on an ordinary day", async () => {
     show(AFTERNOON); // chai 25 + lunch 40 = the 65 in the headline
     await screen.findByRole("button", { name: "Chai ₹25 at 9 am" });
