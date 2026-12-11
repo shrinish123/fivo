@@ -45,6 +45,7 @@ const POLL_DUE_MS = 60_000;
 // looking for that retry.
 const RETRYABLE = new Set(["no-answer", "busy", "failed"]);
 const RETRY_UNTIL = 23 * 60;
+const RETRY_MARGIN = 10;
 // After midnight, how many times to ask for the new day before giving up.
 const NEW_DAY_TRIES = 5;
 // Spend labels: 12px type is about this wide per character, up to a cap.
@@ -98,7 +99,10 @@ function tonightsCall(
   now: number,
   tz: string | undefined,
 ): Call {
-  const live = dailies.find((c) => LIVE.has(c.status));
+  // A phone call that is ringing or on the line. Not a browser call: one
+  // the browser never joined stays "pending" on the server for a while,
+  // and no phone is ringing.
+  const live = dailies.find((c) => LIVE.has(c.status) && c.trigger !== "web");
   if (live) return { kind: "calling", at: minutesInZone(live.created_at, tz) };
 
   const callAt = minutesOf(user?.daily_call_time) ?? DEFAULT_CALL;
@@ -144,7 +148,9 @@ function missedCall(
   return {
     kind: "missed",
     at,
-    retryBy: willRetry ? Math.min(at + (user?.call_retry_minutes ?? 30) + 5, RETRY_UNTIL) : null,
+    // The scheduler counts the minutes from when the call ended (which can
+    // be a few minutes after it started) and ticks once a minute: allow for both.
+    retryBy: willRetry ? Math.min(at + (user?.call_retry_minutes ?? 30) + RETRY_MARGIN, RETRY_UNTIL) : null,
   };
 }
 

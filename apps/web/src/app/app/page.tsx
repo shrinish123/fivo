@@ -86,9 +86,11 @@ export default function DashboardHome() {
               View all
             </Link>
           </div>
-          {recent.loading ? (
+          {/* Home refreshes itself (a call settling, the tab coming back): the
+              list stays up while it re-loads, and if a refresh fails. */}
+          {recent.loading && !recent.data ? (
             <p className="ui-meta px-4 py-6">Loading…</p>
-          ) : recent.error ? (
+          ) : recent.error && !recent.data ? (
             <p className="px-4 py-6 text-[13px] text-error">{recent.error}</p>
           ) : !recent.data || recent.data.length === 0 ? (
             <div className="px-4 py-10 text-center">

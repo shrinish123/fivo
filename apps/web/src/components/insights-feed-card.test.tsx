@@ -100,6 +100,33 @@ describe("InsightsFeedCard", () => {
     expect(feed).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the insights up while Home refreshes, and when that refresh fails", async () => {
+    const NEWER = { ...INSIGHT, id: "00000000-0000-0000-0000-000000000009", title: "Dining is up this week" };
+    let land: (v: unknown) => void = () => {};
+    feed
+      .mockResolvedValueOnce({ items: [INSIGHT], age_seconds: 10, refreshing: false } as never)
+      .mockReturnValueOnce(new Promise((resolve) => (land = resolve)) as never)
+      .mockRejectedValueOnce(new Error("network"));
+
+    const view = render(<InsightsFeedCard refreshKey={0} />);
+    await settle();
+    expect(screen.getByText(INSIGHT.title)).toBeInTheDocument();
+
+    // A refresh is on its way: no "Loading…", the last insights stay.
+    view.rerender(<InsightsFeedCard refreshKey={1} />);
+    await settle();
+    expect(screen.getByText(INSIGHT.title)).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).toBeNull();
+
+    await act(async () => land({ items: [NEWER], age_seconds: 0, refreshing: false }));
+    expect(screen.getByText(NEWER.title)).toBeInTheDocument();
+
+    // The next refresh fails: what was showing stays.
+    view.rerender(<InsightsFeedCard refreshKey={2} />);
+    await settle();
+    expect(screen.getByText(NEWER.title)).toBeInTheDocument();
+  });
+
   it("stays off the page when the very first ask fails", async () => {
     feed.mockRejectedValue(new Error("network"));
 

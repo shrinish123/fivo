@@ -55,6 +55,16 @@ describe("NextDuesCard", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("keeps what's due on screen when a refresh fails", async () => {
+    vi.mocked(listLoans).mockResolvedValueOnce([base]).mockRejectedValueOnce(new Error("network"));
+    const view = render(<NextDuesCard refreshKey={0} />);
+    expect(await screen.findByTestId("next-dues")).toHaveTextContent("Due tomorrow");
+    view.rerender(<NextDuesCard refreshKey={1} />);
+    await waitFor(() => expect(listLoans).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("next-dues")).toHaveTextContent("Due tomorrow");
+  });
+
   it("lists what's due and marks it paid", async () => {
     vi.mocked(listLoans).mockResolvedValue([base]);
     vi.mocked(payLoan).mockResolvedValue({ ...base, status: "upcoming", days_until_due: 8 });
