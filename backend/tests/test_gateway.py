@@ -440,12 +440,9 @@ def test_fivo_catalogue_is_valid() -> None:
     from app.gateway.catalogue import CATALOGUE
 
     CATALOGUE.validate()
-    assert [t.id for t in CATALOGUE.order("chat.agent", date(2026, 12, 5))][
-        0
-    ] == "anthropic/haiku-5-5"
-    assert [t.id for t in CATALOGUE.order("chat.agent", date(2026, 12, 11))][
-        -1
-    ] == "anthropic/haiku-5-5"
+    # Haiku leads chat and calls on any day: the plan's API credit pays for it.
+    for route in ("chat.agent", "voice.agent"):
+        assert CATALOGUE.order(route, date(2027, 1, 20))[0].id == "anthropic/haiku-5-5"
 
 
 # --- Fivo wiring: ledger, admin view, the agent on the gateway -----------------------
