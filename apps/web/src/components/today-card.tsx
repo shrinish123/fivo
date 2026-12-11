@@ -41,8 +41,12 @@ const LIVE = new Set(["pending", "dialing", "initiated", "queued", "ringing", "i
 // How often to ask again: while a call is on, and while one is expected.
 const POLL_LIVE_MS = 15_000;
 const POLL_DUE_MS = 60_000;
-// A missed call may be rung again up to an hour later; stop looking at 11 pm.
+// What the scheduler rings again for (RETRY_ON), and the latest it is worth
+// looking for that retry.
+const RETRYABLE = new Set(["no-answer", "busy", "failed"]);
 const RETRY_UNTIL = 23 * 60;
+// After midnight, how many times to ask for the new day before giving up.
+const NEW_DAY_TRIES = 5;
 // Spend labels: 12px type is about this wide per character, up to a cap.
 const LABEL_CHAR = 6.6;
 const LABEL_MAX = 168;
@@ -58,8 +62,9 @@ type Call =
   | { kind: "due"; at: number }
   // Being placed, ringing, or on the line right now.
   | { kind: "calling"; at: number }
-  // Fivo rang today and the call didn't go through.
-  | { kind: "missed"; at: number }
+  // Fivo rang today and the call didn't go through. `retryBy`: until when
+  // Fivo may still ring again, if it will.
+  | { kind: "missed"; at: number; retryBy: number | null }
   // The demo has no phone calls: the node shows where one would be.
   | { kind: "demo"; at: number }
   // Calls are off, or today isn't a call day.
@@ -113,7 +118,7 @@ function tonightsCall(
           at: minutesInZone(new Date(startOf(last) + (last.duration_seconds ?? 0) * 1000), tz),
           logged: last.expense_count ?? 0,
         }
-      : { kind: "missed", at: minutesInZone(last.created_at, tz) };
+      : missedCall(last, dailies, user, tz);
   }
   if (user?.is_demo) return { kind: "demo", at: callAt };
   // Expected, never rung, and past the window: it didn't happen.
@@ -121,35 +126,67 @@ function tonightsCall(
   return { kind: "none" };
 }
 
-export function TodayCard({ refreshKey }: { refreshKey: number }) {
+/** A missed evening call, and whether Fivo will ring again: only for the
+ *  outcomes the scheduler retries, with daily calls and "ring again" on,
+ *  within the minutes the user chose, and not once a retry exists. */
+function missedCall(
+  missed: VoiceCallResponse,
+  dailies: VoiceCallResponse[],
+  user: UserResponse | null,
+  tz: string | undefined,
+): Call {
+  const at = minutesInZone(missed.created_at, tz);
+  const willRetry =
+    !!user?.call_retry_enabled &&
+    !!user?.daily_call_enabled &&
+    RETRYABLE.has(missed.status) &&
+    !dailies.some((c) => c.trigger === "retry");
+  return {
+    kind: "missed",
+    at,
+    retryBy: willRetry ? Math.min(at + (user?.call_retry_minutes ?? 30) + 5, RETRY_UNTIL) : null,
+  };
+}
+
+interface Props {
+  refreshKey: number;
+  /** Ask the page to re-fetch everything (this card included, through a new
+   *  `refreshKey`): a call settled, the tab came back, the day rolled over.
+   *  Pass a stable function. */
+  onStale?: () => void;
+}
+
+export function TodayCard({ refreshKey, onStale }: Props) {
   const { user } = useUser();
   const tz = user?.timezone || undefined;
   // Settings → Streak. Off: no request, nothing shown.
   const streaksOn = user ? (user.streaks_enabled ?? true) : false;
 
-  // The strip is a clock: redraw each minute, and ask again when the tab
-  // comes back into view (`poll` re-runs the requests).
+  // The strip is a clock: redraw each minute, and ask for fresh data when
+  // the tab comes back into view.
   const [, setMinute] = useState(0);
-  const [poll, setPoll] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setMinute((m) => m + 1), 60_000);
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
       setMinute((m) => m + 1);
-      setPoll((p) => p + 1);
+      onStale?.();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
-  const today = todayInZone(tz);
+  }, [onStale]);
+  const clockDay = todayInZone(tz);
   const now = minutesInZone(new Date(), tz);
 
-  // Every request also runs again when the day changes (`today`), so a
-  // card left open past midnight moves to the new day as a whole.
-  const daily = useApi(() => getDailySpend(), [refreshKey, poll, today]);
+  const daily = useApi(() => getDailySpend(), [refreshKey]);
+  // The card is on one day throughout: the server's, once it has answered.
+  // If the clock's day is ahead (midnight passed and the new day's figures
+  // aren't in yet), the strip stays on the same day as the headline.
+  const today = daily.data?.today || clockDay;
+  const behind = today !== clockDay;
   // Today's expenses by date. (Not a slice of the recent list: income, a
   // busy day or future-dated entries would push some of today's out of it.)
   const listed = useApi(
@@ -163,11 +200,10 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
         per_page: 100,
         group_by: "date",
       }),
-    [refreshKey, poll, today],
+    [refreshKey, today],
   );
-  // With `poll`: a call that settles is what makes today count in the streak.
-  const streak = useApi(() => (streaksOn ? getStreak() : Promise.resolve(null)), [refreshKey, poll, today, streaksOn]);
-  const calls = useApi(() => listVoiceCalls(), [refreshKey, poll, today]);
+  const streak = useApi(() => (streaksOn ? getStreak() : Promise.resolve(null)), [refreshKey, streaksOn]);
+  const calls = useApi(() => listVoiceCalls(), [refreshKey]);
 
   // Today's daily calls, newest first.
   const dailies = (calls.data ?? [])
@@ -177,26 +213,37 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
     ? tonightsCall(dailies, user, today, now, tz)
     : { kind: calls.error ? "unknown" : "checking" };
 
-  // While a call is on, or one is expected any minute, keep asking: the
-  // card should settle (and show what was logged) without a reload. A
-  // missed call counts as expected while Fivo may still ring again
-  // (Settings → Missed calls), until that retry shows up or the evening ends.
-  const retryToCome =
-    call.kind === "missed" &&
-    !!user?.call_retry_enabled &&
-    !dailies.some((c) => c.trigger === "retry") &&
-    now < RETRY_UNTIL;
+  // While a call is on, or one is expected any minute (the evening call,
+  // or a retry after a miss), keep asking, so the page settles and shows
+  // what was logged without a reload. Not while the tab is hidden.
   const watch =
     call.kind === "calling"
       ? POLL_LIVE_MS
-      : (call.kind === "due" && now >= call.at - 5 && now < call.at + DIAL_WINDOW) || retryToCome
+      : (call.kind === "due" && now >= call.at - 5 && now < call.at + DIAL_WINDOW) ||
+          (call.kind === "missed" && call.retryBy != null && now < call.retryBy)
         ? POLL_DUE_MS
         : 0;
   useEffect(() => {
-    if (!watch) return;
-    const id = setInterval(() => setPoll((p) => p + 1), watch);
+    if (!watch || !onStale) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") onStale();
+    }, watch);
     return () => clearInterval(id);
-  }, [watch]);
+  }, [watch, onStale]);
+
+  // The day rolled over: ask for the new day at once, then each minute for
+  // a while in case that request fails (a laptop waking before its network).
+  useEffect(() => {
+    if (!behind || !onStale) return;
+    onStale();
+    let tries = 1;
+    const id = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (++tries > NEW_DAY_TRIES) return clearInterval(id);
+      onStale();
+    }, POLL_DUE_MS);
+    return () => clearInterval(id);
+  }, [behind, onStale]);
 
   const data = daily.data;
   const currency = data?.currency ?? user?.preferred_currency ?? "INR";
