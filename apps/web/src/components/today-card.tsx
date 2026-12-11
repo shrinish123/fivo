@@ -41,6 +41,9 @@ const LIVE = new Set(["pending", "dialing", "initiated", "queued", "ringing", "i
 // How often to ask again: while a call is on, and while one is expected.
 const POLL_LIVE_MS = 15_000;
 const POLL_DUE_MS = 60_000;
+// How long an unfinished browser call is watched (the server gives up on
+// one the browser never joined after 15 minutes).
+const WEB_CALL_WATCH_MS = 20 * 60_000;
 // What the scheduler rings again for (RETRY_ON), and the latest it is worth
 // looking for that retry.
 const RETRYABLE = new Set(["no-answer", "busy", "failed"]);
@@ -219,11 +222,19 @@ export function TodayCard({ refreshKey, onStale }: Props) {
     ? tonightsCall(dailies, user, today, now, tz)
     : { kind: calls.error ? "unknown" : "checking" };
 
+  // A browser call that hasn't been reported as finished yet. It isn't
+  // "Fivo is calling" (no phone rings, and one the browser never joined
+  // stays like this for a while), but it is worth watching for a few
+  // minutes: when it does finish, the day settles.
+  const browserCallOpen = dailies.some(
+    (c) => c.trigger === "web" && LIVE.has(c.status) && Date.now() - startOf(c) < WEB_CALL_WATCH_MS,
+  );
+
   // While a call is on, or one is expected any minute (the evening call,
   // or a retry after a miss), keep asking, so the page settles and shows
   // what was logged without a reload. Not while the tab is hidden.
   const watch =
-    call.kind === "calling"
+    call.kind === "calling" || browserCallOpen
       ? POLL_LIVE_MS
       : (call.kind === "due" && now >= call.at - 5 && now < call.at + DIAL_WINDOW) ||
           (call.kind === "missed" && call.retryBy != null && now < call.retryBy)
@@ -302,6 +313,13 @@ export function TodayCard({ refreshKey, onStale }: Props) {
     return windows.some((w) => w.id === t.voice_call_id && at >= w.from && at <= w.to);
   };
 
+  // "Spent today" also holds this month's share of purchases spread over
+  // months (the server dates each share on the 1st). They aren't spends of
+  // today, so the strip doesn't draw them: say so instead of leaving a
+  // total with nothing under it. Only once both answers are in.
+  const drawn = todays.reduce((sum, t) => sum + t.amount, 0);
+  const spreadShare = listed.data && !listed.loading && !daily.loading ? Math.round(spentToday - drawn) : 0;
+
   return (
     <section data-testid="today-card" className="ui-panel hero-card mb-6 overflow-hidden">
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-5 pt-5">
@@ -339,6 +357,7 @@ export function TodayCard({ refreshKey, onStale }: Props) {
       <TonightStrip
         spends={todays.filter((t) => !saidOnCall(t))}
         onCall={todays.filter(saidOnCall)}
+        spreadShare={spreadShare > 0 ? spreadShare : 0}
         call={call}
         now={now}
         tz={tz}
@@ -359,6 +378,7 @@ interface Mark {
 function TonightStrip({
   spends,
   onCall,
+  spreadShare,
   call,
   now,
   tz,
@@ -368,6 +388,8 @@ function TonightStrip({
   spends: TransactionResponse[];
   /** Spends logged on a call: named under the strip. */
   onCall: TransactionResponse[];
+  /** The part of "Spent today" that is a share of purchases spread over months. */
+  spreadShare: number;
   call: Call;
   /** Minutes since midnight, on the user's clock. */
   now: number;
@@ -597,6 +619,12 @@ function TonightStrip({
             </span>
           ))}
           {onCall.length > MAX_NAMED && ` and ${onCall.length - MAX_NAMED} more`}
+        </p>
+      )}
+      {spreadShare > 0 && (
+        <p className="mt-3 text-[12px] text-on-surface-variant" data-testid="today-spread">
+          Today includes <span className="text-on-surface">{whole(spreadShare)}</span> for purchases spread over
+          months
         </p>
       )}
     </div>

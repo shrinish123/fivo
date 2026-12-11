@@ -88,7 +88,9 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
   // until the next one lands, so the card doesn't blink or come and go.
   const loading = data === null;
   const items = data?.items ?? [];
-  const refreshing = data?.key === requestKey ? data.refreshing : false;
+  // Carried over too: while the first insights are being written there are
+  // no items, and "more is coming" is all that keeps the card on the page.
+  const refreshing = data?.refreshing ?? false;
 
   useEffect(() => {
     let alive = true;

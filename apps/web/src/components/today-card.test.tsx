@@ -250,6 +250,22 @@ describe("TodayCard", () => {
     visibility.mockRestore();
   });
 
+  it("on the 1st, says how much of today is a share of purchases spread over months", async () => {
+    // Nothing spent yet on 1 December; a laptop bought in November is spread over the year.
+    const first = { ...DEC, today: "2026-12-01", spend: Array.from({ length: 31 }, (_, i) => (i === 0 ? 5000 : 0)) };
+    show("2026-12-01T03:00:00Z", { data: first, spends: [] });
+    expect(await screen.findByTestId("today-spent")).toHaveTextContent("₹5,000");
+    expect(await screen.findByTestId("today-spread")).toHaveTextContent(
+      "Today includes ₹5,000 for purchases spread over months",
+    );
+  });
+
+  it("says nothing about spread purchases on an ordinary day", async () => {
+    show(AFTERNOON); // chai 25 + lunch 40 = the 65 in the headline
+    await screen.findByRole("button", { name: "Chai ₹25 at 9 am" });
+    expect(screen.queryByTestId("today-spread")).not.toBeInTheDocument();
+  });
+
   it("draws spends saved in the same minute as one mark that names them all", async () => {
     // Said to the agent in one sentence at 7:05 pm.
     const auto = spend("x", "Auto", 80, "2026-12-10T13:35:00Z");
@@ -454,6 +470,37 @@ describe("TodayCard", () => {
       expect(await screen.findByText("Fivo calls at 8:30 pm")).toBeInTheDocument();
       expect(screen.queryByText("Fivo is calling now")).not.toBeInTheDocument();
       expect(container.querySelector(".voice-pulse")).not.toBeNull(); // the due call's own ring
+    });
+
+    it("watches a browser call that just ended until it is reported finished, then settles", async () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      user = { ...USER, is_demo: true, daily_call_enabled: false, daily_call_time: null };
+      // Started two minutes ago in the browser; the server hasn't heard that it ended.
+      const open = { ...SETTLED, id: "call-w", trigger: "web", status: "in-progress", created_at: "2026-12-10T16:28:00Z", duration_seconds: null } as VoiceCallResponse;
+      show(NIGHT, { calls: [open] });
+      expect(await screen.findByText("Fivo would call at 8:30 pm · off in the demo")).toBeInTheDocument();
+
+      vi.mocked(listVoiceCalls).mockResolvedValue([{ ...open, status: "completed", duration_seconds: 120, expense_count: 2 }]);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(await screen.findByText("Settled at 10 pm · 2 logged on the call")).toBeInTheDocument();
+    });
+
+    it("stops watching a browser call that never connected", async () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      // Still "pending" 25 minutes after it was started.
+      const stuck = { ...SETTLED, id: "call-w", trigger: "web", status: "pending", created_at: "2026-12-10T10:05:00Z", duration_seconds: null } as VoiceCallResponse;
+      user = { ...USER, daily_call_enabled: false };
+      show(AFTERNOON, { calls: [stuck] });
+      expect(await screen.findByText("No call today")).toBeInTheDocument();
+      const asked = vi.mocked(listVoiceCalls).mock.calls.length;
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(vi.mocked(listVoiceCalls).mock.calls.length).toBe(asked);
     });
 
     it("the evening call ringing outranks an earlier finished call", async () => {
