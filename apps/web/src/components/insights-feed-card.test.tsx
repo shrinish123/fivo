@@ -120,7 +120,7 @@ describe("InsightsFeedCard", () => {
 });
 
 describe("InsightsFeedCard rows", () => {
-  it("shows the tone, the amount and a share of spending at a glance", async () => {
+  it("shows the tone and the amount at a glance", async () => {
     feed.mockResolvedValue({
       items: [
         {
@@ -151,7 +151,8 @@ describe("InsightsFeedCard rows", () => {
     expect(housing.dataset.tone).toBe("watch");
     expect(food.dataset.tone).toBe("good");
     expect(screen.getAllByTestId("insight-amount").map((e) => e.textContent)).toEqual(["₹15,000", "₹2,759"]);
-    expect(screen.getByTestId("insight-share")).toHaveTextContent("63% of spending");
+    // No share bar: the writer's percentage doesn't always match its own sentence.
+    expect(screen.queryByTestId("insight-share")).not.toBeInTheDocument();
     expect(housing).toHaveTextContent("Housing accounts for ₹15,000 (63% of total spending).");
     expect(food).toHaveTextContent("Only ₹3,241 spent versus ₹6,000.");
   });

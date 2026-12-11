@@ -154,8 +154,7 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
 }
 
 /** One insight: a tinted icon tile for its tone, the title with its key
- *  amount beside it, a bar when it is a share of spending, and the detail
- *  in two lines at most. Colour goes on the tile, the figure's backing and
+ *  amount beside it, and the detail in two lines at most. Colour goes on the tile, the figure's backing and
  *  the bar; the words stay in the text colours. */
 function InsightRow({ insight: i, currency }: { insight: InsightResponse; currency: string }) {
   const tone = toneOf(i);
@@ -164,11 +163,6 @@ function InsightRow({ insight: i, currency }: { insight: InsightResponse; curren
     i.impact_value != null && i.impact_value > 0
       ? `${SYMBOL[currency] ?? `${currency} `}${Math.round(i.impact_value).toLocaleString("en-US")}`
       : null;
-  const share =
-    i.insight_type === "spending_pattern" && i.impact_percentage != null && i.impact_percentage > 0 && i.impact_percentage <= 100
-      ? i.impact_percentage
-      : null;
-
   return (
     <li data-testid="insight-feed-item" data-tone={tone} className="flex items-start gap-3 px-4 py-3">
       <span
@@ -180,7 +174,7 @@ function InsightRow({ insight: i, currency }: { insight: InsightResponse; curren
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <p className="min-w-0 text-[14px] font-medium leading-snug text-on-surface">{i.title}</p>
+          <p className="min-w-0 text-[14px] font-medium leading-snug text-on-surface">{moneyInText(i.title)}</p>
           {amount && (
             <span
               data-testid="insight-amount"
@@ -191,16 +185,6 @@ function InsightRow({ insight: i, currency }: { insight: InsightResponse; curren
             </span>
           )}
         </div>
-        {share != null && (
-          <div className="mt-2 flex items-center gap-2" data-testid="insight-share">
-            <div className="h-1.5 flex-1 rounded-full bg-surface-container-high">
-              <div className="h-full rounded-full" style={{ width: `${share}%`, background: color }} />
-            </div>
-            <span className="ui-meta ui-num shrink-0">
-              {Math.round(share)}% of spending
-            </span>
-          </div>
-        )}
         <p className="ui-meta mt-1 line-clamp-2 leading-relaxed">{moneyInText(i.description)}</p>
       </div>
     </li>

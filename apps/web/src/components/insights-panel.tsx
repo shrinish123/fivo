@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 
 import { formatCurrency } from "@/lib/format";
+import { moneyInText } from "./insights-feed-card";
 
 const ICON_FOR_TYPE: Record<string, string> = {
   spending_pattern: "trending_up",
@@ -110,8 +111,8 @@ export function InsightsPanel({ currency }: { currency: string }) {
                 {ICON_FOR_TYPE[i.insight_type] ?? "lightbulb"}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium text-on-surface">{i.title}</p>
-                <p className="ui-meta mt-0.5 leading-relaxed">{i.description}</p>
+                <p className="truncate text-[14px] font-medium text-on-surface">{moneyInText(i.title)}</p>
+                <p className="ui-meta mt-0.5 leading-relaxed">{moneyInText(i.description)}</p>
               </div>
               {typeof i.impact_value === "number" && i.impact_value > 0 && (
                 <span className="ui-num shrink-0 whitespace-nowrap text-[14px] font-medium text-on-surface">
