@@ -1,16 +1,18 @@
 {
   "name": "@fivo/smartui",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "SmartUI visual regression suite. Captures dark + light snapshots of every Fivo screen against a long-lived seeded user.",
+  "type": "module",
+  "description": "SmartUI visual regression suite: every important Fivo screen state in all 16 theme and mode combinations, replayed from recorded fixtures.",
   "scripts": {
-    "capture": "smartui exec -- node capture.js",
-    "capture:local": "SMARTUI_BASE_URL=http://localhost:3000 smartui exec -- node capture.js",
-    "capture:prod": "SMARTUI_BASE_URL=https://fivoai.netlify.app SMARTUI_API_URL=https://fivo-api.onrender.com/api/v1 smartui exec -- node capture.js"
+    "check": "node capture.mjs --dry",
+    "capture": "smartui --config .smartui.json exec -- node capture.mjs",
+    "record": "node record.mjs",
+    "states": "node capture.mjs --list"
   },
   "dependencies": {
-    "@lambdatest/selenium-driver": "^1.0.0",
+    "@lambdatest/playwright-driver": "^1.0.0",
     "@lambdatest/smartui-cli": "^4.0.0",
-    "selenium-webdriver": "^4.20.0"
+    "playwright": "~1.56.0"
   }
 }

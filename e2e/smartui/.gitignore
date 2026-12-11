@@ -1,0 +1,6 @@
+node_modules/
+# What a run leaves behind.
+.smartui.log
+smartui-results.json
+*-*-*-*-*.json
+out/
