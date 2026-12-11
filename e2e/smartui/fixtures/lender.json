@@ -1,0 +1,1398 @@
+{
+ "GET /lender/borrowers/a784ac9a-2390-40d6-8164-4e20c83beaa0": {
+  "status": 200,
+  "body": {
+   "user_id": "a784ac9a-2390-40d6-8164-4e20c83beaa0",
+   "name": "Asha P.",
+   "income_week": 1380,
+   "spend_week": 1130,
+   "checkins": 6,
+   "checkins_expected": 7,
+   "last_checkin": "2026-12-12",
+   "emi_month": 6413,
+   "emi_ratio": 0.43,
+   "dues": [
+    {
+     "name": "Sahyog group loan",
+     "kind": "loan",
+     "amount_due": 1480,
+     "frequency": "weekly",
+     "next_due_date": "2026-12-10",
+     "status": "overdue",
+     "days_until_due": -2,
+     "promise": {
+      "intent": "cannot",
+      "amount": null,
+      "pay_by": null,
+      "reason": "husband's work stopped, rain"
+     }
+    }
+   ],
+   "flags": [
+    {
+     "code": "overdue",
+     "label": "EMI overdue 2 days",
+     "severity": "high"
+    },
+    {
+     "code": "cannot_pay",
+     "label": "Said can't pay this time: husband's work stopped, rain",
+     "severity": "high"
+    },
+    {
+     "code": "income_drop",
+     "label": "Income down 48%",
+     "severity": "medium"
+    }
+   ],
+   "risk": 10,
+   "consented_at": "2026-10-12T19:09:43.686474Z",
+   "weeks": [
+    {
+     "start": "2026-10-18",
+     "end": "2026-10-24",
+     "income": 4530,
+     "spend": 3440
+    },
+    {
+     "start": "2026-10-25",
+     "end": "2026-10-31",
+     "income": 6020,
+     "spend": 4110
+    },
+    {
+     "start": "2026-11-01",
+     "end": "2026-11-07",
+     "income": 6230,
+     "spend": 4150
+    },
+    {
+     "start": "2026-11-08",
+     "end": "2026-11-14",
+     "income": 5450,
+     "spend": 3950
+    },
+    {
+     "start": "2026-11-15",
+     "end": "2026-11-21",
+     "income": 4650,
+     "spend": 3860
+    },
+    {
+     "start": "2026-11-22",
+     "end": "2026-11-28",
+     "income": 4100,
+     "spend": 2500
+    },
+    {
+     "start": "2026-11-29",
+     "end": "2026-12-05",
+     "income": 3920,
+     "spend": 2550
+    },
+    {
+     "start": "2026-12-06",
+     "end": "2026-12-12",
+     "income": 1380,
+     "spend": 1130
+    }
+   ],
+   "checkin_days": [
+    {
+     "date": "2026-11-29",
+     "status": "done"
+    },
+    {
+     "date": "2026-11-30",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-01",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-02",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-03",
+     "status": "missed"
+    },
+    {
+     "date": "2026-12-04",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-05",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-06",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-07",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-08",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-09",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-10",
+     "status": "missed"
+    },
+    {
+     "date": "2026-12-11",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-12",
+     "status": "done"
+    }
+   ],
+   "payments": [
+    {
+     "loan": "Sahyog group loan",
+     "amount": 1480,
+     "due_date": "2026-12-03",
+     "paid_on": "2026-12-03",
+     "late_days": 0
+    },
+    {
+     "loan": "Sahyog group loan",
+     "amount": 1480,
+     "due_date": "2026-11-26",
+     "paid_on": "2026-11-26",
+     "late_days": 0
+    },
+    {
+     "loan": "Sahyog group loan",
+     "amount": 1480,
+     "due_date": "2026-11-19",
+     "paid_on": "2026-11-19",
+     "late_days": 0
+    },
+    {
+     "loan": "Sahyog group loan",
+     "amount": 1480,
+     "due_date": "2026-11-12",
+     "paid_on": "2026-11-12",
+     "late_days": 0
+    },
+    {
+     "loan": "Sahyog group loan",
+     "amount": 1480,
+     "due_date": "2026-11-05",
+     "paid_on": "2026-11-05",
+     "late_days": 0
+    },
+    {
+     "loan": "Sahyog group loan",
+     "amount": 1480,
+     "due_date": "2026-10-29",
+     "paid_on": "2026-10-29",
+     "late_days": 0
+    }
+   ]
+  }
+ },
+ "GET /lender/portfolio": {
+  "status": 200,
+  "body": {
+   "lender": {
+    "name": "Sahyog Microfinance",
+    "branch": "Pune · Hadapsar branch",
+    "is_demo": true
+   },
+   "kpis": {
+    "enrolled": 40,
+    "invited": 4,
+    "checkin_rate": 0.87,
+    "flagged": 14,
+    "avg_emi_ratio": 0.33,
+    "due_this_week": 35510
+   },
+   "borrowers": [
+    {
+     "user_id": "a784ac9a-2390-40d6-8164-4e20c83beaa0",
+     "name": "Asha P.",
+     "income_week": 1380,
+     "spend_week": 1130,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 6413,
+     "emi_ratio": 0.43,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1480,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-10",
+       "status": "overdue",
+       "days_until_due": -2,
+       "promise": {
+        "intent": "cannot",
+        "amount": null,
+        "pay_by": null,
+        "reason": "husband's work stopped, rain"
+       }
+      }
+     ],
+     "flags": [
+      {
+       "code": "overdue",
+       "label": "EMI overdue 2 days",
+       "severity": "high"
+      },
+      {
+       "code": "cannot_pay",
+       "label": "Said can't pay this time: husband's work stopped, rain",
+       "severity": "high"
+      },
+      {
+       "code": "income_drop",
+       "label": "Income down 48%",
+       "severity": "medium"
+      }
+     ],
+     "risk": 10
+    },
+    {
+     "user_id": "3717f837-da94-4f9c-bb14-3f78496a5656",
+     "name": "Sunita K.",
+     "income_week": 1460,
+     "spend_week": 930,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 5720,
+     "emi_ratio": 0.3,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1320,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-10",
+       "status": "overdue",
+       "days_until_due": -2,
+       "promise": {
+        "intent": "cannot",
+        "amount": null,
+        "pay_by": null,
+        "reason": "shop closed for a week, I was unwell"
+       }
+      }
+     ],
+     "flags": [
+      {
+       "code": "overdue",
+       "label": "EMI overdue 2 days",
+       "severity": "high"
+      },
+      {
+       "code": "cannot_pay",
+       "label": "Said can't pay this time: shop closed for a week, I was unwell",
+       "severity": "high"
+      },
+      {
+       "code": "income_drop",
+       "label": "Income down 47%",
+       "severity": "medium"
+      }
+     ],
+     "risk": 10
+    },
+    {
+     "user_id": "6d56ae9a-8ba0-4285-a17d-1dfd8058e935",
+     "name": "Jyoti W.",
+     "income_week": 1360,
+     "spend_week": 990,
+     "checkins": 1,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 4463,
+     "emi_ratio": 0.35,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1030,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-14",
+       "status": "due_soon",
+       "days_until_due": 2,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "income_drop",
+       "label": "Income down 38%",
+       "severity": "medium"
+      },
+      {
+       "code": "missed_checkins",
+       "label": "Missed 6 check-ins this week",
+       "severity": "medium"
+      }
+     ],
+     "risk": 4
+    },
+    {
+     "user_id": "1af460eb-68d4-4d73-b6e0-35e74e20f926",
+     "name": "Lata S.",
+     "income_week": 4270,
+     "spend_week": 9060,
+     "checkins": 4,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 6977,
+     "emi_ratio": 0.37,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1610,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-13",
+       "status": "due_soon",
+       "days_until_due": 1,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "spend_gt_income",
+       "label": "Spending more than income (2 weeks)",
+       "severity": "medium"
+      },
+      {
+       "code": "missed_checkins",
+       "label": "Missed 3 check-ins this week",
+       "severity": "medium"
+      }
+     ],
+     "risk": 4
+    },
+    {
+     "user_id": "f4a3837e-12c3-424d-b0ca-9551ec15bf16",
+     "name": "Manisha P.",
+     "income_week": 810,
+     "spend_week": 490,
+     "checkins": 1,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-09",
+     "emi_month": 6240,
+     "emi_ratio": 0.39,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1440,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-17",
+       "status": "upcoming",
+       "days_until_due": 5,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "income_drop",
+       "label": "Income down 44%",
+       "severity": "medium"
+      },
+      {
+       "code": "missed_checkins",
+       "label": "Missed 6 check-ins this week",
+       "severity": "medium"
+      }
+     ],
+     "risk": 4
+    },
+    {
+     "user_id": "49822a16-7be8-4884-a275-313c7075f952",
+     "name": "Meena D.",
+     "income_week": 5050,
+     "spend_week": 3350,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 11657,
+     "emi_ratio": 0.59,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2690,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-14",
+       "status": "due_soon",
+       "days_until_due": 2,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "emi_ratio",
+       "label": "EMIs 59% of income",
+       "severity": "high"
+      }
+     ],
+     "risk": 4
+    },
+    {
+     "user_id": "e1110d72-3540-4c26-9b5a-7d3fc8427045",
+     "name": "Ravi M.",
+     "income_week": 4790,
+     "spend_week": 3620,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 12437,
+     "emi_ratio": 0.62,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2870,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-15",
+       "status": "due_soon",
+       "days_until_due": 3,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "emi_ratio",
+       "label": "EMIs 62% of income",
+       "severity": "high"
+      }
+     ],
+     "risk": 4
+    },
+    {
+     "user_id": "083156a2-dc1c-4d16-b95e-94e09685666d",
+     "name": "Sangeeta K.",
+     "income_week": 730,
+     "spend_week": 460,
+     "checkins": 1,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-10",
+     "emi_month": 5850,
+     "emi_ratio": 0.44,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1350,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "income_drop",
+       "label": "Income down 67%",
+       "severity": "medium"
+      },
+      {
+       "code": "missed_checkins",
+       "label": "Missed 6 check-ins this week",
+       "severity": "medium"
+      }
+     ],
+     "risk": 4
+    },
+    {
+     "user_id": "b34b1f8e-8729-418b-8dd5-51c8a642b10d",
+     "name": "Anita B.",
+     "income_week": 3340,
+     "spend_week": 2100,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 9837,
+     "emi_ratio": 0.5,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2270,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-17",
+       "status": "upcoming",
+       "days_until_due": 5,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "income_drop",
+       "label": "Income down 52%",
+       "severity": "medium"
+      }
+     ],
+     "risk": 2
+    },
+    {
+     "user_id": "51e48b87-cd1d-44f5-9069-3f150a24296f",
+     "name": "Kavita J.",
+     "income_week": 5330,
+     "spend_week": 8250,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 8060,
+     "emi_ratio": 0.3,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1860,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "spend_gt_income",
+       "label": "Spending more than income (2 weeks)",
+       "severity": "medium"
+      }
+     ],
+     "risk": 2
+    },
+    {
+     "user_id": "d2fb3a6e-6d23-4a51-8442-50302fd95200",
+     "name": "Pooja S.",
+     "income_week": 3690,
+     "spend_week": 2450,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 9143,
+     "emi_ratio": 0.44,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2110,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-15",
+       "status": "due_soon",
+       "days_until_due": 3,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "income_drop",
+       "label": "Income down 52%",
+       "severity": "medium"
+      }
+     ],
+     "risk": 2
+    },
+    {
+     "user_id": "c7e6dffc-3ec4-4420-bacc-9b17cf09852e",
+     "name": "Rekha G.",
+     "income_week": 5030,
+     "spend_week": 16050,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 6803,
+     "emi_ratio": 0.29,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1570,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-15",
+       "status": "due_soon",
+       "days_until_due": 3,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "spend_gt_income",
+       "label": "Spending more than income (2 weeks)",
+       "severity": "medium"
+      }
+     ],
+     "risk": 2
+    },
+    {
+     "user_id": "b5e173e6-5937-4cad-a652-6bf163a64ffd",
+     "name": "Savita K.",
+     "income_week": 2840,
+     "spend_week": 2140,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 9100,
+     "emi_ratio": 0.4,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2100,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-16",
+       "status": "upcoming",
+       "days_until_due": 4,
+       "promise": null
+      }
+     ],
+     "flags": [
+      {
+       "code": "income_drop",
+       "label": "Income down 59%",
+       "severity": "medium"
+      }
+     ],
+     "risk": 2
+    },
+    {
+     "user_id": "ee246127-b088-4059-a920-0d4ede27a9d7",
+     "name": "Vandana C.",
+     "income_week": 4000,
+     "spend_week": 2500,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 4550,
+     "emi_ratio": 0.26,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1050,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-12",
+       "status": "due_today",
+       "days_until_due": 0,
+       "promise": {
+        "intent": "partial",
+        "amount": 520,
+        "pay_by": null,
+        "reason": null
+       }
+      }
+     ],
+     "flags": [
+      {
+       "code": "partial",
+       "label": "Can pay ₹520 for now",
+       "severity": "medium"
+      }
+     ],
+     "risk": 2
+    },
+    {
+     "user_id": "9ff9617c-036b-4f7e-92f8-a968e475a8d0",
+     "name": "Alka B.",
+     "income_week": 2810,
+     "spend_week": 1840,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 4030,
+     "emi_ratio": 0.29,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 930,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-13",
+       "status": "due_soon",
+       "days_until_due": 1,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "4c53172f-86e8-4005-9e04-875c4ce1abb4",
+     "name": "Archana G.",
+     "income_week": 3380,
+     "spend_week": 2620,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 6283,
+     "emi_ratio": 0.35,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1450,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-16",
+       "status": "upcoming",
+       "days_until_due": 4,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "a7a890fd-4007-4cbd-b102-c560277d1be1",
+     "name": "Bharti S.",
+     "income_week": 4880,
+     "spend_week": 4070,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 7020,
+     "emi_ratio": 0.28,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1620,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-16",
+       "status": "upcoming",
+       "days_until_due": 4,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "606c051d-317a-489a-9b65-cd25e6a1f70d",
+     "name": "Chhaya L.",
+     "income_week": 3960,
+     "spend_week": 2380,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 3640,
+     "emi_ratio": 0.24,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 840,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-16",
+       "status": "upcoming",
+       "days_until_due": 4,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "de7ac654-5c96-4782-b4e5-daab4ccdf921",
+     "name": "Deepa W.",
+     "income_week": 3610,
+     "spend_week": 3070,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 7670,
+     "emi_ratio": 0.42,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1770,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-16",
+       "status": "upcoming",
+       "days_until_due": 4,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "d817b993-00fa-4181-bb14-d73b4940fcf9",
+     "name": "Geeta A.",
+     "income_week": 4880,
+     "spend_week": 3290,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 7973,
+     "emi_ratio": 0.35,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1840,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-14",
+       "status": "due_soon",
+       "days_until_due": 2,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "fa947cae-74e5-48ab-a180-d0fe23e65ccc",
+     "name": "Kalpana P.",
+     "income_week": 4080,
+     "spend_week": 4010,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 6587,
+     "emi_ratio": 0.25,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1520,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-17",
+       "status": "upcoming",
+       "days_until_due": 5,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "1b89ff5f-a02c-4646-8ee6-58edad9da092",
+     "name": "Kiran S.",
+     "income_week": 6420,
+     "spend_week": 4160,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 6933,
+     "emi_ratio": 0.25,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1600,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-14",
+       "status": "due_soon",
+       "days_until_due": 2,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "785ccf8e-1001-40d0-a855-5d41f8dd46ce",
+     "name": "Mangal K.",
+     "income_week": 2880,
+     "spend_week": 2060,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 5287,
+     "emi_ratio": 0.36,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1220,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-12",
+       "status": "due_today",
+       "days_until_due": 0,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "411244bb-50a9-4e43-aa4c-e1e011d06eca",
+     "name": "Mohan B.",
+     "income_week": 4770,
+     "spend_week": 3110,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 7627,
+     "emi_ratio": 0.35,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1760,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-16",
+       "status": "upcoming",
+       "days_until_due": 4,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "42cd7a12-3e9f-4895-8727-3e0a6545db6b",
+     "name": "Nanda R.",
+     "income_week": 4800,
+     "spend_week": 3560,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 6543,
+     "emi_ratio": 0.26,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1510,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "b202937e-ae56-495a-b50b-6790c0c88d21",
+     "name": "Neeta T.",
+     "income_week": 2840,
+     "spend_week": 2030,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 4030,
+     "emi_ratio": 0.27,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 930,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "b8eb3eff-f8c6-4d5e-920f-5bb8e6811e72",
+     "name": "Priya M.",
+     "income_week": 2700,
+     "spend_week": 1890,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 3337,
+     "emi_ratio": 0.24,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 770,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "b74bc58a-4e8d-4dd9-a4de-7c95f10e065c",
+     "name": "Ramesh N.",
+     "income_week": 3830,
+     "spend_week": 2730,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 6197,
+     "emi_ratio": 0.37,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1430,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-17",
+       "status": "upcoming",
+       "days_until_due": 5,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "b309928c-2c43-4892-ab5b-977384d25eb2",
+     "name": "Rupali K.",
+     "income_week": 6720,
+     "spend_week": 4460,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 9880,
+     "emi_ratio": 0.34,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2280,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-15",
+       "status": "due_soon",
+       "days_until_due": 3,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "40976c71-b8ef-402f-9167-20d03c697db3",
+     "name": "Sarika J.",
+     "income_week": 6070,
+     "spend_week": 3980,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 6110,
+     "emi_ratio": 0.27,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1410,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "db788604-e73b-4314-86f2-7acc25c38b2e",
+     "name": "Seema L.",
+     "income_week": 6040,
+     "spend_week": 4440,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 9750,
+     "emi_ratio": 0.35,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2250,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "ba1fc465-da6e-4171-867c-4313f398ada0",
+     "name": "Shalini G.",
+     "income_week": 2970,
+     "spend_week": 2180,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 4160,
+     "emi_ratio": 0.29,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 960,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-14",
+       "status": "due_soon",
+       "days_until_due": 2,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "cd079062-160a-4e05-8da1-5fb86c85690f",
+     "name": "Sheetal M.",
+     "income_week": 4550,
+     "spend_week": 3060,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 4333,
+     "emi_ratio": 0.22,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1000,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-16",
+       "status": "upcoming",
+       "days_until_due": 4,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "af85eb94-982b-4d1e-ac27-f86de4a78434",
+     "name": "Shobha S.",
+     "income_week": 4590,
+     "spend_week": 3010,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-11",
+     "emi_month": 4897,
+     "emi_ratio": 0.25,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1130,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-18",
+       "status": "upcoming",
+       "days_until_due": 6,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "9b291db9-4f30-4f19-a95c-16d9fad02044",
+     "name": "Suman D.",
+     "income_week": 7210,
+     "spend_week": 5160,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 5807,
+     "emi_ratio": 0.21,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1340,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-14",
+       "status": "due_soon",
+       "days_until_due": 2,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "e19619ea-ae05-4784-91cd-d1bb18158b8a",
+     "name": "Sushma I.",
+     "income_week": 5500,
+     "spend_week": 3620,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-10",
+     "emi_month": 6587,
+     "emi_ratio": 0.26,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1520,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-13",
+       "status": "due_soon",
+       "days_until_due": 1,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "10847a88-42ac-405f-add1-26b00fd9fe47",
+     "name": "Ujwala P.",
+     "income_week": 7330,
+     "spend_week": 4870,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 9490,
+     "emi_ratio": 0.34,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2190,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-15",
+       "status": "due_soon",
+       "days_until_due": 3,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "6d5b9c35-79fb-4ca8-becb-9152b2251bff",
+     "name": "Usha K.",
+     "income_week": 7920,
+     "spend_week": 5550,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 10270,
+     "emi_ratio": 0.32,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2370,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-15",
+       "status": "due_soon",
+       "days_until_due": 3,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "7f28bc67-d485-42fd-8122-87d63553ee59",
+     "name": "Vaishali M.",
+     "income_week": 7730,
+     "spend_week": 4850,
+     "checkins": 7,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-12",
+     "emi_month": 10270,
+     "emi_ratio": 0.31,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 2370,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-12",
+       "status": "due_today",
+       "days_until_due": 0,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    },
+    {
+     "user_id": "5e6936d4-51c9-4d7c-a5c2-b460a231ab5c",
+     "name": "Yogita D.",
+     "income_week": 4330,
+     "spend_week": 2630,
+     "checkins": 6,
+     "checkins_expected": 7,
+     "last_checkin": "2026-12-10",
+     "emi_month": 5027,
+     "emi_ratio": 0.24,
+     "dues": [
+      {
+       "name": "Sahyog group loan",
+       "kind": "loan",
+       "amount_due": 1160,
+       "frequency": "weekly",
+       "next_due_date": "2026-12-12",
+       "status": "due_today",
+       "days_until_due": 0,
+       "promise": null
+      }
+     ],
+     "flags": [],
+     "risk": 0
+    }
+   ]
+  }
+ },
+ "GET /users/me": {
+  "status": 200,
+  "body": {
+   "id": "992dab06-1b78-49f9-befd-18c2f2741ba9",
+   "email": "guest@example.com",
+   "first_name": "Priya",
+   "last_name": "Loan officer",
+   "full_name": "Priya Loan officer",
+   "tier": "free",
+   "preferred_currency": "INR",
+   "timezone": "Asia/Kolkata",
+   "avatar_url": null,
+   "is_active": true,
+   "onboarded_at": "2026-12-11T19:21:45.593365Z",
+   "phone_number": null,
+   "call_language": "en",
+   "daily_call_enabled": false,
+   "daily_call_time": null,
+   "daily_call_days": 127,
+   "call_goal_updates": true,
+   "call_budget_alerts": true,
+   "call_budget_edits": false,
+   "call_stats_enabled": false,
+   "streaks_enabled": true,
+   "call_retry_enabled": false,
+   "call_retry_minutes": 30,
+   "weekly_review_enabled": false,
+   "weekly_review_day": 6,
+   "weekly_review_time": null,
+   "is_demo": true,
+   "lender_id": "84edd88a-da9c-4c61-9659-b0ad2957d33c",
+   "created_at": "2026-12-11T19:21:45.587328Z",
+   "updated_at": "2026-12-11T19:21:45.587328Z"
+  }
+ }
+}

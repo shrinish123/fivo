@@ -1,0 +1,2248 @@
+{
+ "GET /accounts": {
+  "status": 200,
+  "body": [
+   {
+    "id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "name": "Cash & UPI",
+    "account_type": "wallet",
+    "bank_name": null,
+    "mask_last4": null,
+    "currency": "INR",
+    "balance": "83272.00",
+    "is_primary": true,
+    "is_active": true,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   }
+  ]
+ },
+ "GET /accounts/summary": {
+  "status": 200,
+  "body": {
+   "total_balance": "83272.00",
+   "total_accounts": 1,
+   "currency": "INR",
+   "accounts": [
+    {
+     "id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+     "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+     "name": "Cash & UPI",
+     "account_type": "wallet",
+     "bank_name": null,
+     "mask_last4": null,
+     "currency": "INR",
+     "balance": "83272.00",
+     "is_primary": true,
+     "is_active": true,
+     "created_at": "2026-12-11T19:21:45.524247Z",
+     "updated_at": "2026-12-11T19:21:45.524247Z"
+    }
+   ],
+   "change_percentage": null
+  }
+ },
+ "GET /agent/actions/recent": {
+  "status": 200,
+  "body": []
+ },
+ "GET /agent/sessions": {
+  "status": 200,
+  "body": []
+ },
+ "GET /analytics/budgets": {
+  "status": 200,
+  "body": {
+   "month": "2026-12",
+   "items": [
+    {
+     "budget_id": "212d2c63-f240-4229-9c98-0a935e66bd62",
+     "category_id": null,
+     "category_name": "Overall",
+     "budgeted": 25000,
+     "actual": 23728,
+     "remaining": 1272,
+     "utilization_pct": 94.91199999999999
+    },
+    {
+     "budget_id": "a90a7167-a108-4dd2-8b0e-4c5ef025abdd",
+     "category_id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+     "category_name": "Food & Dining",
+     "budgeted": 6000,
+     "actual": 3241,
+     "remaining": 2759,
+     "utilization_pct": 54.016666666666666
+    }
+   ]
+  }
+ },
+ "GET /analytics/budgets/contributions?month=2026-12": {
+  "status": 200,
+  "body": {
+   "month": "2026-12",
+   "category_id": null,
+   "category_name": "Overall",
+   "total": 23728,
+   "items": [
+    {
+     "transaction_id": "46155eca-1bca-4046-ad3e-506c856d53a0",
+     "merchant_name": "Rent",
+     "occurred_at": "2026-12-01T04:30:00Z",
+     "contribution": 15000,
+     "source_amount": 15000,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "d2da463d-df83-4fcf-8e11-e41844fe77fe",
+     "merchant_name": "Electricity bill",
+     "occurred_at": "2026-12-09T04:30:00Z",
+     "contribution": 1450,
+     "source_amount": 1450,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "e6b24706-f123-4369-a407-c9d21cad6c4e",
+     "merchant_name": "Amazon",
+     "occurred_at": "2026-12-07T06:00:00Z",
+     "contribution": 1299,
+     "source_amount": 1299,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "c37b6ebc-61c2-4ec9-9207-878197415750",
+     "merchant_name": "BigBasket groceries",
+     "occurred_at": "2026-12-11T15:10:00Z",
+     "contribution": 1240,
+     "source_amount": 1240,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "9d30d50a-35ff-44d8-8178-be92d60c4206",
+     "merchant_name": "Dinner with friends",
+     "occurred_at": "2026-12-07T13:30:00Z",
+     "contribution": 850,
+     "source_amount": 850,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "489daf53-bfb5-40b3-9a33-fecf152b30b1",
+     "merchant_name": "Netflix",
+     "occurred_at": "2026-12-01T02:00:00Z",
+     "contribution": 649,
+     "source_amount": 649,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "01fcf823-b555-447d-94e2-9f28f0fca2de",
+     "merchant_name": "Movie · PVR",
+     "occurred_at": "2026-12-09T11:30:00Z",
+     "contribution": 560,
+     "source_amount": 560,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "44e9d3d9-38eb-4ea1-a890-d5835e8c9859",
+     "merchant_name": "Petrol",
+     "occurred_at": "2026-12-06T03:40:00Z",
+     "contribution": 500,
+     "source_amount": 500,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "f3d6bb16-8166-4f1a-b949-24e10eb7cd75",
+     "merchant_name": "Zomato",
+     "occurred_at": "2026-12-10T16:40:00Z",
+     "contribution": 412,
+     "source_amount": 412,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "4913b04e-253a-4c99-bb6f-e9fbcbfa3c39",
+     "merchant_name": "Pharmacy",
+     "occurred_at": "2026-12-08T14:30:00Z",
+     "contribution": 340,
+     "source_amount": 340,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "093267b8-7ef3-4417-9df2-82ce935faa10",
+     "merchant_name": "Swiggy",
+     "occurred_at": "2026-12-11T07:40:00Z",
+     "contribution": 289,
+     "source_amount": 289,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "f7524b46-e8e5-4f0d-a0c1-8600673eaaf4",
+     "merchant_name": "Swiggy",
+     "occurred_at": "2026-12-08T07:20:00Z",
+     "contribution": 265,
+     "source_amount": 265,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "a1a77a06-d593-43ed-bd13-e1fe33405c0a",
+     "merchant_name": "Haircut",
+     "occurred_at": "2026-12-06T08:30:00Z",
+     "contribution": 250,
+     "source_amount": 250,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "03b7c412-38fb-4ab5-b0f9-d418c31cd999",
+     "merchant_name": "Uber",
+     "occurred_at": "2026-12-10T13:15:00Z",
+     "contribution": 214,
+     "source_amount": 214,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "ee4b17dc-2ff1-423d-886a-9b0a82e68201",
+     "merchant_name": "Office canteen",
+     "occurred_at": "2026-12-10T08:00:00Z",
+     "contribution": 120,
+     "source_amount": 120,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "7b4902a9-1694-4b2d-9700-1080e5bd512b",
+     "merchant_name": "Auto",
+     "occurred_at": "2026-12-11T14:00:00Z",
+     "contribution": 90,
+     "source_amount": 90,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "f538ad43-deae-422e-8fa6-b9b5d81ddb7a",
+     "merchant_name": "Metro",
+     "occurred_at": "2026-12-12T09:30:00Z",
+     "contribution": 45,
+     "source_amount": 45,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "f2813f7b-b61c-44f8-8be1-6047a93a668b",
+     "merchant_name": "Metro",
+     "occurred_at": "2026-12-11T03:20:00Z",
+     "contribution": 45,
+     "source_amount": 45,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "4d5ae840-221f-4f15-bf70-fc6f5f7fb328",
+     "merchant_name": "Chai & samosa",
+     "occurred_at": "2026-12-10T03:30:00Z",
+     "contribution": 45,
+     "source_amount": 45,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "b2886cb7-ba3c-430e-a6e4-8e65e4f0f184",
+     "merchant_name": "Metro",
+     "occurred_at": "2026-12-08T03:15:00Z",
+     "contribution": 45,
+     "source_amount": 45,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    },
+    {
+     "transaction_id": "de68795f-e761-481c-bf94-8832d6c3c5a5",
+     "merchant_name": "Chai",
+     "occurred_at": "2026-12-12T06:30:00Z",
+     "contribution": 20,
+     "source_amount": 20,
+     "is_distributed": false,
+     "distribution_months": null,
+     "distribution_start_month": null,
+     "distribution_end_month": null
+    }
+   ]
+  }
+ },
+ "GET /analytics/categories?date_from=2026-12-01&date_to=2026-12-31&limit=4&transaction_type=expense": {
+  "status": 200,
+  "body": {
+   "date_from": "2026-12-01",
+   "date_to": "2026-12-31",
+   "transaction_type": "expense",
+   "total": 23728,
+   "items": [
+    {
+     "category_id": "41093373-4152-45b0-b388-d269f7b687d0",
+     "category_name": "Housing",
+     "amount": 15000,
+     "percentage": 63.21645313553608,
+     "is_rest": false,
+     "categories": 1
+    },
+    {
+     "category_id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+     "category_name": "Food & Dining",
+     "amount": 3241,
+     "percentage": 13.658968307484828,
+     "is_rest": false,
+     "categories": 1
+    },
+    {
+     "category_id": "24cb13a2-31f0-4256-a670-374bb0f6499c",
+     "category_name": "Utilities",
+     "amount": 1450,
+     "percentage": 6.11092380310182,
+     "is_rest": false,
+     "categories": 1
+    },
+    {
+     "category_id": "c5c95222-7c5f-4ae4-82b9-7ca7e463912c",
+     "category_name": "Shopping",
+     "amount": 1299,
+     "percentage": 5.4745448415374245,
+     "is_rest": false,
+     "categories": 1
+    },
+    {
+     "category_id": null,
+     "category_name": "Everything else",
+     "amount": 2738,
+     "percentage": 11.539109912339852,
+     "is_rest": true,
+     "categories": 5
+    }
+   ]
+  }
+ },
+ "GET /analytics/daily": {
+  "status": 200,
+  "body": {
+   "month": "2026-12",
+   "today": "2026-12-12",
+   "spend": [
+    15649,
+    0,
+    0,
+    0,
+    0,
+    750,
+    2149,
+    650,
+    2010,
+    791,
+    1664,
+    65,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "previous_month": "2026-11",
+   "previous_spend": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "logged": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "budget": 25000,
+   "budget_starts_on": null,
+   "currency": "INR"
+  }
+ },
+ "GET /analytics/summary": {
+  "status": 200,
+  "body": {
+   "month": "2026-12",
+   "income": 65000,
+   "expense": 23728,
+   "net": 41272,
+   "transaction_count": 22
+  }
+ },
+ "GET /analytics/trend?months=6": {
+  "status": 200,
+  "body": {
+   "months": [
+    {
+     "month": "2026-07",
+     "income": 0,
+     "expense": 0,
+     "net": 0
+    },
+    {
+     "month": "2026-08",
+     "income": 0,
+     "expense": 0,
+     "net": 0
+    },
+    {
+     "month": "2026-09",
+     "income": 0,
+     "expense": 0,
+     "net": 0
+    },
+    {
+     "month": "2026-10",
+     "income": 0,
+     "expense": 0,
+     "net": 0
+    },
+    {
+     "month": "2026-11",
+     "income": 0,
+     "expense": 0,
+     "net": 0
+    },
+    {
+     "month": "2026-12",
+     "income": 65000,
+     "expense": 23728,
+     "net": 41272
+    }
+   ]
+  }
+ },
+ "GET /categories": {
+  "status": 200,
+  "body": [
+   {
+    "id": "2feeb028-b63d-4772-afe8-f67a27659025",
+    "user_id": null,
+    "name": "Education",
+    "icon": "school",
+    "color": "#A6CFC8",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "791d9bfa-893f-4eac-bf12-140e768e3b28",
+    "user_id": null,
+    "name": "Entertainment",
+    "icon": "movie",
+    "color": "#E4E1E9",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+    "user_id": null,
+    "name": "Food & Dining",
+    "icon": "restaurant",
+    "color": "#FFB59A",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "037e1125-c642-4f6e-b20f-fd35f72c66b0",
+    "user_id": null,
+    "name": "Gifts",
+    "icon": "redeem",
+    "color": "#E4E1E9",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "6e13f096-4970-44fc-9bb9-ab68009f13cc",
+    "user_id": null,
+    "name": "Health",
+    "icon": "favorite",
+    "color": "#FFB4AB",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "41093373-4152-45b0-b388-d269f7b687d0",
+    "user_id": null,
+    "name": "Housing",
+    "icon": "home",
+    "color": "#6BD8CB",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "70745fda-8ffb-4d5a-9585-586dbbcafa85",
+    "user_id": null,
+    "name": "Income",
+    "icon": "account_balance",
+    "color": "#29A195",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "c1e0c863-3066-426d-893b-d264ee9eb04a",
+    "user_id": null,
+    "name": "Investments",
+    "icon": "trending_up",
+    "color": "#6BD8CB",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "5cb57563-668d-4b6b-a5bb-1ab4a6da4654",
+    "user_id": null,
+    "name": "Loans & EMIs",
+    "icon": "payments",
+    "color": "#FFB4AB",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-24T16:40:53.334666Z"
+   },
+   {
+    "id": "25a56ac7-89c6-4e40-99e9-89608a03474a",
+    "user_id": null,
+    "name": "Other",
+    "icon": "category",
+    "color": "#879391",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "1caa6e05-3ba1-43fb-94b4-260f8cdd1a67",
+    "user_id": null,
+    "name": "Savings",
+    "icon": "savings",
+    "color": "#003732",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "c5c95222-7c5f-4ae4-82b9-7ca7e463912c",
+    "user_id": null,
+    "name": "Shopping",
+    "icon": "shopping_bag",
+    "color": "#A6CFC8",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "750967e2-99fe-471f-8640-910b3889a596",
+    "user_id": null,
+    "name": "Subscriptions",
+    "icon": "subscriptions",
+    "color": "#879391",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+    "user_id": null,
+    "name": "Transport",
+    "icon": "directions_car",
+    "color": "#BCC9C6",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "d4d26c5c-cfb2-4c8a-b879-c6b9047252db",
+    "user_id": null,
+    "name": "Travel",
+    "icon": "flight",
+    "color": "#FFB59A",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   },
+   {
+    "id": "24cb13a2-31f0-4256-a670-374bb0f6499c",
+    "user_id": null,
+    "name": "Utilities",
+    "icon": "bolt",
+    "color": "#3D4947",
+    "parent_id": null,
+    "is_default": true,
+    "created_at": "2026-10-20T16:09:08.949005Z"
+   }
+  ]
+ },
+ "GET /insights/feed?limit=2": {
+  "status": 200,
+  "body": {
+   "items": [
+    {
+     "id": "3211967d-0048-4081-981d-cc9835fb395e",
+     "insight_type": "budget_alert",
+     "title": "Overall budget nearing limit",
+     "description": "You have spent INR 23,728 of your INR 25,000 overall budget, leaving only INR 1,272 remaining (94.9% utilization).",
+     "impact_value": 1272,
+     "impact_percentage": 5.1,
+     "category": "Overall",
+     "action_type": "reduce_spending",
+     "status": "active",
+     "data": {
+      "context_month": "2026-12"
+     },
+     "created_at": "2026-12-11T19:21:45.603056Z"
+    },
+    {
+     "id": "563ad7fd-c6ab-440c-84b3-47321daf36a8",
+     "insight_type": "subscription_optimization",
+     "title": "Potential savings from subscriptions",
+     "description": "Subscriptions cost INR 649 this month. Cancelling unused services could save that amount monthly.",
+     "impact_value": 649,
+     "impact_percentage": 2.7,
+     "category": "Subscriptions",
+     "action_type": "cancel_subscription",
+     "status": "active",
+     "data": {
+      "context_month": "2026-12"
+     },
+     "created_at": "2026-12-11T19:21:45.603056Z"
+    }
+   ],
+   "age_seconds": 60,
+   "refreshing": false
+  }
+ },
+ "GET /insights?limit=5&status=active": {
+  "status": 200,
+  "body": {
+   "items": [
+    {
+     "id": "3211967d-0048-4081-981d-cc9835fb395e",
+     "insight_type": "budget_alert",
+     "title": "Overall budget nearing limit",
+     "description": "You have spent INR 23,728 of your INR 25,000 overall budget, leaving only INR 1,272 remaining (94.9% utilization).",
+     "impact_value": 1272,
+     "impact_percentage": 5.1,
+     "category": "Overall",
+     "action_type": "reduce_spending",
+     "status": "active",
+     "data": {
+      "context_month": "2026-12"
+     },
+     "created_at": "2026-12-11T19:21:45.603056Z"
+    },
+    {
+     "id": "563ad7fd-c6ab-440c-84b3-47321daf36a8",
+     "insight_type": "subscription_optimization",
+     "title": "Potential savings from subscriptions",
+     "description": "Subscriptions cost INR 649 this month. Cancelling unused services could save that amount monthly.",
+     "impact_value": 649,
+     "impact_percentage": 2.7,
+     "category": "Subscriptions",
+     "action_type": "cancel_subscription",
+     "status": "active",
+     "data": {
+      "context_month": "2026-12"
+     },
+     "created_at": "2026-12-11T19:21:45.603056Z"
+    },
+    {
+     "id": "f2374ff0-f5ce-4c7c-a9e3-5564e385e0f5",
+     "insight_type": "spending_pattern",
+     "title": "Housing dominates expenses",
+     "description": "Housing accounts for INR 15,000 (63% of total expense). Reducing rent or sharing accommodation could lower monthly outflow.",
+     "impact_value": 1500,
+     "impact_percentage": 6.3,
+     "category": "Housing",
+     "action_type": "reduce_spending",
+     "status": "active",
+     "data": {
+      "context_month": "2026-12"
+     },
+     "created_at": "2026-12-11T19:21:45.603056Z"
+    },
+    {
+     "id": "ac943981-b9a0-46d4-b478-7457ffdaa238",
+     "insight_type": "savings_opportunity",
+     "title": "Increase food budget cushion",
+     "description": "Food & Dining is well under its INR 6,000 budget (INR 3,241 spent). Redirecting the unused INR 2,759 to savings can boost your net reserve.",
+     "impact_value": 2759,
+     "impact_percentage": 11.6,
+     "category": "Food & Dining",
+     "action_type": "consolidate",
+     "status": "active",
+     "data": {
+      "context_month": "2026-12"
+     },
+     "created_at": "2026-12-11T19:21:45.603056Z"
+    }
+   ]
+  }
+ },
+ "GET /loans": {
+  "status": 200,
+  "body": [
+   {
+    "id": "a74dc545-8493-4c61-bcab-57dde5dc62bd",
+    "kind": "loan",
+    "name": "Bike loan",
+    "lender_name": "Shakti Finance",
+    "amount_due": "3200.00",
+    "min_due": null,
+    "frequency": "monthly",
+    "next_due_date": "2026-12-13",
+    "outstanding": "38400.00",
+    "installments_left": 12,
+    "remind": true,
+    "is_active": true,
+    "status": "due_soon",
+    "days_until_due": 1,
+    "last_payment": {
+     "id": "c1a68d71-6c3c-4273-b0c0-06382f31fb82",
+     "loan_id": "a74dc545-8493-4c61-bcab-57dde5dc62bd",
+     "due_date": "2026-11-13",
+     "amount": "3200.00",
+     "paid_on": "2026-11-13",
+     "source": "call",
+     "transaction_id": null
+    },
+    "promise": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "dee14dac-3a32-43ac-a212-d1c9aa8c5d80",
+    "kind": "credit_card",
+    "name": "Shakti Platinum card",
+    "lender_name": "Shakti Bank",
+    "amount_due": "8400.00",
+    "min_due": "420.00",
+    "frequency": "monthly",
+    "next_due_date": "2026-12-17",
+    "outstanding": null,
+    "installments_left": null,
+    "remind": false,
+    "is_active": true,
+    "status": "upcoming",
+    "days_until_due": 5,
+    "last_payment": null,
+    "promise": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   }
+  ]
+ },
+ "GET /recurring": {
+  "status": 200,
+  "body": [
+   {
+    "id": "034f7a56-1aac-4a02-b41a-cbff3b633783",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "750967e2-99fe-471f-8640-910b3889a596",
+     "user_id": null,
+     "name": "Subscriptions",
+     "icon": "subscriptions",
+     "color": "#879391",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Netflix",
+    "amount": "649.00",
+    "transaction_type": "expense",
+    "payment_method": "card",
+    "description": null,
+    "frequency": "monthly",
+    "interval": 1,
+    "start_date": "2026-12-01",
+    "end_date": null,
+    "next_run_date": "2027-01-01",
+    "last_run_date": "2026-12-01",
+    "is_active": true,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   }
+  ]
+ },
+ "GET /transactions/recent?limit=8": {
+  "status": 200,
+  "body": [
+   {
+    "id": "f538ad43-deae-422e-8fa6-b9b5d81ddb7a",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+     "user_id": null,
+     "name": "Transport",
+     "icon": "directions_car",
+     "color": "#BCC9C6",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Metro",
+    "amount": "45.00",
+    "transaction_type": "expense",
+    "payment_method": "upi",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-12T09:30:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": null,
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "de68795f-e761-481c-bf94-8832d6c3c5a5",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+     "user_id": null,
+     "name": "Food & Dining",
+     "icon": "restaurant",
+     "color": "#FFB59A",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Chai",
+    "amount": "20.00",
+    "transaction_type": "expense",
+    "payment_method": "cash",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-12T06:30:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": null,
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "c37b6ebc-61c2-4ec9-9207-878197415750",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+     "user_id": null,
+     "name": "Food & Dining",
+     "icon": "restaurant",
+     "color": "#FFB59A",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "BigBasket groceries",
+    "amount": "1240.00",
+    "transaction_type": "expense",
+    "payment_method": "upi",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-11T15:10:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": null,
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "7b4902a9-1694-4b2d-9700-1080e5bd512b",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+     "user_id": null,
+     "name": "Transport",
+     "icon": "directions_car",
+     "color": "#BCC9C6",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Auto",
+    "amount": "90.00",
+    "transaction_type": "expense",
+    "payment_method": "cash",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-11T14:00:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "093267b8-7ef3-4417-9df2-82ce935faa10",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+     "user_id": null,
+     "name": "Food & Dining",
+     "icon": "restaurant",
+     "color": "#FFB59A",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Swiggy",
+    "amount": "289.00",
+    "transaction_type": "expense",
+    "payment_method": "upi",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-11T07:40:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "f2813f7b-b61c-44f8-8be1-6047a93a668b",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+     "user_id": null,
+     "name": "Transport",
+     "icon": "directions_car",
+     "color": "#BCC9C6",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Metro",
+    "amount": "45.00",
+    "transaction_type": "expense",
+    "payment_method": "upi",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-11T03:20:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "f3d6bb16-8166-4f1a-b949-24e10eb7cd75",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+     "user_id": null,
+     "name": "Food & Dining",
+     "icon": "restaurant",
+     "color": "#FFB59A",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Zomato",
+    "amount": "412.00",
+    "transaction_type": "expense",
+    "payment_method": "upi",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-10T16:40:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": null,
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   },
+   {
+    "id": "03b7c412-38fb-4ab5-b0f9-d418c31cd999",
+    "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+    "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+    "category": {
+     "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+     "user_id": null,
+     "name": "Transport",
+     "icon": "directions_car",
+     "color": "#BCC9C6",
+     "parent_id": null,
+     "is_default": true,
+     "created_at": "2026-10-20T16:09:08.949005Z"
+    },
+    "merchant_name": "Uber",
+    "amount": "214.00",
+    "transaction_type": "expense",
+    "payment_method": "upi",
+    "description": null,
+    "status": "completed",
+    "notes": null,
+    "tags": [],
+    "receipt_url": null,
+    "occurred_at": "2026-12-10T13:15:00Z",
+    "recurring_transaction_id": null,
+    "voice_call_id": "bb65c9c7-b4a6-4cb0-9506-313ef0d99651",
+    "distribution": null,
+    "created_at": "2026-12-11T19:21:45.524247Z",
+    "updated_at": "2026-12-11T19:21:45.524247Z"
+   }
+  ]
+ },
+ "GET /transactions?date_from=2026-12-12&date_to=2026-12-12&group_by=date&per_page=100&status=completed&transaction_type=expense": {
+  "status": 200,
+  "body": {
+   "groups": [
+    {
+     "date": "2026-12-12",
+     "label": "Today",
+     "transactions": [
+      {
+       "id": "f538ad43-deae-422e-8fa6-b9b5d81ddb7a",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+        "user_id": null,
+        "name": "Transport",
+        "icon": "directions_car",
+        "color": "#BCC9C6",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Metro",
+       "amount": "45.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-12T09:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "de68795f-e761-481c-bf94-8832d6c3c5a5",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Chai",
+       "amount": "20.00",
+       "transaction_type": "expense",
+       "payment_method": "cash",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-12T06:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    }
+   ],
+   "pagination": {
+    "page": 1,
+    "per_page": 100,
+    "total_items": 2,
+    "total_pages": 1
+   }
+  }
+ },
+ "GET /transactions?group_by=date&per_page=50&sort_by=occurred_at&sort_order=desc": {
+  "status": 200,
+  "body": {
+   "groups": [
+    {
+     "date": "2026-12-12",
+     "label": "Today",
+     "transactions": [
+      {
+       "id": "f538ad43-deae-422e-8fa6-b9b5d81ddb7a",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+        "user_id": null,
+        "name": "Transport",
+        "icon": "directions_car",
+        "color": "#BCC9C6",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Metro",
+       "amount": "45.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-12T09:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "de68795f-e761-481c-bf94-8832d6c3c5a5",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Chai",
+       "amount": "20.00",
+       "transaction_type": "expense",
+       "payment_method": "cash",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-12T06:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    },
+    {
+     "date": "2026-12-11",
+     "label": "Yesterday",
+     "transactions": [
+      {
+       "id": "c37b6ebc-61c2-4ec9-9207-878197415750",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "BigBasket groceries",
+       "amount": "1240.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-11T15:10:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "7b4902a9-1694-4b2d-9700-1080e5bd512b",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+        "user_id": null,
+        "name": "Transport",
+        "icon": "directions_car",
+        "color": "#BCC9C6",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Auto",
+       "amount": "90.00",
+       "transaction_type": "expense",
+       "payment_method": "cash",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-11T14:00:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "093267b8-7ef3-4417-9df2-82ce935faa10",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Swiggy",
+       "amount": "289.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-11T07:40:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "f2813f7b-b61c-44f8-8be1-6047a93a668b",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+        "user_id": null,
+        "name": "Transport",
+        "icon": "directions_car",
+        "color": "#BCC9C6",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Metro",
+       "amount": "45.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-11T03:20:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    },
+    {
+     "date": "2026-12-10",
+     "label": "December 10, 2026",
+     "transactions": [
+      {
+       "id": "f3d6bb16-8166-4f1a-b949-24e10eb7cd75",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Zomato",
+       "amount": "412.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-10T16:40:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "03b7c412-38fb-4ab5-b0f9-d418c31cd999",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+        "user_id": null,
+        "name": "Transport",
+        "icon": "directions_car",
+        "color": "#BCC9C6",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Uber",
+       "amount": "214.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-10T13:15:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "bb65c9c7-b4a6-4cb0-9506-313ef0d99651",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "ee4b17dc-2ff1-423d-886a-9b0a82e68201",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Office canteen",
+       "amount": "120.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-10T08:00:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "bb65c9c7-b4a6-4cb0-9506-313ef0d99651",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "4d5ae840-221f-4f15-bf70-fc6f5f7fb328",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Chai & samosa",
+       "amount": "45.00",
+       "transaction_type": "expense",
+       "payment_method": "cash",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-10T03:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "bb65c9c7-b4a6-4cb0-9506-313ef0d99651",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    },
+    {
+     "date": "2026-12-09",
+     "label": "December 09, 2026",
+     "transactions": [
+      {
+       "id": "01fcf823-b555-447d-94e2-9f28f0fca2de",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "791d9bfa-893f-4eac-bf12-140e768e3b28",
+        "user_id": null,
+        "name": "Entertainment",
+        "icon": "movie",
+        "color": "#E4E1E9",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Movie · PVR",
+       "amount": "560.00",
+       "transaction_type": "expense",
+       "payment_method": "card",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-09T11:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "d2da463d-df83-4fcf-8e11-e41844fe77fe",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "24cb13a2-31f0-4256-a670-374bb0f6499c",
+        "user_id": null,
+        "name": "Utilities",
+        "icon": "bolt",
+        "color": "#3D4947",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Electricity bill",
+       "amount": "1450.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-09T04:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    },
+    {
+     "date": "2026-12-08",
+     "label": "December 08, 2026",
+     "transactions": [
+      {
+       "id": "4913b04e-253a-4c99-bb6f-e9fbcbfa3c39",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "6e13f096-4970-44fc-9bb9-ab68009f13cc",
+        "user_id": null,
+        "name": "Health",
+        "icon": "favorite",
+        "color": "#FFB4AB",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Pharmacy",
+       "amount": "340.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-08T14:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "fef20b20-4f18-4d5f-9d06-187399cbaa36",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "f7524b46-e8e5-4f0d-a0c1-8600673eaaf4",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Swiggy",
+       "amount": "265.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-08T07:20:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "fef20b20-4f18-4d5f-9d06-187399cbaa36",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "b2886cb7-ba3c-430e-a6e4-8e65e4f0f184",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+        "user_id": null,
+        "name": "Transport",
+        "icon": "directions_car",
+        "color": "#BCC9C6",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Metro",
+       "amount": "45.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-08T03:15:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": "fef20b20-4f18-4d5f-9d06-187399cbaa36",
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    },
+    {
+     "date": "2026-12-07",
+     "label": "December 07, 2026",
+     "transactions": [
+      {
+       "id": "9d30d50a-35ff-44d8-8178-be92d60c4206",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "206c3c3b-9caa-411e-8e17-ffe4922bf46a",
+        "user_id": null,
+        "name": "Food & Dining",
+        "icon": "restaurant",
+        "color": "#FFB59A",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Dinner with friends",
+       "amount": "850.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-07T13:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "e6b24706-f123-4369-a407-c9d21cad6c4e",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "c5c95222-7c5f-4ae4-82b9-7ca7e463912c",
+        "user_id": null,
+        "name": "Shopping",
+        "icon": "shopping_bag",
+        "color": "#A6CFC8",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Amazon",
+       "amount": "1299.00",
+       "transaction_type": "expense",
+       "payment_method": "card",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-07T06:00:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    },
+    {
+     "date": "2026-12-06",
+     "label": "December 06, 2026",
+     "transactions": [
+      {
+       "id": "a1a77a06-d593-43ed-bd13-e1fe33405c0a",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "25a56ac7-89c6-4e40-99e9-89608a03474a",
+        "user_id": null,
+        "name": "Other",
+        "icon": "category",
+        "color": "#879391",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Haircut",
+       "amount": "250.00",
+       "transaction_type": "expense",
+       "payment_method": "cash",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-06T08:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "44e9d3d9-38eb-4ea1-a890-d5835e8c9859",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "ad0d9e82-3d91-4c08-98d7-625eb102f9bf",
+        "user_id": null,
+        "name": "Transport",
+        "icon": "directions_car",
+        "color": "#BCC9C6",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Petrol",
+       "amount": "500.00",
+       "transaction_type": "expense",
+       "payment_method": "upi",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-06T03:40:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    },
+    {
+     "date": "2026-12-01",
+     "label": "December 01, 2026",
+     "transactions": [
+      {
+       "id": "46155eca-1bca-4046-ad3e-506c856d53a0",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "41093373-4152-45b0-b388-d269f7b687d0",
+        "user_id": null,
+        "name": "Housing",
+        "icon": "home",
+        "color": "#6BD8CB",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Rent",
+       "amount": "15000.00",
+       "transaction_type": "expense",
+       "payment_method": "bank_transfer",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-01T04:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "3351f0fb-f6f8-4770-970f-345d9a7960d3",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "70745fda-8ffb-4d5a-9585-586dbbcafa85",
+        "user_id": null,
+        "name": "Income",
+        "icon": "account_balance",
+        "color": "#29A195",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Salary",
+       "amount": "65000.00",
+       "transaction_type": "income",
+       "payment_method": "bank_transfer",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-01T03:30:00Z",
+       "recurring_transaction_id": null,
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      },
+      {
+       "id": "489daf53-bfb5-40b3-9a33-fecf152b30b1",
+       "user_id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+       "account_id": "5cdbd3e3-f7d6-4c70-aa64-17036f836dff",
+       "category": {
+        "id": "750967e2-99fe-471f-8640-910b3889a596",
+        "user_id": null,
+        "name": "Subscriptions",
+        "icon": "subscriptions",
+        "color": "#879391",
+        "parent_id": null,
+        "is_default": true,
+        "created_at": "2026-10-20T16:09:08.949005Z"
+       },
+       "merchant_name": "Netflix",
+       "amount": "649.00",
+       "transaction_type": "expense",
+       "payment_method": "card",
+       "description": null,
+       "status": "completed",
+       "notes": null,
+       "tags": [],
+       "receipt_url": null,
+       "occurred_at": "2026-12-01T02:00:00Z",
+       "recurring_transaction_id": "034f7a56-1aac-4a02-b41a-cbff3b633783",
+       "voice_call_id": null,
+       "distribution": null,
+       "created_at": "2026-12-11T19:21:45.524247Z",
+       "updated_at": "2026-12-11T19:21:45.524247Z"
+      }
+     ]
+    }
+   ],
+   "pagination": {
+    "page": 1,
+    "per_page": 50,
+    "total_items": 22,
+    "total_pages": 1
+   }
+  }
+ },
+ "GET /users/me": {
+  "status": 200,
+  "body": {
+   "id": "2b8de7ba-5ec1-47a4-9cb4-a02457a950b8",
+   "email": "guest@example.com",
+   "first_name": "Guest",
+   "last_name": "Demo",
+   "full_name": "Guest Demo",
+   "tier": "free",
+   "preferred_currency": "INR",
+   "timezone": "Asia/Kolkata",
+   "avatar_url": null,
+   "is_active": true,
+   "onboarded_at": "2026-12-11T19:21:45.530875Z",
+   "phone_number": null,
+   "call_language": "en",
+   "daily_call_enabled": false,
+   "daily_call_time": null,
+   "daily_call_days": 127,
+   "call_goal_updates": true,
+   "call_budget_alerts": true,
+   "call_budget_edits": true,
+   "call_stats_enabled": true,
+   "streaks_enabled": true,
+   "call_retry_enabled": false,
+   "call_retry_minutes": 30,
+   "weekly_review_enabled": false,
+   "weekly_review_day": 6,
+   "weekly_review_time": null,
+   "is_demo": true,
+   "lender_id": null,
+   "created_at": "2026-12-11T19:21:45.524247Z",
+   "updated_at": "2026-12-11T19:21:45.524247Z"
+  }
+ },
+ "GET /voice-agent/calls": {
+  "status": 200,
+  "body": [
+   {
+    "id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+    "session_id": null,
+    "trigger": "scheduled",
+    "kind": "daily",
+    "call_date": "2026-12-11",
+    "language": "en",
+    "status": "completed",
+    "duration_seconds": 64,
+    "cost": null,
+    "recording_url": null,
+    "error": null,
+    "created_at": "2026-12-11T15:34:00Z",
+    "expense_count": 3,
+    "expense_total": "424.00"
+   },
+   {
+    "id": "bb65c9c7-b4a6-4cb0-9506-313ef0d99651",
+    "session_id": null,
+    "trigger": "scheduled",
+    "kind": "daily",
+    "call_date": "2026-12-10",
+    "language": "en",
+    "status": "completed",
+    "duration_seconds": 71,
+    "cost": null,
+    "recording_url": null,
+    "error": null,
+    "created_at": "2026-12-10T15:34:00Z",
+    "expense_count": 3,
+    "expense_total": "379.00"
+   },
+   {
+    "id": "277a6111-690e-4ff3-8368-d662109820bb",
+    "session_id": null,
+    "trigger": "scheduled",
+    "kind": "daily",
+    "call_date": "2026-12-09",
+    "language": "en",
+    "status": "no-answer",
+    "duration_seconds": null,
+    "cost": null,
+    "recording_url": null,
+    "error": null,
+    "created_at": "2026-12-09T15:30:00Z",
+    "expense_count": 0,
+    "expense_total": "0"
+   },
+   {
+    "id": "fef20b20-4f18-4d5f-9d06-187399cbaa36",
+    "session_id": null,
+    "trigger": "scheduled",
+    "kind": "daily",
+    "call_date": "2026-12-08",
+    "language": "en",
+    "status": "completed",
+    "duration_seconds": 52,
+    "cost": null,
+    "recording_url": null,
+    "error": null,
+    "created_at": "2026-12-08T15:34:00Z",
+    "expense_count": 3,
+    "expense_total": "650.00"
+   },
+   {
+    "id": "757cfcd8-9c9e-4089-b8f1-47110caa3c7b",
+    "session_id": null,
+    "trigger": "scheduled",
+    "kind": "review",
+    "call_date": "2026-12-06",
+    "language": "en",
+    "status": "completed",
+    "duration_seconds": 98,
+    "cost": null,
+    "recording_url": null,
+    "error": null,
+    "created_at": "2026-12-06T13:32:00Z",
+    "expense_count": 0,
+    "expense_total": "0"
+   },
+   {
+    "id": "de1a177f-34a5-471a-beb6-55e2dbac2c5f",
+    "session_id": null,
+    "trigger": "scheduled",
+    "kind": "reminder",
+    "call_date": "2026-11-12",
+    "language": "en",
+    "status": "completed",
+    "duration_seconds": 31,
+    "cost": null,
+    "recording_url": null,
+    "error": null,
+    "created_at": "2026-11-12T13:30:00Z",
+    "expense_count": 0,
+    "expense_total": "0"
+   }
+  ]
+ },
+ "GET /voice-agent/calls/d9b6395b-c4bc-4866-a089-622f91ec7121": {
+  "status": 200,
+  "body": {
+   "id": "d9b6395b-c4bc-4866-a089-622f91ec7121",
+   "session_id": null,
+   "trigger": "scheduled",
+   "kind": "daily",
+   "call_date": "2026-12-11",
+   "language": "en",
+   "status": "completed",
+   "duration_seconds": 64,
+   "cost": null,
+   "recording_url": null,
+   "error": null,
+   "created_at": "2026-12-11T15:34:00Z",
+   "expense_count": 3,
+   "expense_total": "424.00",
+   "transcript": [
+    {
+     "role": "assistant",
+     "text": "Hi Guest, Fivo here! What did you spend on today?"
+    },
+    {
+     "role": "user",
+     "text": "Metro in the morning, 45, and Swiggy for lunch, 289."
+    },
+    {
+     "role": "assistant",
+     "text": "Got it. Metro 45 and Swiggy 289. Anything else?"
+    },
+    {
+     "role": "user",
+     "text": "Auto back home, 90."
+    },
+    {
+     "role": "assistant",
+     "text": "Auto 90. So that's metro 45, Swiggy 289 and auto 90. Shall I save these?"
+    },
+    {
+     "role": "user",
+     "text": "Yes."
+    },
+    {
+     "role": "assistant",
+     "text": "Saved. You've spent 424 today, and food is at 61% of your monthly food budget with a week to go. Talk tomorrow!"
+    }
+   ],
+   "transactions": [
+    {
+     "id": "f2813f7b-b61c-44f8-8be1-6047a93a668b",
+     "merchant_name": "Metro",
+     "amount": "45.00",
+     "transaction_type": "expense",
+     "category": "Transport",
+     "occurred_at": "2026-12-11T03:20:00Z"
+    },
+    {
+     "id": "093267b8-7ef3-4417-9df2-82ce935faa10",
+     "merchant_name": "Swiggy",
+     "amount": "289.00",
+     "transaction_type": "expense",
+     "category": "Food & Dining",
+     "occurred_at": "2026-12-11T07:40:00Z"
+    },
+    {
+     "id": "7b4902a9-1694-4b2d-9700-1080e5bd512b",
+     "merchant_name": "Auto",
+     "amount": "90.00",
+     "transaction_type": "expense",
+     "category": "Transport",
+     "occurred_at": "2026-12-11T14:00:00Z"
+    }
+   ]
+  }
+ },
+ "GET /voice-agent/goal": {
+  "status": 200,
+  "body": {
+   "label": "Food & Dining under 3500",
+   "category": "Food & Dining",
+   "amount": 3500,
+   "spent": 3241,
+   "left": 259,
+   "days_left": 1,
+   "start_date": "2026-12-07",
+   "end_date": "2026-12-13",
+   "is_over": false,
+   "is_upcoming": false
+  }
+ },
+ "GET /voice-agent/stats": {
+  "status": 200,
+  "body": {
+   "days": 30,
+   "calls": 5,
+   "answered": 4,
+   "answer_rate": 0.8,
+   "avg_seconds": 71,
+   "items_logged": 9,
+   "items_per_call": 2.2,
+   "days_logged": 8,
+   "by_kind": {
+    "daily": 3,
+    "review": 1,
+    "reminder": 0
+   }
+  }
+ },
+ "GET /voice-agent/streak": {
+  "status": 200,
+  "body": {
+   "current": 7,
+   "best": 7,
+   "today_done": true,
+   "days": [
+    {
+     "date": "2026-11-29",
+     "status": "before"
+    },
+    {
+     "date": "2026-11-30",
+     "status": "before"
+    },
+    {
+     "date": "2026-12-01",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-02",
+     "status": "before"
+    },
+    {
+     "date": "2026-12-03",
+     "status": "before"
+    },
+    {
+     "date": "2026-12-04",
+     "status": "before"
+    },
+    {
+     "date": "2026-12-05",
+     "status": "before"
+    },
+    {
+     "date": "2026-12-06",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-07",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-08",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-09",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-10",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-11",
+     "status": "done"
+    },
+    {
+     "date": "2026-12-12",
+     "status": "done"
+    }
+   ]
+  }
+ }
+}
