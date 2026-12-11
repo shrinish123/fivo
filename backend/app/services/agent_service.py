@@ -562,6 +562,25 @@ async def _commit_transaction(
             TransactionDistributionRequest(start_month=start_month, months=int(plan["months"])),
         )
         txn = await transaction_service.get_transaction(session, user_id, txn.id)
+
+    # The payload is kept as the record of what was saved (the card in the
+    # history, the agent's notes, a call's "Saved: ..."), so its spread must
+    # be the saved one: gone when none was made, and with the months and
+    # amounts as they were actually written.
+    saved_spread = txn.distribution
+    if plan and saved_spread is None:
+        del payload["distribution"]
+    elif plan and saved_spread is not None:
+        payload["distribution"] = {
+            "months": saved_spread.months,
+            "follows_date": bool(plan.get("follows_date")),
+            "start_month": saved_spread.start_month.isoformat(),
+            "per_month": str(saved_spread.allocations[0].amount),
+            "schedule": [
+                {"period_start": a.period_start.isoformat(), "amount": str(a.amount)}
+                for a in saved_spread.allocations
+            ],
+        }
     return txn.model_dump(mode="json")
 
 
