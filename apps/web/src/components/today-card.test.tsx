@@ -144,6 +144,17 @@ describe("TodayCard", () => {
     expect(screen.queryByTestId("today-spent")).not.toBeInTheDocument();
   });
 
+  it("keeps the last figures when a refresh fails", async () => {
+    const view = show(AFTERNOON);
+    expect(await screen.findByTestId("today-spent")).toHaveTextContent("₹65");
+    vi.mocked(getDailySpend).mockRejectedValue(new Error("down"));
+    view.rerender(<TodayCard refreshKey={1} />);
+    await vi.waitFor(() => expect(getDailySpend).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("today-spent")).toHaveTextContent("₹65");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("without a budget, leaves the per-day line out", async () => {
     show(AFTERNOON, { data: { ...DEC, budget: null } });
     expect(await screen.findByTestId("today-spent")).toHaveTextContent("₹65");

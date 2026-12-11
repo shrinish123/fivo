@@ -13,7 +13,7 @@ export function LenderShell({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard>
       <UserProvider>
-        <div className="min-h-dvh bg-background text-[14px]">
+        <div className="min-h-dvh text-[14px]">
           <Header />
           <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{children}</main>
         </div>

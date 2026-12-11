@@ -33,7 +33,7 @@ const LAST_UPDATED = "May 31, 2026";
 
 export default function PrivacyPage() {
   return (
-    <main className="min-h-screen bg-background text-on-surface">
+    <main className="min-h-screen text-on-surface">
       <header className="border-b border-outline-variant">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
           <Link href="/" aria-label="Fivo home">

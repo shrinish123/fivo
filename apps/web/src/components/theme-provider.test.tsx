@@ -41,6 +41,18 @@ describe("ThemeProvider", () => {
     expect(screen.getByTestId("look")).toHaveTextContent("ember");
   });
 
+  it("puts the saved theme and mode back on <html> if they were reset", () => {
+    localStorage.setItem("fivo:look", "tide");
+    localStorage.setItem("fivo:theme", "light");
+    // What React leaves after re-rendering <html> on the client.
+    root.className = "dark";
+    root.setAttribute("data-look", "ember");
+    render(<ThemeProvider><Probe /></ThemeProvider>);
+    expect(root.getAttribute("data-look")).toBe("tide");
+    expect(root.classList.contains("light")).toBe(true);
+    expect(root.classList.contains("dark")).toBe(false);
+  });
+
   it("picking a theme saves it and puts it on <html>", () => {
     render(<ThemeProvider><Probe /></ThemeProvider>);
     fireEvent.click(screen.getByText("tide"));

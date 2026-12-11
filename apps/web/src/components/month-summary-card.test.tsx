@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { violations } from "@/test/a11y";
 
-vi.mock("@fivo/api", () => ({ getDailySpend: vi.fn() }));
+vi.mock("@fivo/api", () => ({ getDailySpend: vi.fn(), ApiError: class ApiError extends Error {} }));
 
 import { getDailySpend, type DailySpendResponse } from "@fivo/api";
 
@@ -73,6 +73,22 @@ describe("MonthSummaryCard", () => {
   it("says when a budget set for later starts", async () => {
     show({ ...DEC, budget: null, budget_starts_on: "2027-01-01" });
     expect(await screen.findByText("Your monthly budget starts on January 1.")).toBeInTheDocument();
+  });
+
+  it("says so when the month can't be loaded, and keeps the last figures when a refresh fails", async () => {
+    vi.mocked(getDailySpend).mockRejectedValue(new Error("down"));
+    const first = render(<MonthSummaryCard refreshKey={0} balance={ready} income={ready} />);
+    expect(await screen.findByText("Network error")).toBeInTheDocument();
+    first.unmount();
+
+    const view = show(DEC);
+    expect(await screen.findByTestId("month-spent")).toHaveTextContent("₹220");
+    vi.mocked(getDailySpend).mockRejectedValue(new Error("down"));
+    view.rerender(<MonthSummaryCard refreshKey={1} balance={ready} income={ready} />);
+    await vi.waitFor(() => expect(getDailySpend).toHaveBeenCalledTimes(3));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("month-spent")).toHaveTextContent("₹220");
+    expect(screen.queryByText("Network error")).not.toBeInTheDocument();
   });
 
   it("shows a dash for a figure that failed, an ellipsis while loading", async () => {

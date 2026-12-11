@@ -35,7 +35,8 @@ export function MonthSummaryCard({ refreshKey, balance, income }: Props) {
       </section>
     );
   }
-  if (daily.error || !data) {
+  // Only with nothing to show: a refresh that fails keeps the last figures.
+  if (!data) {
     return (
       <section className="ui-panel">
         <div className="ui-panel-header">
