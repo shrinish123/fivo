@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { violations } from "@/test/a11y";
@@ -67,10 +67,11 @@ const STREAK: StreakResponse = {
   })),
 };
 
-// A daily call that started at 8:40 pm and ran two minutes.
+// The evening call: started at 8:40 pm and ran two minutes.
 const SETTLED = {
   id: "call-1",
   kind: "daily",
+  trigger: "scheduled",
   call_date: "2026-12-10",
   status: "completed",
   created_at: "2026-12-10T15:10:00Z",
@@ -150,12 +151,49 @@ describe("TodayCard", () => {
     show(LATE, { spends: [late, lunch, coffee] });
     await screen.findByRole("button", { name: "Swiggy Instamart ₹1,240 at 10:40 pm" });
     const labels = screen.getAllByTestId("tonight-label");
-    expect(labels.map((l) => l.textContent)).toEqual(["Swiggy Instamart ₹1,240", "Lunch ₹150"]);
-    // The late one is pushed left, back inside the strip; lunch sits centred.
-    expect(labels[0].style.transform).toMatch(/calc\(-50% \+ -\d+px\)/);
-    expect(labels[1].style.transform).toContain("calc(-50% + 0px)");
+    expect(labels.map((l) => l.textContent)).toEqual(["Lunch ₹150", "Swiggy Instamart ₹1,240"]);
+    // Lunch sits centred on its dot; the late one is pushed left, back inside the strip.
+    expect(labels[0].style.transform).toContain("calc(-50% + 0px)");
+    expect(labels[1].style.transform).toMatch(/calc\(-50% \+ -\d+px\)/);
     // Coffee still has its dot and its name for assistive tech.
-    expect(screen.getByRole("button", { name: "Coffee ₹90 at 2 pm" })).toBeInTheDocument();
+    const coffeeDot = screen.getByRole("button", { name: "Coffee ₹90 at 2 pm" });
+
+    // Hovering it shows its label, and lunch's steps aside instead of printing under it.
+    fireEvent.mouseEnter(coffeeDot);
+    expect(screen.getAllByTestId("tonight-label").map((l) => l.textContent)).toEqual([
+      "Coffee ₹90",
+      "Swiggy Instamart ₹1,240",
+    ]);
+    fireEvent.mouseLeave(coffeeDot);
+    expect(screen.getAllByTestId("tonight-label").map((l) => l.textContent)).toEqual([
+      "Lunch ₹150",
+      "Swiggy Instamart ₹1,240",
+    ]);
+  });
+
+  it("draws spends saved in the same minute as one mark that names them all", async () => {
+    // Said to the agent in one sentence at 7:05 pm.
+    const auto = spend("x", "Auto", 80, "2026-12-10T13:35:00Z");
+    const dinner = spend("y", "Dinner", 150, "2026-12-10T13:35:20Z");
+    show(NIGHT, { spends: [CHAI, auto, dinner] });
+    expect(
+      await screen.findByRole("button", { name: "2 spends, ₹230, at 7:05 pm: Auto ₹80, Dinner ₹150" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByTestId("tonight-spend")).toHaveLength(2);
+    expect(screen.getAllByTestId("tonight-label").map((l) => l.textContent)).toEqual(["Chai ₹25", "2 spends ₹230"]);
+    expect(screen.getByTestId("tonight-summary")).toHaveTextContent("3 spends today, by time of day.");
+  });
+
+  it("moves with the clock without a reload", async () => {
+    // The intervals too, this time (a second useFakeTimers alone changes nothing).
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    show("2026-12-10T14:59:00Z"); // 8:29 pm in India
+    expect(await screen.findByText("Fivo calls at 8:30 pm")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60_000);
+    });
+    expect(screen.getByTestId("tonight-status")).toHaveTextContent("Tonight's call hasn't happened yet");
   });
 
   it("says the daily-spend request failed, in place of a skeleton that never ends", async () => {
@@ -299,6 +337,74 @@ describe("TodayCard", () => {
       const { container } = show(NIGHT, { calls: [ringing] });
       expect(await screen.findByTestId("tonight-status")).toHaveTextContent("Fivo is calling now");
       expect(container.querySelector(".voice-pulse")).not.toBeNull();
+    });
+
+    it("says nothing about a call until today's calls are known, or when they can't be read", async () => {
+      vi.setSystemTime(new Date(LATE));
+      vi.mocked(getDailySpend).mockResolvedValue(DEC);
+      vi.mocked(listTransactions).mockResolvedValue({ groups: [], pagination: {} } as never);
+      vi.mocked(getStreak).mockResolvedValue(STREAK);
+      let fail: (e: Error) => void = () => {};
+      vi.mocked(listVoiceCalls).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+      const { container } = render(<TodayCard refreshKey={0} />);
+      // The spend figure is up; the calls request is still out.
+      expect(await screen.findByTestId("today-spent")).toHaveTextContent("₹65");
+      expect(screen.getByTestId("tonight-status")).toHaveTextContent("");
+      expect(screen.queryByTestId("tonight-call")).not.toBeInTheDocument();
+
+      await act(async () => fail(new Error("down")));
+      expect(screen.getByTestId("tonight-status")).toHaveTextContent("Couldn't check tonight's call");
+      expect(screen.queryByTestId("tonight-call")).not.toBeInTheDocument();
+      expect(container.querySelector(".voice-pulse")).toBeNull();
+    });
+
+    it("a browser call in the morning doesn't settle the day: the evening call is still due", async () => {
+      const morning = { ...SETTLED, id: "call-0", trigger: "web", created_at: "2026-12-10T04:30:00Z", expense_count: 1 } as VoiceCallResponse;
+      const said = spend("m", "Breakfast", 60, "2026-12-10T04:31:00Z", { voice_call_id: "call-0" });
+      show(AFTERNOON, { calls: [morning], spends: [said, LUNCH] });
+      expect(await screen.findByTestId("tonight-status")).toHaveTextContent("Fivo calls at 8:30 pm");
+      expect(screen.getByTestId("tonight-call").dataset.call).toBe("due");
+      // What was said on it is still named, off the line.
+      expect(await screen.findByTestId("tonight-on-call")).toHaveTextContent("Logged on the call: Breakfast ₹60");
+      expect(screen.getAllByTestId("tonight-spend")).toHaveLength(1);
+    });
+
+    it("the evening call ringing outranks an earlier finished call", async () => {
+      const morning = { ...SETTLED, id: "call-0", trigger: "web", created_at: "2026-12-10T04:30:00Z" } as VoiceCallResponse;
+      const ringing = { ...SETTLED, id: "call-4", status: "ringing", duration_seconds: null } as VoiceCallResponse;
+      show(NIGHT, { calls: [morning, ringing] });
+      expect(await screen.findByTestId("tonight-status")).toHaveTextContent("Fivo is calling now");
+    });
+
+    it("names the spends of every finished call today, not only the newest", async () => {
+      const again = { ...SETTLED, id: "call-9", trigger: "manual", created_at: "2026-12-10T16:00:00Z", duration_seconds: 60, expense_count: 1 } as VoiceCallResponse;
+      const said = [
+        spend("c", "Auto", 80, "2026-12-10T15:11:00Z", { voice_call_id: "call-1" }),
+        spend("d", "Dinner", 150, "2026-12-10T15:11:30Z", { voice_call_id: "call-1" }),
+        spend("e", "Paan", 20, "2026-12-10T16:00:30Z", { voice_call_id: "call-9" }),
+      ];
+      show(NIGHT, { calls: [SETTLED, again], spends: said });
+      expect(await screen.findByTestId("tonight-on-call")).toHaveTextContent(
+        "Logged on the call: Auto ₹80, Dinner ₹150, Paan ₹20",
+      );
+      expect(screen.queryByTestId("tonight-spend")).not.toBeInTheDocument();
+      // The newest finished call is the one the status names.
+      expect(screen.getByTestId("tonight-status")).toHaveTextContent("Settled at 9:31 pm · 1 logged on the call");
+    });
+
+    it("keeps asking while a call is on, and settles without a reload", async () => {
+      // The intervals too, this time (a second useFakeTimers alone changes nothing).
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      const ringing = { ...SETTLED, status: "in-progress", duration_seconds: null } as VoiceCallResponse;
+      show(NIGHT, { calls: [ringing] });
+      expect(await screen.findByText("Fivo is calling now")).toBeInTheDocument();
+
+      vi.mocked(listVoiceCalls).mockResolvedValue([SETTLED]);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(await screen.findByText("Settled at 8:42 pm · 3 logged on the call")).toBeInTheDocument();
     });
 
     it("names what was said on the call under the strip, not on the day's line", async () => {
