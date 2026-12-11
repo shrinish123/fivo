@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { violations } from "@/test/a11y";
@@ -83,9 +84,16 @@ const AFTERNOON = "2026-12-10T10:30:00Z"; // 4 pm in India
 const NIGHT = "2026-12-10T16:30:00Z"; // 10 pm in India
 const LATE = "2026-12-10T18:00:00Z"; // 11:30 pm in India, past the two hours Fivo keeps ringing
 
+/** Home, as far as the card is concerned: a refresh key the card can ask to bump. */
+function Host() {
+  const [key, setKey] = useState(0);
+  const refreshAll = useCallback(() => setKey((k) => k + 1), []);
+  return <TodayCard refreshKey={key} onStale={refreshAll} />;
+}
+
 function show(
   nowUtc: string,
-  { calls = [], spends = [CHAI, LUNCH], data = DEC }: { calls?: VoiceCallResponse[]; spends?: TransactionResponse[]; data?: DailySpendResponse } = {},
+  { calls = [], spends = [CHAI, LUNCH], data = DEC, bare = false }: { calls?: VoiceCallResponse[]; spends?: TransactionResponse[]; data?: DailySpendResponse; bare?: boolean } = {},
 ) {
   vi.setSystemTime(new Date(nowUtc));
   vi.mocked(getDailySpend).mockResolvedValue(data);
@@ -95,7 +103,7 @@ function show(
   } as never);
   vi.mocked(getStreak).mockResolvedValue(STREAK);
   vi.mocked(listVoiceCalls).mockResolvedValue(calls);
-  return render(<TodayCard refreshKey={0} />);
+  return render(bare ? <TodayCard refreshKey={0} /> : <Host />);
 }
 
 describe("TodayCard", () => {
@@ -193,6 +201,55 @@ describe("TodayCard", () => {
     expect(listTransactions).toHaveBeenLastCalledWith(expect.objectContaining({ date_from: "2026-12-11" }));
   });
 
+  it("if the new day's figures can't be fetched, stays wholly on yesterday and asks again", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    show("2026-12-10T18:29:30Z"); // 11:59:30 pm on the 10th in India
+    expect(await screen.findByRole("button", { name: "Chai ₹25 at 9 am" })).toBeInTheDocument();
+
+    // Midnight passes with the network down.
+    vi.mocked(getDailySpend).mockRejectedValue(new Error("down"));
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    // Headline and strip are both still the 10th: no empty strip under yesterday's total.
+    expect(screen.getByTestId("today-spent")).toHaveTextContent("₹65");
+    expect(screen.getByRole("button", { name: "Chai ₹25 at 9 am" })).toBeInTheDocument();
+    expect(listTransactions).toHaveBeenLastCalledWith(expect.objectContaining({ date_from: "2026-12-10" }));
+
+    // The network is back: the next try brings the 11th.
+    vi.mocked(getDailySpend).mockResolvedValue({ ...DEC, today: "2026-12-11" });
+    vi.mocked(listTransactions).mockResolvedValue({ groups: [], pagination: {} } as never);
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(await screen.findByText("₹0")).toBeInTheDocument();
+    expect(listTransactions).toHaveBeenLastCalledWith(expect.objectContaining({ date_from: "2026-12-11" }));
+  });
+
+  it("asks nothing while the tab is hidden, and catches up when it comes back", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const ringing = { ...SETTLED, status: "in-progress", duration_seconds: null } as VoiceCallResponse;
+    show(NIGHT, { calls: [ringing] });
+    expect(await screen.findByText("Fivo is calling now")).toBeInTheDocument();
+    const asked = vi.mocked(listVoiceCalls).mock.calls.length;
+
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(vi.mocked(listVoiceCalls).mock.calls.length).toBe(asked);
+
+    visibility.mockReturnValue("visible");
+    vi.mocked(listVoiceCalls).mockResolvedValue([SETTLED]);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText("Settled at 8:42 pm · 3 logged on the call")).toBeInTheDocument();
+    visibility.mockRestore();
+  });
+
   it("draws spends saved in the same minute as one mark that names them all", async () => {
     // Said to the agent in one sentence at 7:05 pm.
     const auto = spend("x", "Auto", 80, "2026-12-10T13:35:00Z");
@@ -230,7 +287,7 @@ describe("TodayCard", () => {
   });
 
   it("keeps the last figures when a refresh fails", async () => {
-    const view = show(AFTERNOON);
+    const view = show(AFTERNOON, { bare: true });
     expect(await screen.findByTestId("today-spent")).toHaveTextContent("₹65");
     vi.mocked(getDailySpend).mockRejectedValue(new Error("down"));
     view.rerender(<TodayCard refreshKey={1} />);
@@ -434,9 +491,9 @@ describe("TodayCard", () => {
     it("after a missed call, keeps looking while Fivo may ring again", async () => {
       vi.useRealTimers();
       vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-      user = { ...USER, call_retry_enabled: true };
+      user = { ...USER, call_retry_enabled: true, call_retry_minutes: 30 };
       const missed = { ...SETTLED, id: "call-2", status: "no-answer", duration_seconds: null, expense_count: 0 } as VoiceCallResponse;
-      show("2026-12-10T15:20:00Z", { calls: [missed] }); // 8:50 pm
+      show("2026-12-10T15:20:00Z", { calls: [missed] }); // 8:50 pm, ten minutes after the miss
       expect(await screen.findByText("Missed tonight's call")).toBeInTheDocument();
 
       // The retry rings and is answered.
@@ -448,11 +505,18 @@ describe("TodayCard", () => {
       expect(await screen.findByText("Settled at 9:02 pm · 2 logged on the call")).toBeInTheDocument();
     });
 
-    it("after a missed call with ringing again off, stops asking", async () => {
+    it.each([
+      ["ringing again is off", { call_retry_enabled: false }, "no-answer", "2026-12-10T15:20:00Z"],
+      ["the call failed in a way Fivo doesn't retry", { call_retry_enabled: true }, "error", "2026-12-10T15:20:00Z"],
+      ["daily calls were turned off after the miss", { call_retry_enabled: true, daily_call_enabled: false }, "no-answer", "2026-12-10T15:20:00Z"],
+      // 30 minutes chosen, and it is now 50 minutes after the miss.
+      ["the minutes for ringing again have passed", { call_retry_enabled: true, call_retry_minutes: 30 }, "no-answer", "2026-12-10T16:00:00Z"],
+    ])("after a missed call, stops asking when %s", async (_why, settings, status, nowUtc) => {
       vi.useRealTimers();
       vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-      const missed = { ...SETTLED, id: "call-2", status: "no-answer", duration_seconds: null } as VoiceCallResponse;
-      show("2026-12-10T15:20:00Z", { calls: [missed] });
+      user = { ...USER, ...settings };
+      const missed = { ...SETTLED, id: "call-2", status, duration_seconds: null } as VoiceCallResponse;
+      show(nowUtc, { calls: [missed] });
       expect(await screen.findByText("Missed tonight's call")).toBeInTheDocument();
       const asked = vi.mocked(listVoiceCalls).mock.calls.length;
       await act(async () => {

@@ -2,6 +2,7 @@
 
 import { getAccountsSummary, getMonthlySummary, getRecentTransactions } from "@fivo/api";
 import Link from "next/link";
+import { useCallback, useState } from "react";
 
 import { CallBadge } from "@/components/call-badge";
 import { DemoGuide } from "@/components/demo-guide";
@@ -25,7 +26,13 @@ import {
 } from "@/lib/format";
 
 export default function DashboardHome() {
-  const { refreshTick } = useVoice();
+  const { refreshTick: voiceTick } = useVoice();
+  // The Today card also asks for a refresh: when a call settles, when the
+  // tab comes back, when the day rolls over. Everything on Home then asks
+  // again together, so the cards never disagree about the same money.
+  const [staleTick, setStaleTick] = useState(0);
+  const refreshAll = useCallback(() => setStaleTick((t) => t + 1), []);
+  const refreshTick = voiceTick + staleTick;
   const { user } = useUser();
   const timezone = user?.timezone || undefined;
   const summary = useApi(() => getAccountsSummary(), [refreshTick]);
@@ -56,7 +63,7 @@ export default function DashboardHome() {
 
       <DemoGuide />
 
-      <TodayCard refreshKey={refreshTick} />
+      <TodayCard refreshKey={refreshTick} onStale={refreshAll} />
 
       {/* The month at a glance, and what Fivo noticed about it, side by side.
           With nothing noticed the insights card renders nothing, and the
