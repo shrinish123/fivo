@@ -7,6 +7,7 @@ import { DailyCallSection } from "@/components/daily-call-section";
 import { PageHeader } from "@/components/page-header";
 import { useTheme, type Theme } from "@/components/theme-provider";
 import { useUser } from "@/components/user-provider";
+import { LOOKS } from "@/lib/looks";
 
 // Common IANA tz subset; "Other" lets the user type their own.
 const TIMEZONES = [
@@ -277,41 +278,103 @@ const THEME_OPTIONS: Array<{
 ];
 
 function AppearanceSection() {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, resolvedTheme, look, setLook } = useTheme();
   return (
     <section data-testid="settings-appearance" className="ui-panel">
       <PanelHeader title="Appearance" description="Saved to this browser only." />
-      <div className="grid grid-cols-1 gap-3 px-4 py-4 sm:grid-cols-3">
-        {THEME_OPTIONS.map((opt) => {
-          const selected = theme === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setTheme(opt.value)}
-              aria-pressed={selected}
-              data-testid={`settings-theme-${opt.value}`}
-              className={`flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors ${
-                selected
-                  ? "border-on-surface bg-surface-container-high"
-                  : "border-outline-variant hover:bg-surface-container-high"
-              }`}
-            >
-              <span
-                className={`material-symbols-outlined mt-px text-[18px] ${selected ? "text-on-surface" : "text-on-surface-variant"}`}
-                aria-hidden
+      <div className="px-4 pt-4">
+        <p id="settings-look-label" className="text-[13px] font-medium text-on-surface">
+          Theme
+        </p>
+        <div
+          role="group"
+          aria-labelledby="settings-look-label"
+          className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4"
+        >
+          {LOOKS.map((opt) => {
+            const selected = look === opt.id;
+            const swatch = opt.swatch[resolvedTheme];
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLook(opt.id)}
+                aria-pressed={selected}
+                data-testid={`settings-look-${opt.id}`}
+                className={`rounded-md border p-2 text-left transition-colors ${
+                  selected
+                    ? "border-on-surface bg-surface-container-high"
+                    : "border-outline-variant hover:bg-surface-container-high"
+                }`}
               >
-                {opt.icon}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[14px] font-medium text-on-surface">
-                  {opt.label}
+                {/* The theme in small: its page, a panel, Home's card, its voice colour. */}
+                <span
+                  aria-hidden
+                  className="flex h-14 items-stretch gap-1.5 rounded border border-outline-variant p-1.5"
+                  style={{ background: swatch.page }}
+                >
+                  <span className="flex-1 rounded-sm" style={{ background: swatch.hero }} />
+                  <span
+                    className="flex w-7 items-end justify-center rounded-sm pb-1"
+                    style={{ background: swatch.panel }}
+                  >
+                    <span className="size-2.5 rounded-full" style={{ background: swatch.accent }} />
+                  </span>
+                </span>
+                <span className="mt-2 flex items-center justify-between gap-2">
+                  <span className="text-[14px] font-medium text-on-surface">{opt.label}</span>
+                  {selected && (
+                    <span className="material-symbols-outlined text-[16px] text-on-surface" aria-hidden>
+                      check
+                    </span>
+                  )}
                 </span>
                 <span className="ui-meta block text-[12px]">{opt.description}</span>
-              </span>
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="px-4 py-4">
+        <p id="settings-mode-label" className="text-[13px] font-medium text-on-surface">
+          Mode
+        </p>
+        <div
+          role="group"
+          aria-labelledby="settings-mode-label"
+          className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3"
+        >
+          {THEME_OPTIONS.map((opt) => {
+            const selected = theme === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setTheme(opt.value)}
+                aria-pressed={selected}
+                data-testid={`settings-theme-${opt.value}`}
+                className={`flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors ${
+                  selected
+                    ? "border-on-surface bg-surface-container-high"
+                    : "border-outline-variant hover:bg-surface-container-high"
+                }`}
+              >
+                <span
+                  className={`material-symbols-outlined mt-px text-[18px] ${selected ? "text-on-surface" : "text-on-surface-variant"}`}
+                  aria-hidden
+                >
+                  {opt.icon}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[14px] font-medium text-on-surface">
+                    {opt.label}
+                  </span>
+                  <span className="ui-meta block text-[12px]">{opt.description}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </section>
   );

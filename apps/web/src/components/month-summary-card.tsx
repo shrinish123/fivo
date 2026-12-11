@@ -113,7 +113,15 @@ export function MonthSummaryCard({ refreshKey, balance, income }: Props) {
 /** Spent against the budget, with a tick at today's share of the month:
  *  a fill past the tick is spending ahead of the month. */
 function BudgetBar({ spent, budget, monthShare }: { spent: number; budget: number; monthShare: number }) {
-  const fill = Math.min(1, budget > 0 ? spent / budget : 1);
+  const share = budget > 0 ? spent / budget : 1;
+  const fill = Math.min(1, share);
+  // Budget state: over it, ahead of the month's pace, or fine.
+  const color =
+    share > 1
+      ? "var(--color-budget-over, var(--color-error))"
+      : share > monthShare + 0.05
+        ? "var(--color-budget-warn, var(--color-chart-spend))"
+        : "var(--color-budget-ok, var(--color-chart-spend))";
   return (
     <div
       role="meter"
@@ -126,7 +134,7 @@ function BudgetBar({ spent, budget, monthShare }: { spent: number; budget: numbe
       <div
         data-testid="month-bar-fill"
         className="h-full rounded-full"
-        style={{ width: `${fill * 100}%`, background: "var(--color-chart-spend)" }}
+        style={{ width: `${fill * 100}%`, background: color }}
       />
       <div
         data-testid="month-bar-today"

@@ -43,7 +43,7 @@ export function SideNav({ open, onClose }: { open: boolean; onClose: () => void 
         />
       )}
       <aside
-        className={`fixed left-0 top-0 z-50 flex h-screen w-56 flex-col border-r border-outline-variant bg-background px-2.5 pb-4 transition-transform duration-200 md:z-40 md:translate-x-0 ${
+        className={`shell-side fixed left-0 top-0 z-50 flex h-screen w-56 flex-col border-r border-outline-variant bg-background px-2.5 pb-4 transition-transform duration-200 md:z-40 md:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -92,7 +92,7 @@ export function SideNav({ open, onClose }: { open: boolean; onClose: () => void 
             onClose();
             openVoice();
           }}
-          className="ui-btn ui-btn-voice w-full justify-between !pr-1.5"
+          className="ui-btn ui-btn-secondary w-full justify-between !pr-1.5"
         >
           Ask Fivo
           <span className="flex size-6 items-center justify-center rounded bg-primary text-on-primary">

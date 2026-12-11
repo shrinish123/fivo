@@ -1,44 +1,46 @@
 import type { Metadata } from "next";
-import { Manrope } from "next/font/google";
+import {
+  Archivo,
+  DM_Sans,
+  DM_Serif_Display,
+  Fraunces,
+  IBM_Plex_Mono,
+  Inter,
+  Inter_Tight,
+  Manrope,
+  Outfit,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 import "./globals.css";
+import "./themes.css";
 
 import { ThemeProvider } from "@/components/theme-provider";
+import { DEFAULT_LOOK } from "@/lib/looks";
+import { themeBootstrap } from "@/lib/theme-bootstrap";
 
-/* Inlined as a blocking <script> below — picks the right theme class on
- * <html> BEFORE React mounts to avoid a dark→light flash on first paint
- * (and vice versa). Kept tiny on purpose.
- *
- * It also drops the comment (and the line breaks around it) that Netlify's
- * edge injects into <head> on the production domain: React can't hydrate
- * past that stray node, throws #418 and re-renders every page on the
- * client. Deploy permalinks don't get the comment, so only prod showed it. */
-const themeBootstrap = `
-(function(){try{
-  var n=document.head.firstChild,next;
-  while(n){next=n.nextSibling;
-    if(n.nodeType===8||(n.nodeType===3&&!n.nodeValue.trim()))n.parentNode.removeChild(n);
-    n=next;}
-}catch(e){}})();
-(function(){try{
-  var k="fivo:theme";
-  var pick=localStorage.getItem(k)||"dark";
-  var resolved=pick;
-  if(pick==="system"){
-    resolved=window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
-  }
-  var r=document.documentElement;
-  r.classList.remove("dark","light");
-  r.classList.add(resolved);
-}catch(e){}})();
-`;
-
-// One family for the whole product (landing + app). globals.css maps
-// --font-headline / --font-body / --font-label onto --font-manrope.
+// Manrope is the landing page's face and Classic's. Inter Tight is the
+// default theme's (Ember). Both are preloaded; every other theme's faces
+// are declared but fetched only when that theme is on, so picking a theme
+// costs nobody else a download.
 const manrope = Manrope({
   variable: "--font-manrope",
   subsets: ["latin"],
   weight: ["300", "400", "500", "600", "700", "800"],
 });
+const interTight = Inter_Tight({ variable: "--font-intertight", subsets: ["latin"] });
+
+// next/font needs literal options on every call, so they repeat.
+const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin"], preload: false });
+const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], axes: ["opsz"], preload: false });
+const plexMono = IBM_Plex_Mono({ variable: "--font-plexmono", subsets: ["latin"], weight: ["400", "500"], preload: false });
+const dmSans = DM_Sans({ variable: "--font-dmsans", subsets: ["latin"], preload: false });
+const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"], preload: false });
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"], preload: false });
+const dmSerif = DM_Serif_Display({ variable: "--font-dmserif", subsets: ["latin"], weight: "400", preload: false });
+const outfit = Outfit({ variable: "--font-outfit", subsets: ["latin"], preload: false });
+const themeFonts = [interTight, jakarta, fraunces, plexMono, dmSans, archivo, inter, dmSerif, outfit]
+  .map((f) => f.variable)
+  .join(" ");
 
 export const metadata: Metadata = {
   title: "Fivo — Voice-First Finance",
@@ -59,7 +61,10 @@ export default function RootLayout({
       // `dark` is the SSR-rendered default so first paint is consistent.
       // The bootstrap script below flips to `.light` immediately if the
       // user has previously chosen it (or "system" prefers light).
-      className={`${manrope.variable} dark h-full antialiased`}
+      className={`${manrope.variable} ${themeFonts} dark h-full antialiased`}
+      // The default theme, so first paint has it; the bootstrap script
+      // swaps in the saved one.
+      data-look={DEFAULT_LOOK}
     >
       <head>
         {/* Sets the theme class before paint to dodge a flash of wrong colors. */}
@@ -72,7 +77,9 @@ export default function RootLayout({
         suppressHydrationWarning
         className="min-h-full bg-background text-on-surface font-body"
       >
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

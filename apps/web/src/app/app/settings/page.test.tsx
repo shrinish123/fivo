@@ -34,6 +34,9 @@ vi.mock("@/components/user-provider", () => ({
 }));
 
 import { listAccounts, updateMe } from "@fivo/api";
+
+import { ThemeProvider } from "@/components/theme-provider";
+
 import SettingsPage from "./page";
 
 const mockUpdateMe = vi.mocked(updateMe);
@@ -116,6 +119,31 @@ describe("SettingsPage", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("Cash");
     expect(rows[0]).toHaveTextContent("Primary");
+  });
+
+  it("offers the eight themes and saves the one picked, apart from the mode", async () => {
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-look");
+    render(
+      <ThemeProvider>
+        <SettingsPage />
+      </ThemeProvider>,
+    );
+    const themes = screen.getByRole("group", { name: "Theme" });
+    expect(themes.querySelectorAll("button")).toHaveLength(8);
+    // Nothing saved: Ember, the default, is the one selected.
+    expect(screen.getByTestId("settings-look-ember")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("settings-look-graphite"));
+    expect(screen.getByTestId("settings-look-graphite")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("settings-look-ember")).toHaveAttribute("aria-pressed", "false");
+    expect(localStorage.getItem("fivo:look")).toBe("graphite");
+    expect(document.documentElement.getAttribute("data-look")).toBe("graphite");
+
+    fireEvent.click(screen.getByTestId("settings-theme-light"));
+    expect(localStorage.getItem("fivo:theme")).toBe("light");
+    expect(localStorage.getItem("fivo:look")).toBe("graphite");
+    expect(screen.getByRole("group", { name: "Mode" }).querySelectorAll("button")).toHaveLength(3);
   });
 
   it("signs the user out when the sign-out button is clicked", async () => {
