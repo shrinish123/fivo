@@ -40,6 +40,9 @@ export function DueChip({ loan }: { loan: LoanResponse }) {
   );
 }
 
+/** Overdue or due soon: what this card lists. */
+const isClose = (l: LoanResponse) => l.is_active && l.status !== "upcoming";
+
 /**
  * Overdue and due-within-3-days EMIs and card bills, with "Mark paid".
  * Renders nothing when nothing is close.
@@ -54,7 +57,7 @@ export function NextDuesCard({ refreshKey = 0 }: { refreshKey?: number }) {
   useEffect(() => {
     let alive = true;
     listLoans()
-      .then((all) => alive && setDues(all.filter((l) => l.is_active && l.status !== "upcoming")))
+      .then((all) => alive && setDues(all.filter(isClose)))
       // A refresh that fails keeps the dues that were showing.
       .catch(() => alive && setDues((shown) => shown));
     return () => {
@@ -67,7 +70,11 @@ export function NextDuesCard({ refreshKey = 0 }: { refreshKey?: number }) {
   async function pay(loan: LoanResponse) {
     setError(null);
     try {
-      await payLoan(loan.id);
+      const paid = await payLoan(loan.id);
+      // Show the payment at once, from the server's answer: if the re-read
+      // below fails, the row must not stay up with a live "Paid" button
+      // (a second click would pay the next instalment).
+      setDues((shown) => shown?.map((l) => (l.id === paid.id ? paid : l)).filter(isClose) ?? shown);
       setBump((n) => n + 1);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't mark it paid");

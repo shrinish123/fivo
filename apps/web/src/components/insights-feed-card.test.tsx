@@ -127,6 +127,22 @@ describe("InsightsFeedCard", () => {
     expect(screen.getByText(NEWER.title)).toBeInTheDocument();
   });
 
+  it("stays on the page through a refresh while the first insights are still being written", async () => {
+    feed
+      .mockResolvedValueOnce({ items: [], age_seconds: null, refreshing: true } as never)
+      .mockReturnValueOnce(new Promise(() => {}) as never);
+
+    const view = render(<InsightsFeedCard refreshKey={0} />);
+    await settle();
+    expect(screen.getByTestId("insights-feed-writing")).toBeInTheDocument();
+
+    // Home refreshes before they arrive: the card must not come and go.
+    view.rerender(<InsightsFeedCard refreshKey={1} />);
+    await settle();
+    expect(screen.getByTestId("insights-feed")).toBeInTheDocument();
+    expect(screen.getByTestId("insights-feed-writing")).toBeInTheDocument();
+  });
+
   it("stays off the page when the very first ask fails", async () => {
     feed.mockRejectedValue(new Error("network"));
 

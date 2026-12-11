@@ -65,6 +65,16 @@ describe("NextDuesCard", () => {
     expect(screen.getByTestId("next-dues")).toHaveTextContent("Due tomorrow");
   });
 
+  it("takes a paid due off at once, even when the re-read after it fails", async () => {
+    vi.mocked(listLoans).mockResolvedValueOnce([base]).mockRejectedValue(new Error("network"));
+    vi.mocked(payLoan).mockResolvedValue({ ...base, status: "upcoming", days_until_due: 8 });
+    render(<NextDuesCard />);
+    fireEvent.click(await screen.findByTestId("next-dues-pay"));
+    // No row left with a live "Paid" button to click a second time.
+    await waitFor(() => expect(screen.queryByTestId("next-dues")).not.toBeInTheDocument());
+    expect(payLoan).toHaveBeenCalledTimes(1);
+  });
+
   it("lists what's due and marks it paid", async () => {
     vi.mocked(listLoans).mockResolvedValue([base]);
     vi.mocked(payLoan).mockResolvedValue({ ...base, status: "upcoming", days_until_due: 8 });
