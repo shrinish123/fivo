@@ -48,7 +48,8 @@ export async function openContext(browser, { phone, look, mode, tokens, storage 
  *  fonts in, and the DOM quiet for a moment. */
 export async function settle(page, { ready, timeout = 20_000 } = {}) {
   await page.waitForLoadState("networkidle", { timeout }).catch(() => {});
-  if (ready) await page.locator(ready).first().waitFor({ state: "visible", timeout });
+  // One selector or several; every one has to be on screen.
+  for (const selector of [ready ?? []].flat()) await page.locator(selector).first().waitFor({ state: "visible", timeout });
   await page.waitForFunction(() => !document.querySelector(".animate-pulse, .animate-spin"), null, { timeout });
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -85,23 +86,48 @@ const STILL = `
   scroll-behavior: auto !important;
 }`;
 
-/** Take out everything that differs from run to run without being the app. */
-export async function hold(page) {
+/**
+ * Take out everything that differs from run to run without being the app.
+ * `year` is the frozen clock's: the landing and privacy footers print the
+ * year on the server, where the browser's frozen clock doesn't reach, so
+ * "(c) 2026" would become "(c) 2027" on 1 January.
+ */
+export async function hold(page, { year }) {
   await page.mouse.move(0, 0);
-  await page.evaluate((css) => {
-    // Next's dev overlay, and scripts (they don't run where SmartUI renders).
-    document.querySelectorAll("nextjs-portal, script, link[rel=preload][as=script], link[rel=modulepreload]").forEach((n) => n.remove());
-    // A click leaves focus (a ring, a caret) on what was clicked.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    document.querySelectorAll("[autofocus]").forEach((n) => n.removeAttribute("autofocus"));
-    // SmartUI renders from the top whatever was scrolled to here.
-    window.scrollTo(0, 0);
-    if (!document.getElementById("visual-still")) {
-      const style = document.createElement("style");
-      style.id = "visual-still";
-      style.textContent = css;
-      document.head.appendChild(style);
-    }
-  }, STILL);
+  await page.evaluate(
+    ({ css, year }) => {
+      // Next's dev overlay, and scripts (they don't run where SmartUI renders).
+      document.querySelectorAll("nextjs-portal, script, link[rel=preload][as=script], link[rel=modulepreload]").forEach((n) => n.remove());
+      // A click leaves focus (a ring, a caret) on what was clicked.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      document.querySelectorAll("[autofocus]").forEach((n) => n.removeAttribute("autofocus"));
+      // SmartUI renders from the top whatever was scrolled to here.
+      window.scrollTo(0, 0);
+      // The copyright year: the first four digits after a (c) sign, wherever
+      // React split the text.
+      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let afterSign = false;
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const at = node.data.indexOf("\u00a9");
+        if (at >= 0) afterSign = true;
+        if (!afterSign) continue;
+        const from = at >= 0 ? at : 0;
+        const found = /\d{4}/.exec(node.data.slice(from));
+        if (found) {
+          node.data = node.data.slice(0, from + found.index) + year + node.data.slice(from + found.index + 4);
+          afterSign = false;
+        } else if (node.data.slice(from).replace("\u00a9", "").trim()) {
+          afterSign = false; // other words came first: not a year line
+        }
+      }
+      if (!document.getElementById("visual-still")) {
+        const style = document.createElement("style");
+        style.id = "visual-still";
+        style.textContent = css;
+        document.head.appendChild(style);
+      }
+    },
+    { css: STILL, year },
+  );
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
