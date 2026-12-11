@@ -8,8 +8,6 @@ and Cloudflare 120b all 36/36; Groq 20b 34/36 (before the eval fixes).
 
 from __future__ import annotations
 
-from datetime import date
-
 from app.gateway.core.catalogue import (
     AUDIO,
     CHAT,
@@ -109,8 +107,6 @@ TARGETS = {
     )
 }
 
-HAIKU_CREDIT_ENDS = date(2026, 12, 10)
-
 ROUTES = {
     r.id: r
     for r in (
@@ -118,13 +114,13 @@ ROUTES = {
             "chat.agent",
             TOOLS,
             (
+                # First: the plan's monthly API credit pays for it.
+                RouteEntry("anthropic/haiku-5-5"),
                 RouteEntry("groq/gpt-oss-120b"),
                 # Its own Groq quota, separate from 120b's.
                 RouteEntry("groq/gpt-oss-20b"),
                 RouteEntry("gemini/flash-lite"),
                 RouteEntry("cloudflare/gpt-oss-120b"),
-                # First while its free credit lasts, then the last resort.
-                RouteEntry("anthropic/haiku-5-5", first_until=HAIKU_CREDIT_ENDS),
             ),
             time_budget_s=20,
             max_attempts=5,
