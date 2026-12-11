@@ -179,6 +179,26 @@ def _round_money(amount: float) -> Decimal:
 # ---------------------------------------------------------------------------
 
 
+def _even_split(
+    total: Decimal, months: int, start_month: date
+) -> tuple[Decimal, list[dict[str, Any]]]:
+    """``total`` over ``months`` months from ``start_month`` (its first
+    day): the per-month amount, and the schedule a card shows. The rounding
+    remainder lands in the last month, as distribution_service does it."""
+    per_month = (total / months).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    last_amount = total - per_month * (months - 1)
+    schedule: list[dict[str, Any]] = []
+    cursor = start_month.replace(day=1)
+    for i in range(months):
+        amt = last_amount if i == months - 1 else per_month
+        schedule.append({"period_start": cursor.isoformat(), "amount": str(amt)})
+        # Advance one month.
+        year = cursor.year + (cursor.month // 12)
+        month = cursor.month % 12 + 1
+        cursor = cursor.replace(year=year, month=month)
+    return per_month, schedule
+
+
 class ProposeDistributeTransactionArgs(BaseModel):
     transaction_id: uuid.UUID
     months: int = Field(
@@ -244,23 +264,7 @@ async def propose_distribute_transaction(
     start_month = start_month_raw.replace(day=1)
 
     months = args.months
-    per_month = (total / months).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    last_amount = total - per_month * (months - 1)
-
-    schedule: list[dict[str, Any]] = []
-    cursor = start_month
-    for i in range(months):
-        amt = last_amount if i == months - 1 else per_month
-        schedule.append(
-            {
-                "period_start": cursor.isoformat(),
-                "amount": str(amt),
-            }
-        )
-        # Advance one month.
-        year = cursor.year + (cursor.month // 12)
-        month = cursor.month % 12 + 1
-        cursor = cursor.replace(year=year, month=month)
+    per_month, schedule = _even_split(total, months, start_month)
 
     payload: dict[str, Any] = {
         "op": "set",
@@ -503,6 +507,33 @@ class TransactionItem(BaseModel):
         default=None,
         description="card | upi | bank_transfer | cash | wallet. Leave out if they didn't say.",
     )
+    spread_months: int | None = Field(
+        default=None,
+        ge=2,
+        le=24,
+        description=(
+            "Only when the user wants this purchase counted over several "
+            "months instead of all in the month it was paid ('spread it over "
+            "6 months', 'count it from June to December'): how many months "
+            "(2-24). The one draft then adds the expense and spreads it. "
+            "Leave out otherwise."
+        ),
+    )
+    spread_from: date | None = Field(
+        default=None,
+        description=(
+            "With spread_months: any day in the first month of the spread. "
+            "Leave out to start in the month it happened."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _a_spread_is_for_an_expense(self) -> TransactionItem:
+        if self.spread_from is not None and self.spread_months is None:
+            raise ValueError("spread_from needs spread_months (how many months to spread over).")
+        if self.spread_months is not None and self.transaction_type != "expense":
+            raise ValueError("Only an expense can be spread over months.")
+        return self
 
 
 MAX_ITEMS = 10
@@ -566,6 +597,8 @@ async def propose_create_transaction(
             "error": ("User has no active account; can't create a transaction without one."),
         }
 
+    # The month a spread starts in is the user's own, as for a saved one.
+    tz = await local_time.tz_of(session, user_id)
     proposals: list[dict[str, Any]] = []
     lines: list[str] = []
     for item in args.items:
@@ -591,6 +624,21 @@ async def propose_create_transaction(
             "description": item.description,
             "payment_method": item.payment_method or DEFAULT_PAID_BY,
         }
+        line = f"{item.merchant} · {item.transaction_type} · {_round_money(item.amount):.2f}"
+        if item.spread_months:
+            # Saved with the transaction, in the one draft: a spread needs
+            # a transaction to hang on, and this one doesn't exist yet.
+            start = (item.spread_from or occurred.astimezone(tz).date()).replace(day=1)
+            per_month, schedule = _even_split(
+                Decimal(str(_round_money(item.amount))), item.spread_months, start
+            )
+            payload["distribution"] = {
+                "months": item.spread_months,
+                "start_month": start.isoformat(),
+                "per_month": str(per_month),
+                "schedule": schedule,
+            }
+            line += f" · spread over {item.spread_months} months from {start:%Y-%m}"
         proposal = await _persist(
             session,
             user_id=user_id,
@@ -601,9 +649,7 @@ async def propose_create_transaction(
         proposals.append(
             {"proposal_id": str(proposal.id), "kind": "transaction", "payload": payload}
         )
-        lines.append(
-            f"{item.merchant} · {item.transaction_type} · {_round_money(item.amount):.2f}"
-        )
+        lines.append(line)
 
     if len(lines) == 1:
         summary = f"Drafted transaction: {lines[0]}"

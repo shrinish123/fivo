@@ -111,6 +111,50 @@ describe("TransactionConfirm", () => {
     );
   });
 
+  it("says how a purchase drafted with a spread will be counted, and follows the amount", () => {
+    const spread: ProposalCard = {
+      ...PROPOSAL,
+      payload: {
+        ...PROPOSAL.payload,
+        merchant_name: "Bike service",
+        amount: "2138.00",
+        distribution: { months: 6, start_month: "2026-06-01" },
+      },
+    };
+    render(<TransactionConfirm proposal={spread} />);
+    expect(screen.getByTestId("txn-spread")).toHaveTextContent(
+      "Counted over 6 months, Jun to Nov 2026: ₹356.33 a month",
+    );
+    fireEvent.change(screen.getByDisplayValue("2138.00"), { target: { value: "2400" } });
+    expect(screen.getByTestId("txn-spread")).toHaveTextContent("₹400.00 a month");
+  });
+
+  it("names both years when a spread runs past December", () => {
+    const spread: ProposalCard = {
+      ...PROPOSAL,
+      payload: { ...PROPOSAL.payload, amount: "60000.00", distribution: { months: 12, start_month: "2026-12-01" } },
+    };
+    render(<TransactionConfirm proposal={spread} />);
+    expect(screen.getByTestId("txn-spread")).toHaveTextContent(
+      "Counted over 12 months, Dec 2026 to Nov 2027: ₹5,000.00 a month",
+    );
+  });
+
+  it("an ordinary draft says nothing about a spread", () => {
+    render(<TransactionConfirm proposal={PROPOSAL} />);
+    expect(screen.queryByTestId("txn-spread")).not.toBeInTheDocument();
+  });
+
+  it("a saved spread draft says so in its one line", () => {
+    const saved: ProposalCard = {
+      ...PROPOSAL,
+      status: "committed",
+      payload: { ...PROPOSAL.payload, distribution: { months: 6, start_month: "2026-06-01" } },
+    };
+    render(<TransactionConfirm proposal={saved} />);
+    expect(screen.getByText(/spread over 6 months/)).toBeInTheDocument();
+  });
+
   it("Saved banner when status=committed", () => {
     render(
       <TransactionConfirm

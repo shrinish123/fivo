@@ -42,10 +42,10 @@ async def _chat_prompt(db: AsyncSession, turn: Turn) -> str:
 
 
 def _chat_tools(turn: Turn) -> list[str]:
-    """The most-used tools, the groups this message (or the one before it)
-    points at; ``search_tools`` finds any other tool mid-turn."""
-    previous = next((m["content"] for m in reversed(turn.history[:-1]) if m["role"] == "user"), "")
-    return tool_routing.select_tools(turn.text, previous)
+    """The most-used tools, and the groups this message or the conversation
+    so far points at; ``search_tools`` finds any other tool mid-turn."""
+    earlier = [m["content"] for m in turn.history[:-1]]
+    return tool_routing.select_tools(turn.text, earlier)
 
 
 CHAT = Surface(
@@ -210,7 +210,10 @@ def _describe(kind: str, payload: dict[str, Any]) -> str:
     op = str(p.get("op", "create"))
     if kind == "transaction":
         what = {"update": "edit to ", "delete": "delete "}.get(op, "")
-        return f"{what}{p.get('merchant_name')} · {p.get('transaction_type')} · {p.get('amount')}"
+        spread = p.get("distribution")
+        over = f" · spread over {spread.get('months')} months" if isinstance(spread, dict) else ""
+        line = f"{what}{p.get('merchant_name')} · {p.get('transaction_type')} · {p.get('amount')}"
+        return line + over
     if kind == "recurring":
         return f"recurring {p.get('merchant_name')} · {p.get('amount')} · {p.get('frequency')}"
     if kind == "budget":
