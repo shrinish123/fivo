@@ -72,6 +72,8 @@ export async function run(jobs, { base, meta, tokens, record = null, snapshot = 
       }
     } catch (error) {
       failed.push({ name, error: String(error.message ?? error).split("\n")[0].slice(0, 400) });
+      // A recording is all or nothing: the first failure ends it.
+      if (record) queue.length = 0;
       if (shots) await context.pages()[0]?.screenshot({ path: path.join(shots, `FAILED-${name}.png`) }).catch(() => {});
     } finally {
       await context.close();
