@@ -30,7 +30,14 @@ PROJECT_NAME=fivo-web npx smartui --config .smartui.json exec --fetch-results ou
 The first build of a project becomes its baseline. Every later build is
 compared with it; `out/results.json` lists each snapshot's status and mismatch,
 and the build's page in SmartUI shows the differences. Approve a build there
-to make it the new baseline.
+to make it the new baseline, or run it with `--markBaseline` (before `exec`)
+to make it the baseline as it is uploaded.
+
+A full build takes about 50 minutes: 3 to capture, the rest for the CLI to
+upload the 676 pages one at a time. Don't stop it part-way; a build that is
+cut off keeps only what had been uploaded. `out/results.json` is written
+before SmartUI has finished rendering, so it can list fewer than 676; the
+build's page has the final count.
 
 To use a SmartUI environment other than production, set `SMARTUI_UPLOAD_URL`
 to its API host and `SMARTUI_CLIENT_API_URL` to that host plus `/visualui/1.0`.
