@@ -27,7 +27,8 @@ export function WeeklyGoalCard({
     let alive = true;
     getWeeklyGoal()
       .then((g) => alive && setGoal(g))
-      .catch(() => alive && setGoal(null));
+      // A refresh that fails keeps the goal that was showing.
+      .catch(() => alive && setGoal((shown) => (shown === undefined ? null : shown)));
     return () => {
       alive = false;
     };

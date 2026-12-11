@@ -448,6 +448,14 @@ describe("TodayCard", () => {
       expect(screen.getAllByTestId("tonight-spend")).toHaveLength(1);
     });
 
+    it("a browser call that never connected is not Fivo calling", async () => {
+      const stuck = { ...SETTLED, id: "call-w", trigger: "web", status: "pending", duration_seconds: null } as VoiceCallResponse;
+      const { container } = show(AFTERNOON, { calls: [stuck] });
+      expect(await screen.findByText("Fivo calls at 8:30 pm")).toBeInTheDocument();
+      expect(screen.queryByText("Fivo is calling now")).not.toBeInTheDocument();
+      expect(container.querySelector(".voice-pulse")).not.toBeNull(); // the due call's own ring
+    });
+
     it("the evening call ringing outranks an earlier finished call", async () => {
       const morning = { ...SETTLED, id: "call-0", trigger: "web", created_at: "2026-12-10T04:30:00Z" } as VoiceCallResponse;
       const ringing = { ...SETTLED, id: "call-4", status: "ringing", duration_seconds: null } as VoiceCallResponse;
@@ -509,7 +517,7 @@ describe("TodayCard", () => {
       ["ringing again is off", { call_retry_enabled: false }, "no-answer", "2026-12-10T15:20:00Z"],
       ["the call failed in a way Fivo doesn't retry", { call_retry_enabled: true }, "error", "2026-12-10T15:20:00Z"],
       ["daily calls were turned off after the miss", { call_retry_enabled: true, daily_call_enabled: false }, "no-answer", "2026-12-10T15:20:00Z"],
-      // 30 minutes chosen, and it is now 50 minutes after the miss.
+      // 30 minutes chosen (plus the margin for when the scheduler counts from), and it is now 50 minutes after the miss.
       ["the minutes for ringing again have passed", { call_retry_enabled: true, call_retry_minutes: 30 }, "no-answer", "2026-12-10T16:00:00Z"],
     ])("after a missed call, stops asking when %s", async (_why, settings, status, nowUtc) => {
       vi.useRealTimers();

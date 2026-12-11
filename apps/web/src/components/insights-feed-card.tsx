@@ -83,8 +83,11 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
     refreshing: boolean;
   } | null>(null);
 
-  const loading = data?.key !== requestKey;
-  const items = data?.key === requestKey ? data.items : [];
+  // Only the first load shows "Loading…". When the key changes (Home
+  // refreshes itself on a timer during a call), the last answer stays up
+  // until the next one lands, so the card doesn't blink or come and go.
+  const loading = data === null;
+  const items = data?.items ?? [];
   const refreshing = data?.key === requestKey ? data.refreshing : false;
 
   useEffect(() => {
@@ -106,10 +109,11 @@ export function InsightsFeedCard({ refreshKey = 0, limit = 3 }: Props) {
         .catch(() => {
           if (!alive) return;
           // A failed request still settles the card, or it would load
-          // forever. A failed *repeat* keeps what is already on screen.
+          // forever. A failed repeat or refresh keeps what is already on
+          // screen.
           setData((shown) =>
-            shown?.key === requestKey
-              ? { ...shown, refreshing: false }
+            shown
+              ? { ...shown, key: requestKey, refreshing: false }
               : { key: requestKey, items: [], refreshing: false },
           );
         });

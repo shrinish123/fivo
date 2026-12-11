@@ -55,7 +55,8 @@ export function NextDuesCard({ refreshKey = 0 }: { refreshKey?: number }) {
     let alive = true;
     listLoans()
       .then((all) => alive && setDues(all.filter((l) => l.is_active && l.status !== "upcoming")))
-      .catch(() => alive && setDues(null));
+      // A refresh that fails keeps the dues that were showing.
+      .catch(() => alive && setDues((shown) => shown));
     return () => {
       alive = false;
     };
