@@ -260,6 +260,49 @@ describe("TodayCard", () => {
     );
   });
 
+  it("keeps that line through a refresh, and doesn't recount it from a failed one", async () => {
+    const first = { ...DEC, today: "2026-12-01", spend: Array.from({ length: 31 }, (_, i) => (i === 0 ? 5000 : 0)) };
+    const view = show("2026-12-01T03:00:00Z", { data: first, spends: [], bare: true });
+    expect(await screen.findByTestId("today-spread")).toHaveTextContent("₹5,000");
+
+    // A refresh: a ₹250 spend is in the headline, but the list request fails.
+    vi.mocked(getDailySpend).mockResolvedValue({ ...first, spend: first.spend.map((v, i) => (i === 0 ? 5250 : v)) });
+    vi.mocked(listTransactions).mockRejectedValue(new Error("down"));
+    view.rerender(<TodayCard refreshKey={1} />);
+    expect(screen.getByTestId("today-spread")).toHaveTextContent("₹5,000"); // still there while it loads
+    expect(await screen.findByText("₹5,250")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    // Not "₹5,250": the ₹250 lunch is not a spread purchase.
+    expect(screen.getByTestId("today-spread")).toHaveTextContent("₹5,000");
+  });
+
+  it("doesn't call a mid-month spend a spread purchase when the list fails to refresh", async () => {
+    const view = show(AFTERNOON, { bare: true }); // the 10th
+    await screen.findByRole("button", { name: "Chai ₹25 at 9 am" });
+    vi.mocked(getDailySpend).mockResolvedValue({ ...DEC, spend: DEC.spend.map((v, i) => (i === 9 ? 315 : v)) });
+    vi.mocked(listTransactions).mockRejectedValue(new Error("down"));
+    view.rerender(<TodayCard refreshKey={1} />);
+    expect(await screen.findByText("₹315")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("today-spread")).not.toBeInTheDocument();
+  });
+
+  it("doesn't call the spends past the list's 100 rows a spread purchase", async () => {
+    const first = { ...DEC, today: "2026-12-01", spend: Array.from({ length: 31 }, (_, i) => (i === 0 ? 13000 : 0)) };
+    vi.setSystemTime(new Date("2026-12-01T03:00:00Z"));
+    vi.mocked(getDailySpend).mockResolvedValue(first);
+    // 130 spends today; the list holds the first page only.
+    vi.mocked(listTransactions).mockResolvedValue({
+      groups: [{ date: "2026-12-01", label: "Today", transactions: [spend("p", "Tea", 100, "2026-12-01T02:00:00Z")] }],
+      pagination: { page: 1, per_page: 100, total_items: 130, total_pages: 2 },
+    } as never);
+    vi.mocked(getStreak).mockResolvedValue(STREAK);
+    vi.mocked(listVoiceCalls).mockResolvedValue([]);
+    render(<TodayCard refreshKey={0} />);
+    expect(await screen.findByRole("button", { name: "Tea ₹100 at 7:30 am" })).toBeInTheDocument();
+    expect(screen.queryByTestId("today-spread")).not.toBeInTheDocument();
+  });
+
   it("says nothing about spread purchases on an ordinary day", async () => {
     show(AFTERNOON); // chai 25 + lunch 40 = the 65 in the headline
     await screen.findByRole("button", { name: "Chai ₹25 at 9 am" });

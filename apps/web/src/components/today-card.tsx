@@ -171,6 +171,10 @@ export function TodayCard({ refreshKey, onStale }: Props) {
   // Settings → Streak. Off: no request, nothing shown.
   const streaksOn = user ? (user.streaks_enabled ?? true) : false;
 
+  // The last settled share of spread purchases in "Spent today" (see below),
+  // and the day it is for.
+  const [spread, setSpread] = useState({ day: "", amount: 0 });
+
   // The strip is a clock: redraw each minute, and ask for fresh data when
   // the tab comes back into view.
   const [, setMinute] = useState(0);
@@ -314,11 +318,27 @@ export function TodayCard({ refreshKey, onStale }: Props) {
   };
 
   // "Spent today" also holds this month's share of purchases spread over
-  // months (the server dates each share on the 1st). They aren't spends of
-  // today, so the strip doesn't draw them: say so instead of leaving a
-  // total with nothing under it. Only once both answers are in.
+  // months, which the server dates on the 1st. They aren't spends of today,
+  // so the strip doesn't draw them: on the 1st, say how much they are,
+  // instead of leaving a total with nothing under it.
+  //
+  // The share is the headline less the listed spends, two separate answers,
+  // so it is only worked out when both are fresh, neither failed, and the
+  // list is whole (it stops at 100 rows). Until then the last settled figure
+  // stays, as the rest of the card's figures do.
   const drawn = todays.reduce((sum, t) => sum + t.amount, 0);
-  const spreadShare = listed.data && !listed.loading && !daily.loading ? Math.round(spentToday - drawn) : 0;
+  const rows = (listed.data?.groups ?? []).reduce((n, g) => n + g.transactions.length, 0);
+  const wholeList = !!listed.data && (listed.data.pagination?.total_items ?? rows) <= rows;
+  const settled = !!listed.data && !listed.loading && !daily.loading && !listed.error && !daily.error;
+  const share = !today.endsWith("-01")
+    ? 0
+    : !settled
+      ? null
+      : wholeList
+        ? Math.max(0, Math.round(spentToday - drawn))
+        : 0;
+  if (share !== null && (spread.day !== today || spread.amount !== share)) setSpread({ day: today, amount: share });
+  const spreadShare = spread.day === today ? spread.amount : 0;
 
   return (
     <section data-testid="today-card" className="ui-panel hero-card mb-6 overflow-hidden">
@@ -357,7 +377,7 @@ export function TodayCard({ refreshKey, onStale }: Props) {
       <TonightStrip
         spends={todays.filter((t) => !saidOnCall(t))}
         onCall={todays.filter(saidOnCall)}
-        spreadShare={spreadShare > 0 ? spreadShare : 0}
+        spreadShare={spreadShare}
         call={call}
         now={now}
         tz={tz}
