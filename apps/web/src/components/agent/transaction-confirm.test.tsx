@@ -140,6 +140,47 @@ describe("TransactionConfirm", () => {
     );
   });
 
+  it("a spread with no month named starts in the month of the date on the card", () => {
+    const spread: ProposalCard = {
+      ...PROPOSAL,
+      payload: {
+        ...PROPOSAL.payload,
+        amount: "60000.00",
+        occurred_at: "2026-12-12T08:00:00+00:00",
+        distribution: { months: 6, start_month: "2026-12-01", follows_date: true },
+      },
+    };
+    const { container } = render(<TransactionConfirm proposal={spread} />);
+    expect(screen.getByTestId("txn-spread")).toHaveTextContent("Dec 2026 to May 2027");
+    fireEvent.change(container.querySelector('input[type="date"]')!, { target: { value: "2026-11-28" } });
+    expect(screen.getByTestId("txn-spread")).toHaveTextContent("Nov 2026 to Apr 2027");
+  });
+
+  it("a spread from a named month stays there when the date changes", () => {
+    const spread: ProposalCard = {
+      ...PROPOSAL,
+      payload: {
+        ...PROPOSAL.payload,
+        occurred_at: "2026-12-12T08:00:00+00:00",
+        distribution: { months: 6, start_month: "2026-06-01", follows_date: false },
+      },
+    };
+    const { container } = render(<TransactionConfirm proposal={spread} />);
+    fireEvent.change(container.querySelector('input[type="date"]')!, { target: { value: "2026-11-28" } });
+    expect(screen.getByTestId("txn-spread")).toHaveTextContent("Jun to Nov 2026");
+  });
+
+  it("stops promising a spread once the type is income", () => {
+    const spread: ProposalCard = {
+      ...PROPOSAL,
+      payload: { ...PROPOSAL.payload, distribution: { months: 6, start_month: "2026-06-01" } },
+    };
+    render(<TransactionConfirm proposal={spread} />);
+    expect(screen.getByTestId("txn-spread")).toBeInTheDocument();
+    fireEvent.change(screen.getByDisplayValue("Expense"), { target: { value: "income" } });
+    expect(screen.queryByTestId("txn-spread")).not.toBeInTheDocument();
+  });
+
   it("an ordinary draft says nothing about a spread", () => {
     render(<TransactionConfirm proposal={PROPOSAL} />);
     expect(screen.queryByTestId("txn-spread")).not.toBeInTheDocument();

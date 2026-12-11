@@ -48,7 +48,9 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
     changed_fields?: string[];
     previous?: Record<string, unknown>;
     // A new purchase drafted already spread over months: saved with it.
-    distribution?: { months: number; start_month: string };
+    // `follows_date`: no month was named, so the spread starts in the month
+    // of the purchase's date, as the date field stands.
+    distribution?: { months: number; start_month: string; follows_date?: boolean };
   };
 
   const isEdit = payload.op === "update";
@@ -82,12 +84,15 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
     proposal.status === "cancelling" ||
     proposal.status === "cancelled";
 
-  // The spread that saving this draft sets up, in words. The per-month
-  // figure follows the amount as it is edited; the server splits what is
-  // saved the same way (the last month takes any rounding).
-  const spread = payload.distribution;
-  const spreadLine = spread
-    ? `Counted over ${spread.months} months, ${monthRange(spread.start_month, spread.months)}: ${
+  // The spread that saving this draft sets up, in words, as the card
+  // stands: the per-month figure follows the amount, the months follow the
+  // date when no month was named, and an income isn't spread at all. The
+  // server works the saved spread out the same way (the last month takes
+  // any rounding).
+  const spread = txType === "expense" ? payload.distribution : undefined;
+  const spreadFrom = spread?.follows_date && occurredDate ? occurredDate : spread?.start_month;
+  const spreadLine = spread && spreadFrom
+    ? `Counted over ${spread.months} months, ${monthRange(spreadFrom, spread.months)}: ${
         Number(amount) > 0
           ? `${formatCurrency(Number(amount) / spread.months, user?.preferred_currency ?? "INR")} a month`
           : "an equal share each month"

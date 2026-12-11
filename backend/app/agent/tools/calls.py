@@ -87,6 +87,9 @@ def spoken(p: AgentProposal) -> str:
         line += f" ({d['category_name']})"
     if d.get("transaction_type") == "income":
         line += " income"
+    if d.get("distribution"):
+        # Read back with the rest: saying yes saves the spread too.
+        line += f", spread over {d['distribution']['months']} months"
     return line
 
 
@@ -104,6 +107,8 @@ def _staged(pending: list[AgentProposal]) -> list[dict[str, Any]]:
                 category=d.get("category_name"),
                 type=d["transaction_type"],
             )
+            if d.get("distribution"):
+                item["spread_months"] = d["distribution"]["months"]
         items.append(item)
     return items
 

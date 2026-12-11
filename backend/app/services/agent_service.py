@@ -536,24 +536,30 @@ async def _commit_transaction(
     txn = await transaction_service.create_transaction(session, user_id, txn_data)
 
     # A draft made with a spread ("add my laptop, spread over 12 months")
-    # saves both in the one transaction. The allocations are worked out
-    # from what was saved, so an amount edited on the card is spread as
-    # edited; the schedule in the payload is only what the card showed.
+    # saves both in the one transaction. Everything is taken from what was
+    # saved, the card's edits included: the amount is spread as edited, a
+    # spread with no month named starts in the month the saved date falls
+    # in, and one whose type was changed to income is not spread at all
+    # (only an expense can be). The schedule in the payload is only what
+    # the card showed.
     plan = payload.get("distribution")
-    if plan:
+    if plan and ttype is TransactionType.EXPENSE:
         from datetime import date as _date
 
+        from app.core import local_time
         from app.schemas.transaction import TransactionDistributionRequest
         from app.services import distribution_service
 
+        if plan.get("follows_date"):
+            tz = await local_time.tz_of(session, user_id)
+            start_month = occurred.astimezone(tz).date()
+        else:
+            start_month = _date.fromisoformat(str(plan["start_month"]))
         await distribution_service.set_distribution(
             session,
             user_id,
             txn.id,
-            TransactionDistributionRequest(
-                start_month=_date.fromisoformat(str(plan["start_month"])),
-                months=int(plan["months"]),
-            ),
+            TransactionDistributionRequest(start_month=start_month, months=int(plan["months"])),
         )
         txn = await transaction_service.get_transaction(session, user_id, txn.id)
     return txn.model_dump(mode="json")

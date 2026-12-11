@@ -130,6 +130,12 @@ def test_what_the_agent_offered_counts_when_the_user_just_says_yes() -> None:
         ("spred it out please", "propose_distribute_transaction"),
         ("whats my buget", "list_budgets"),
         ("cancel my subscripton", "propose_cancel_recurring"),
+        # A wrong letter and two swapped, in six-letter words.
+        ("whats my bugdet", "list_budgets"),
+        ("cancle netflix", "propose_cancel_recurring"),
+        ("spraed the laptop", "propose_distribute_transaction"),
+        ("exprot everything", "prepare_export"),
+        ("give me some advise", "list_insights"),
     ],
 )
 def test_a_word_typed_nearly_right_still_finds_its_group(text: str, expected: str) -> None:
@@ -139,6 +145,7 @@ def test_a_word_typed_nearly_right_still_finds_its_group(text: str, expected: st
 def test_a_near_miss_is_not_any_similar_word() -> None:
     # "amount" is one letter-swap family away from "account", and isn't it.
     assert "list_accounts" not in tool_routing.select_tools("what amount")
+    assert "list_recurring" not in tool_routing.select_tools("this month so far")
     assert tool_routing.select_tools("thanks a lot") == list(tool_routing.ALWAYS)
 
 
@@ -1235,6 +1242,7 @@ async def test_a_new_purchase_is_added_and_spread_by_one_draft(auth_client) -> N
     (draft,) = result["proposals"]
     plan = draft["payload"]["distribution"]
     assert (plan["months"], plan["start_month"], plan["per_month"]) == (6, "2026-06-01", "356.33")
+    assert plan["follows_date"] is False  # the user named the month
     assert [m["period_start"] for m in plan["schedule"]] == [
         "2026-06-01",
         "2026-07-01",
@@ -1295,6 +1303,103 @@ async def test_a_spread_follows_the_amount_edited_on_the_card(auth_client) -> No
     spread = resp.json()["resource"]["distribution"]
     assert spread["months"] == 12
     assert {float(a["amount"]) for a in spread["allocations"]} == {5500.0}
+
+
+async def _draft_laptop(client, user_dict, item: dict) -> str:
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+
+    await _make_account(client)
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=uuid.UUID(user_dict["id"]))
+        db.add(chat)
+        await db.flush()
+        result = await dispatch(
+            "propose_create_transaction",
+            {"items": [{"merchant": "Laptop", "amount": 60000, **item}]},
+            session=db,
+            user_id=uuid.UUID(user_dict["id"]),
+            session_id=chat.id,
+        )
+        await db.commit()
+    assert result["ok"] is True, result
+    return str(result["proposals"][0]["proposal_id"])
+
+
+@pytest.mark.asyncio
+async def test_a_spread_with_no_month_named_starts_where_the_saved_date_is(auth_client) -> None:
+    """Drafted on 12 Dec, then dated 28 Nov on the card: the spread starts
+    in November, the month the purchase now belongs to."""
+    client, user_dict = auth_client
+    draft = await _draft_laptop(
+        client, user_dict, {"occurred_at": "2026-12-12T08:00:00+00:00", "spread_months": 6}
+    )
+    resp = await client.post(
+        f"/api/v1/agent/proposals/{draft}/commit",
+        json={"edits": {"occurred_at": "2026-11-28T06:30:00+00:00"}},
+    )
+    assert resp.status_code == 200, resp.text
+    spread = resp.json()["resource"]["distribution"]
+    assert (spread["start_month"], spread["months"]) == ("2026-11-01", 6)
+
+
+@pytest.mark.asyncio
+async def test_a_spread_from_a_named_month_stays_there_when_the_date_moves(auth_client) -> None:
+    client, user_dict = auth_client
+    draft = await _draft_laptop(
+        client,
+        user_dict,
+        {
+            "occurred_at": "2026-12-12T08:00:00+00:00",
+            "spread_months": 6,
+            "spread_from": "2027-01-01",
+        },
+    )
+    resp = await client.post(
+        f"/api/v1/agent/proposals/{draft}/commit",
+        json={"edits": {"occurred_at": "2026-11-28T06:30:00+00:00"}},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["resource"]["distribution"]["start_month"] == "2027-01-01"
+
+
+@pytest.mark.asyncio
+async def test_a_spread_draft_turned_into_income_on_the_card_is_not_spread(auth_client) -> None:
+    client, user_dict = auth_client
+    draft = await _draft_laptop(client, user_dict, {"spread_months": 6})
+    resp = await client.post(
+        f"/api/v1/agent/proposals/{draft}/commit",
+        json={"edits": {"transaction_type": "income"}},
+    )
+    assert resp.status_code == 200, resp.text
+    saved = resp.json()["resource"]
+    assert saved["transaction_type"] == "income"
+    assert saved["distribution"] is None
+
+
+def test_a_call_reads_the_spread_back_with_the_rest() -> None:
+    from app.agent.tools import calls
+    from app.models.agent_proposal import AgentProposal
+
+    draft = AgentProposal(
+        kind="transaction",
+        payload={
+            "merchant_name": "Laptop",
+            "amount": "60000.00",
+            "transaction_type": "expense",
+            "category_name": "Shopping",
+            "distribution": {"months": 6, "start_month": "2026-12-01"},
+        },
+    )
+    assert calls.spoken(draft).endswith("(Shopping), spread over 6 months")
+    assert calls._staged([draft])[0]["spread_months"] == 6
+    plain = AgentProposal(
+        kind="transaction",
+        payload={"merchant_name": "Chai", "amount": "20.00", "transaction_type": "expense"},
+    )
+    assert "spread" not in calls.spoken(plain)
+    assert "spread_months" not in calls._staged([plain])[0]
 
 
 @pytest.mark.asyncio
