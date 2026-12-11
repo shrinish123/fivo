@@ -61,7 +61,7 @@ export function DemoGuide() {
             <Link
               href={step.href}
               title={step.title}
-              className={`ui-btn ui-btn-sm ${step.primary ? "ui-btn-voice" : "ui-btn-secondary"}`}
+              className="ui-btn ui-btn-sm ui-btn-secondary"
             >
               <span className="material-symbols-outlined" aria-hidden>
                 {step.icon}

@@ -83,7 +83,7 @@ export function TopNav({ onOpenNav }: { onOpenNav: () => void }) {
             <span className="ui-chip" title="A sample account, wiped 24 hours after it was made">
               Demo
             </span>
-            <Link href="/talk" className="ui-btn ui-btn-primary ui-btn-sm hidden md:inline-flex">
+            <Link href="/talk" className="ui-btn ui-btn-voice ui-btn-sm hidden md:inline-flex">
               <span className="material-symbols-outlined" aria-hidden>call</span>
               Talk to Fivo
             </Link>

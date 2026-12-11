@@ -6,7 +6,7 @@ import Link from "next/link";
 import { CallBadge } from "@/components/call-badge";
 import { DemoGuide } from "@/components/demo-guide";
 import { NextDuesCard } from "@/components/next-dues-card";
-import { StreakCard } from "@/components/streak-card";
+import { TodayCard } from "@/components/today-card";
 import { WeeklyGoalCard } from "@/components/weekly-goal-card";
 import { InsightsFeedCard } from "@/components/insights-feed-card";
 import { MonthSummaryCard } from "@/components/month-summary-card";
@@ -25,7 +25,7 @@ import {
 } from "@/lib/format";
 
 export default function DashboardHome() {
-  const { refreshTick, openVoice } = useVoice();
+  const { refreshTick } = useVoice();
   const { user } = useUser();
   const timezone = user?.timezone || undefined;
   const summary = useApi(() => getAccountsSummary(), [refreshTick]);
@@ -52,20 +52,11 @@ export default function DashboardHome() {
       <PageHeader
         title={`${greeting}${user?.first_name ? `, ${user.first_name}` : ""}`}
         description="Where your money stands this month."
-        actions={
-          <>
-            <Link href="/app/transactions" className="ui-btn ui-btn-secondary">
-              View transactions
-            </Link>
-            <button onClick={() => openVoice()} className="ui-btn ui-btn-voice">
-              <span className="material-symbols-outlined" aria-hidden>mic</span>
-              Log an expense
-            </button>
-          </>
-        }
       />
 
       <DemoGuide />
+
+      <TodayCard refreshKey={refreshTick} />
 
       {/* The month at a glance, and what Fivo noticed about it, side by side */}
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -159,7 +150,6 @@ export default function DashboardHome() {
 
         <div className="flex min-w-0 flex-col gap-6">
           <NextDuesCard refreshKey={refreshTick} />
-          <StreakCard refreshKey={refreshTick} />
           <WeeklyGoalCard refreshKey={refreshTick} />
         </div>
       </div>

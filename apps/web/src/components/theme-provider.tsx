@@ -8,6 +8,8 @@ import {
   useState,
 } from "react";
 
+import { applyLook, DEFAULT_LOOK, LOOK_STORAGE_KEY, parseLook, type Look } from "@/lib/looks";
+
 export type Theme = "light" | "dark" | "system";
 const STORAGE_KEY = "fivo:theme";
 
@@ -17,12 +19,17 @@ interface ThemeContextValue {
   /** What's actually applied right now (resolves "system" to one or the other). */
   resolvedTheme: "light" | "dark";
   setTheme: (next: Theme) => void;
+  /** The named theme (Ember, Tide, ...): colours, fonts and shapes. */
+  look: Look;
+  setLook: (next: Look) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
   theme: "dark",
   resolvedTheme: "dark",
   setTheme: () => {},
+  look: DEFAULT_LOOK,
+  setLook: () => {},
 });
 
 export function useTheme() {
@@ -56,6 +63,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [resolved, setResolved] = useState<"light" | "dark">(() =>
     resolve(theme),
   );
+  const [look, setLookState] = useState<Look>(() => {
+    if (typeof window === "undefined") return DEFAULT_LOOK;
+    return parseLook(localStorage.getItem(LOOK_STORAGE_KEY));
+  });
 
   // When the user picks "system", follow OS toggles.
   useEffect(() => {
@@ -80,8 +91,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     apply(r);
   }, []);
 
+  const setLook = useCallback((next: Look) => {
+    setLookState(next);
+    localStorage.setItem(LOOK_STORAGE_KEY, next);
+    applyLook(next);
+  }, []);
+
   return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme: resolved, setTheme }}>
+    <ThemeContext.Provider
+      value={{ theme, resolvedTheme: resolved, setTheme, look, setLook }}
+    >
       {children}
     </ThemeContext.Provider>
   );
