@@ -1,6 +1,7 @@
 node_modules/
 # What a run leaves behind.
+out/
 .smartui.log
+smartui-*.log
 smartui-results.json
 *-*-*-*-*.json
-out/

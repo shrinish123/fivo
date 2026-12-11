@@ -8,7 +8,7 @@
 //
 //   LOOKS=ember,noir  MODES=dark  TIERS=1,2  ONLY='home|login'  PARALLEL=4
 //   BASE_URL=http://localhost:3000
-import { createRequire } from "node:module";
+import fs from "node:fs";
 
 import { loadMeta } from "./lib/api.mjs";
 import { run } from "./lib/run.mjs";
@@ -34,10 +34,19 @@ if (flag("--list")) {
 
 let snapshot = null;
 if (!flag("--dry")) {
-  // The driver is CommonJS.
-  const { smartuiSnapshot } = createRequire(import.meta.url)("@lambdatest/playwright-driver");
-  snapshot = smartuiSnapshot;
+  const smartui = await import("./lib/snapshot.mjs");
+  try {
+    await smartui.requireSmartUI();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  snapshot = smartui.snapshot;
 }
+
+// Where the README's commands put results and local captures. The CLI writes
+// its --fetch-results file after this script ends, and won't make the folder.
+fs.mkdirSync(new URL("./out/", import.meta.url), { recursive: true });
 
 const meta = loadMeta();
 console.log(`${jobs.length} snapshots, clock frozen at ${meta.now} (${meta.timezone})${snapshot ? "" : ", dry run"}`);
