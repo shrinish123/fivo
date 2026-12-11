@@ -7,6 +7,7 @@ import { useAgentStore } from "@fivo/store";
 
 import { useUser } from "@/components/user-provider";
 import { dateInZone, middayInZone } from "@/lib/dates";
+import { formatCurrency } from "@/lib/format";
 
 /**
  * Confirmation card for kind="transaction" proposals.
@@ -46,6 +47,8 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
     payment_method?: string;
     changed_fields?: string[];
     previous?: Record<string, unknown>;
+    // A new purchase drafted already spread over months: saved with it.
+    distribution?: { months: number; start_month: string };
   };
 
   const isEdit = payload.op === "update";
@@ -79,6 +82,18 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
     proposal.status === "cancelling" ||
     proposal.status === "cancelled";
 
+  // The spread that saving this draft sets up, in words. The per-month
+  // figure follows the amount as it is edited; the server splits what is
+  // saved the same way (the last month takes any rounding).
+  const spread = payload.distribution;
+  const spreadLine = spread
+    ? `Counted over ${spread.months} months, ${monthRange(spread.start_month, spread.months)}: ${
+        Number(amount) > 0
+          ? `${formatCurrency(Number(amount) / spread.months, user?.preferred_currency ?? "INR")} a month`
+          : "an equal share each month"
+      }`
+    : null;
+
   if (proposal.status === "committed") {
     return (
       <div className="ui-panel flex items-center gap-2 px-4 py-3 text-on-surface">
@@ -91,6 +106,7 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
         <p className="text-[13.5px]">
           {isEdit ? "Updated" : "Saved"}: <strong>{merchant}</strong> ·{" "}
           {Number(amount).toLocaleString()} ({txType})
+          {spread ? ` · spread over ${spread.months} months` : ""}
         </p>
       </div>
     );
@@ -233,6 +249,15 @@ function TransactionFormConfirm({ proposal }: { proposal: ProposalCard }) {
           />
         </Field>
       </div>
+
+      {spreadLine && (
+        <p
+          data-testid="txn-spread"
+          className="ui-num border-t border-outline-variant px-4 py-3 text-[13px] text-on-surface"
+        >
+          {spreadLine}
+        </p>
+      )}
 
       <footer className="flex items-center justify-between gap-3 border-t border-outline-variant px-4 py-3">
         <p className="ui-meta ui-num truncate">
@@ -420,4 +445,21 @@ function Field({
       {children}
     </label>
   );
+}
+
+/** "Jun to Nov 2026", or "Nov 2026 to Apr 2027": the months a spread of
+ *  `months` covers, from `startMonth` ("YYYY-MM-DD", any day in it). */
+function monthRange(startMonth: string, months: number): string {
+  const [year, month] = startMonth.split("-").map(Number);
+  const at = (offset: number) => new Date(Date.UTC(year, month - 1 + offset, 1));
+  const label = (d: Date, withYear: boolean) =>
+    d.toLocaleDateString("en-US", {
+      month: "short",
+      ...(withYear ? { year: "numeric" } : {}),
+      timeZone: "UTC",
+    });
+  const first = at(0);
+  const last = at(months - 1);
+  const sameYear = first.getUTCFullYear() === last.getUTCFullYear();
+  return `${label(first, !sameYear)} to ${label(last, true)}`;
 }

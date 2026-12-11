@@ -281,7 +281,10 @@ register(
             "Draft one-off transactions (expenses or income), one draft per "
             "item. Use this when the user says e.g. 'add 6000 for vinods "
             "wedding gift', 'log a 200 coffee', or 'auto 240 and chai 30'. "
-            "Send every item from the user's message in one call."
+            "Send every item from the user's message in one call. A new "
+            "purchase the user wants counted over several months ('add my "
+            "60000 laptop, spread over 12 months') is this tool too, with "
+            "spread_months on the item: one draft adds it and spreads it."
         ),
         args_model=writes.ProposeCreateTransactionArgs,
         handler=writes.propose_create_transaction,
@@ -311,7 +314,10 @@ register(
         name="propose_distribute_transaction",
         summary=(
             "Draft a distribution plan that spreads one big-ticket "
-            "transaction's budget impact across N months (2-24). Returns "
+            "transaction's budget impact across N months (2-24). For a "
+            "transaction that is already saved (look it up for its id); a "
+            "new purchase is spread as it is added, with "
+            "propose_create_transaction's spread_months. Returns "
             "a proposal_id; the frontend renders a <DistributeConfirm> "
             "card and mirrors the plan in the Workspace pane. Use this "
             "when the user says e.g. 'spread my MacBook over 6 months' "
