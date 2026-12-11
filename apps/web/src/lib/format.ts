@@ -71,23 +71,27 @@ export function formatTime(iso: string, timeZone?: string): string {
   }
 }
 
-/** Verbose, GitHub-style absolute stamp for tooltips:
- *  "Wed, May 28, 2026, 2:30 PM IST". `timeZone` accepts an IANA name
- *  ("Asia/Kolkata"); falls back to the browser's local zone when unset. */
+/** The exact moment, for tooltips: "Wed, May 28, 2026, 2:30 PM", on the
+ *  clock of `timeZone` (an IANA name, the user's from their profile) or,
+ *  when unset, the browser's. No zone name after it: the time is already
+ *  the user's own, and most browsers would write it as "GMT+5:30". */
 export function formatExact(iso: string, timeZone?: string): string {
-  try {
-    return new Date(iso).toLocaleString(undefined, {
+  const show = (zone?: string) =>
+    new Date(iso).toLocaleString(undefined, {
       weekday: "short",
       year: "numeric",
       month: "short",
       day: "numeric",
       hour: "numeric",
       minute: "2-digit",
-      timeZoneName: "short",
-      timeZone: timeZone || undefined,
+      timeZone: zone,
     });
+  try {
+    return show(timeZone || undefined);
   } catch {
-    return iso;
+    // A timezone name this browser doesn't know: the device's clock is
+    // the closest thing to the user's (as lib/dates does).
+    return show();
   }
 }
 
