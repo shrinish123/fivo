@@ -80,6 +80,7 @@ const SETTLED = {
 
 const AFTERNOON = "2026-12-10T10:30:00Z"; // 4 pm in India
 const NIGHT = "2026-12-10T16:30:00Z"; // 10 pm in India
+const LATE = "2026-12-10T18:00:00Z"; // 11:30 pm in India, past the two hours Fivo keeps ringing
 
 function show(
   nowUtc: string,
@@ -121,6 +122,7 @@ describe("TodayCard", () => {
       date_from: "2026-12-10",
       date_to: "2026-12-10",
       transaction_type: "expense",
+      status: "completed",
       per_page: 100,
       group_by: "date",
     });
@@ -131,6 +133,29 @@ describe("TodayCard", () => {
     expect(await screen.findByRole("button", { name: "Chai ₹25 at 9 am" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Lunch ₹40 at 1:30 pm" })).toBeInTheDocument();
     expect(screen.getByTestId("tonight-summary")).toHaveTextContent("2 spends today, by time of day.");
+  });
+
+  it("leaves out a purchase spread over months: today counts only its share", async () => {
+    const laptop = spend("l", "Laptop", 60000, "2026-12-10T06:00:00Z", { distribution: { months: 12 } } as never);
+    show(AFTERNOON, { spends: [CHAI, laptop] });
+    expect(await screen.findByRole("button", { name: "Chai ₹25 at 9 am" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Laptop/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId("tonight-summary")).toHaveTextContent("1 spend today, by time of day.");
+  });
+
+  it("keeps a label inside the strip, and drops one that would run into a bigger one's", async () => {
+    const late = spend("s", "Swiggy Instamart", 1240, "2026-12-10T17:10:00Z"); // 10:40 pm
+    const lunch = spend("n", "Lunch", 150, "2026-12-10T08:00:00Z"); // 1:30 pm
+    const coffee = spend("k", "Coffee", 90, "2026-12-10T08:30:00Z"); // 2 pm, half an hour on
+    show(LATE, { spends: [late, lunch, coffee] });
+    await screen.findByRole("button", { name: "Swiggy Instamart ₹1,240 at 10:40 pm" });
+    const labels = screen.getAllByTestId("tonight-label");
+    expect(labels.map((l) => l.textContent)).toEqual(["Swiggy Instamart ₹1,240", "Lunch ₹150"]);
+    // The late one is pushed left, back inside the strip; lunch sits centred.
+    expect(labels[0].style.transform).toMatch(/calc\(-50% \+ -\d+px\)/);
+    expect(labels[1].style.transform).toContain("calc(-50% + 0px)");
+    // Coffee still has its dot and its name for assistive tech.
+    expect(screen.getByRole("button", { name: "Coffee ₹90 at 2 pm" })).toBeInTheDocument();
   });
 
   it("says the daily-spend request failed, in place of a skeleton that never ends", async () => {
@@ -249,28 +274,65 @@ describe("TodayCard", () => {
       expect(container.querySelector(".voice-pulse")).toBeNull();
     });
 
-    it("puts what was said on the call beside its node, not in a pile under it", async () => {
+    it("past the two hours Fivo keeps ringing, stops promising a call", async () => {
+      const { container } = show(LATE);
+      expect(await screen.findByTestId("tonight-status")).toHaveTextContent("Tonight's call didn't happen");
+      expect(container.querySelector(".voice-pulse")).toBeNull();
+    });
+
+    it("says a call Fivo placed was missed, without ringing on", async () => {
+      const missed = { ...SETTLED, id: "call-2", status: "no-answer", trigger: "scheduled", duration_seconds: null, expense_count: 0 } as VoiceCallResponse;
+      const { container } = show(NIGHT, { calls: [missed] });
+      expect(await screen.findByTestId("tonight-status")).toHaveTextContent("Missed tonight's call");
+      expect(screen.getByTestId("tonight-call").dataset.call).toBe("missed");
+      expect(container.querySelector(".voice-pulse")).toBeNull();
+    });
+
+    it("a failed 'Call me now' is not a missed evening call", async () => {
+      const manual = { ...SETTLED, id: "call-3", status: "failed", trigger: "manual", duration_seconds: null } as VoiceCallResponse;
+      show(AFTERNOON, { calls: [manual] });
+      expect(await screen.findByTestId("tonight-status")).toHaveTextContent("Fivo calls at 8:30 pm");
+    });
+
+    it("says so while the call is ringing or on the line", async () => {
+      const ringing = { ...SETTLED, id: "call-4", status: "in-progress", trigger: "scheduled", duration_seconds: null } as VoiceCallResponse;
+      const { container } = show(NIGHT, { calls: [ringing] });
+      expect(await screen.findByTestId("tonight-status")).toHaveTextContent("Fivo is calling now");
+      expect(container.querySelector(".voice-pulse")).not.toBeNull();
+    });
+
+    it("names what was said on the call under the strip, not on the day's line", async () => {
       // Saved during the call, so stamped with the call's minutes, not the day's.
       const said = [
         spend("c", "Auto", 80, "2026-12-10T15:11:00Z", { voice_call_id: "call-1" }),
         spend("d", "Dinner", 150, "2026-12-10T15:11:30Z", { voice_call_id: "call-1" }),
       ];
       const { container } = show(NIGHT, { calls: [SETTLED], spends: [CHAI, ...said] });
-      expect(await screen.findByRole("button", { name: "Auto ₹80, logged on the call" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Dinner ₹150, logged on the call" })).toBeInTheDocument();
-      expect(screen.getAllByTestId("tonight-spend-on-call")).toHaveLength(2);
-      // Chai keeps its own time.
+      expect(await screen.findByTestId("tonight-on-call")).toHaveTextContent("Logged on the call: Auto ₹80, Dinner ₹150");
+      // Only chai, which has its own time, is on the line.
       expect(screen.getAllByTestId("tonight-spend")).toHaveLength(1);
       expect(screen.getByRole("button", { name: "Chai ₹25 at 9 am" })).toBeInTheDocument();
-      expect(screen.getByTestId("tonight-summary")).toHaveTextContent("3 spends today, by time of day.");
+      expect(screen.queryByRole("button", { name: /Auto|Dinner/ })).not.toBeInTheDocument();
+      expect(screen.getByTestId("tonight-summary")).toHaveTextContent("1 spend today, by time of day.");
       expect(await violations(container)).toEqual([]);
+    });
+
+    it("past four on the call, counts the rest", async () => {
+      const said = ["Auto", "Dinner", "Chai", "Milk", "Paan", "Bus"].map((m, i) =>
+        spend(`s${i}`, m, 10 + i, "2026-12-10T15:11:00Z", { voice_call_id: "call-1" }),
+      );
+      show(NIGHT, { calls: [SETTLED], spends: said });
+      expect(await screen.findByTestId("tonight-on-call")).toHaveTextContent(
+        "Logged on the call: Auto ₹10, Dinner ₹11, Chai ₹12, Milk ₹13 and 2 more",
+      );
+      expect(screen.queryByTestId("tonight-summary")).not.toBeInTheDocument();
     });
 
     it("a spend from a call that carries its own time of day stays at that time", async () => {
       const lunch = spend("e", "Lunch", 150, "2026-12-10T08:00:00Z", { voice_call_id: "call-1" });
       show(NIGHT, { calls: [SETTLED], spends: [lunch] });
       expect(await screen.findByRole("button", { name: "Lunch ₹150 at 1:30 pm" })).toBeInTheDocument();
-      expect(screen.queryByTestId("tonight-spend-on-call")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("tonight-on-call")).not.toBeInTheDocument();
     });
   });
 });

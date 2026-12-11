@@ -8,7 +8,7 @@ import {
   type StreakResponse,
   type TransactionResponse,
 } from "@fivo/api";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useUser } from "@/components/user-provider";
 import { useApi } from "@/hooks/use-api";
@@ -30,14 +30,26 @@ const DAY_END = 23 * 60;
 // Where the call sits when no time is saved: the time new accounts start on.
 const DEFAULT_CALL = 20 * 60 + 30;
 const EVERY_DAY = 127;
-// Spends logged on the call sit beside its node; past this many, a count.
-const MAX_BESIDE = 5;
+// Spends logged on the call are named under the strip; past this many, a count.
+const MAX_NAMED = 4;
+// How long after the set time Fivo still rings (the scheduler's DIAL_WINDOW).
+const DIAL_WINDOW = 120;
+// A call that is being placed or is on the line.
+const LIVE = new Set(["pending", "dialing", "initiated", "queued", "ringing", "in-progress", "call-disconnected"]);
+// Spend labels: 12px type is about this wide per character, up to a cap.
+const LABEL_CHAR = 6.6;
+const LABEL_MAX = 168;
+const LABEL_GAP = 10;
 
 /** Tonight's call, as the strip shows it. */
 type Call =
   | { kind: "settled"; at: number; logged: number }
   // A call is coming (or hasn't happened yet) today.
   | { kind: "due"; at: number }
+  // Being placed, ringing, or on the line right now.
+  | { kind: "calling"; at: number }
+  // Fivo rang today and the call didn't go through.
+  | { kind: "missed"; at: number }
   // The demo has no phone calls: the node shows where one would be.
   | { kind: "demo"; at: number }
   // Calls are off, or today isn't a call day.
@@ -71,6 +83,8 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
         date_from: today,
         date_to: today,
         transaction_type: "expense",
+        // What "Spent today" above counts: completed expenses only.
+        status: "completed",
         per_page: 100,
         group_by: "date",
       }),
@@ -110,11 +124,21 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
 
   const todays = (listed.data?.groups ?? [])
     .flatMap((g) => g.transactions)
-    .filter((t) => t.transaction_type === "expense" && dateInZone(t.occurred_at, tz) === today);
+    .filter(
+      (t) =>
+        t.transaction_type === "expense" &&
+        dateInZone(t.occurred_at, tz) === today &&
+        // A purchase spread over months counts today only by its share, so
+        // its full amount doesn't belong beside "Spent today".
+        !t.distribution,
+    );
 
-  const settled = (calls.data ?? []).find(
-    (c) => c.kind === "daily" && c.call_date === today && c.status === "completed",
-  );
+  // Today's daily calls, newest first as the API lists them.
+  const dailies = (calls.data ?? []).filter((c) => c.kind === "daily" && c.call_date === today);
+  const settled = dailies.find((c) => c.status === "completed");
+  const live = dailies.find((c) => LIVE.has(c.status));
+  // One Fivo placed (not "Call me now" or a browser call) that ended unanswered.
+  const rang = dailies.find((c) => c.trigger === "scheduled" || c.trigger === "retry");
   const callAt = minutesOf(user?.daily_call_time) ?? DEFAULT_CALL;
   const callDay = ((user?.daily_call_days ?? EVERY_DAY) >> weekdayOf(today)) & 1;
   let call: Call = { kind: "none" };
@@ -125,15 +149,19 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
       at: minutesInZone(new Date(started + (settled.duration_seconds ?? 0) * 1000), tz),
       logged: settled.expense_count ?? 0,
     };
+  } else if (live) {
+    call = { kind: "calling", at: minutesInZone(live.created_at, tz) };
   } else if (user?.is_demo) {
     call = { kind: "demo", at: callAt };
+  } else if (rang) {
+    call = { kind: "missed", at: minutesInZone(rang.created_at, tz) };
   } else if (user?.daily_call_enabled && callDay) {
     call = { kind: "due", at: callAt };
   }
 
   // A spend said on the call is saved with the moment it was said, not when
-  // the money went. Those have no time of day of their own: they sit beside
-  // the call's node instead of in a pile under it.
+  // the money went. Those have no time of day of their own: they are named
+  // under the strip instead of piled under the call's node.
   const onCall = new Set<string>();
   if (settled) {
     const from = new Date(settled.created_at).getTime() - 60_000;
@@ -180,7 +208,7 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
 
       <TonightStrip
         spends={todays.filter((t) => !onCall.has(t.id))}
-        beside={todays.filter((t) => onCall.has(t.id))}
+        onCall={todays.filter((t) => onCall.has(t.id))}
         call={call}
         tz={tz}
         whole={whole}
@@ -191,20 +219,33 @@ export function TodayCard({ refreshKey }: { refreshKey: number }) {
 
 function TonightStrip({
   spends,
-  beside,
+  onCall,
   call,
   tz,
   whole,
 }: {
   /** Spends with a time of day. */
   spends: TransactionResponse[];
-  /** Spends logged on the call: drawn beside its node. */
-  beside: TransactionResponse[];
+  /** Spends logged on the call: named under the strip. */
+  onCall: TransactionResponse[];
   call: Call;
   tz: string | undefined;
   whole: (n: number) => string;
 }) {
   const [hover, setHover] = useState<string | null>(null);
+  // The strip's width, to keep labels inside it and off each other. Until
+  // it is measured (and where it can't be), a middling guess.
+  const strip = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState(0);
+  useEffect(() => {
+    const el = strip.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setMeasured(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const width = measured || 640;
+
   const now = minutesInZone(new Date(), tz);
   const node = call.kind === "none" ? null : call.at;
   const times = spends.map((s) => minutesInZone(new Date(s.occurred_at), tz));
@@ -213,58 +254,51 @@ function TonightStrip({
   const end = Math.ceil(Math.max(DAY_END, ...marks) / 60) * 60;
   const share = (m: number) => (Math.min(Math.max(m, start), end) - start) / (end - start);
   const at = (m: number) => `${share(m) * 100}%`;
-  const all = [...spends, ...beside];
-  const max = Math.max(1, ...all.map((s) => s.amount));
+  const max = Math.max(1, ...spends.map((s) => s.amount));
   const sizeOf = (s: TransactionResponse) => 8 + 14 * Math.sqrt(s.amount / max);
-  // Labels for the biggest three, skipping any that would sit on top of
-  // a bigger one's (within 9% of the strip).
+
+  // Where a spend's label sits: centred on its dot, pushed in from the
+  // strip's ends so it isn't cut off. `shift` is how far it was pushed.
+  const labelOf = (s: TransactionResponse, x: number) => {
+    const w = Math.min(LABEL_MAX, `${s.merchant_name} ${whole(s.amount)}`.length * LABEL_CHAR);
+    const centre = Math.min(Math.max(x * width, w / 2), Math.max(width - w / 2, w / 2));
+    return { from: centre - w / 2, to: centre + w / 2, shift: centre - x * width };
+  };
+  // Labels for the biggest three, skipping any that would run into a
+  // bigger one's.
   const labelled = new Set<string>();
-  const placed: number[] = [];
+  const taken: { from: number; to: number }[] = [];
   [...spends]
     .map((s, i) => ({ s, x: share(times[i]) }))
     .sort((a, b) => b.s.amount - a.s.amount)
     .forEach(({ s, x }) => {
-      if (labelled.size < 3 && placed.every((p) => Math.abs(p - x) > 0.09)) {
+      const span = labelOf(s, x);
+      if (labelled.size < 3 && taken.every((t) => span.from > t.to + LABEL_GAP || span.to < t.from - LABEL_GAP)) {
         labelled.add(s.id);
-        placed.push(x);
+        taken.push(span);
       }
     });
   // "now" and the end labels give way to the call's label.
   const clearOfNode = (m: number, by: number) => node == null || Math.abs(share(m) - share(node)) > by;
 
+  // Fivo keeps ringing for a while after the set time; past that, no call is coming.
+  const waiting = call.kind === "due" && now < call.at + DIAL_WINDOW;
   const status =
     call.kind === "settled"
       ? `Settled at ${clock(call.at)} · ${call.logged} logged on the call`
-      : call.kind === "due"
-        ? now < call.at
-          ? `Fivo calls at ${clock(call.at)}`
-          : "Tonight's call hasn't happened yet"
-        : call.kind === "demo"
-          ? `Fivo would call at ${clock(call.at)} · off in the demo`
-          : "No call today";
-
-  const dot = (s: TransactionResponse, label: string, size: number) => (
-    <button
-      type="button"
-      aria-label={label}
-      onMouseEnter={() => setHover(s.id)}
-      onMouseLeave={() => setHover(null)}
-      onFocus={() => setHover(s.id)}
-      onBlur={() => setHover(null)}
-      className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
-      style={{
-        width: size,
-        height: size,
-        background: "var(--color-on-surface)",
-        boxShadow: "0 0 0 2px var(--color-surface-container)",
-      }}
-    />
-  );
-  const name = (s: TransactionResponse) => (
-    <span className="absolute -translate-x-1/2 -translate-y-[38px] whitespace-nowrap text-[12px] text-on-surface-variant">
-      {s.merchant_name} <span className="text-on-surface">{whole(s.amount)}</span>
-    </span>
-  );
+      : call.kind === "calling"
+        ? "Fivo is calling now"
+        : call.kind === "missed"
+          ? "Missed tonight's call"
+          : call.kind === "due"
+            ? now < call.at
+              ? `Fivo calls at ${clock(call.at)}`
+              : waiting
+                ? "Tonight's call hasn't happened yet"
+                : "Tonight's call didn't happen"
+            : call.kind === "demo"
+              ? `Fivo would call at ${clock(call.at)} · off in the demo`
+              : "No call today";
 
   return (
     <div className="mt-6 border-t border-outline-variant/70 px-5 pb-5 pt-4">
@@ -276,10 +310,12 @@ function TonightStrip({
       </div>
 
       {/* Not an image: the spends on it are buttons, each with its own name. */}
-      <p className="sr-only" data-testid="tonight-summary">
-        {all.length} {all.length === 1 ? "spend" : "spends"} today, by time of day.
-      </p>
-      <div className="relative h-[92px]">
+      {spends.length > 0 && (
+        <p className="sr-only" data-testid="tonight-summary">
+          {spends.length} {spends.length === 1 ? "spend" : "spends"} today, by time of day.
+        </p>
+      )}
+      <div ref={strip} className="relative h-[92px]">
         {/* The day's line, morning to night; up to now, it's done. */}
         <div className="absolute inset-x-0 top-[52px] h-px bg-outline-variant" />
         <div
@@ -288,12 +324,40 @@ function TonightStrip({
         />
 
         {/* Spends at their time of day, sized by amount. */}
-        {spends.map((s, i) => (
-          <div key={s.id} className="absolute top-[52px]" style={{ left: at(times[i]) }} data-testid="tonight-spend">
-            {dot(s, `${s.merchant_name} ${whole(s.amount)} at ${clock(times[i])}`, sizeOf(s))}
-            {(labelled.has(s.id) || hover === s.id) && name(s)}
-          </div>
-        ))}
+        {spends.map((s, i) => {
+          const size = sizeOf(s);
+          return (
+            <div key={s.id} className="absolute top-[52px]" style={{ left: at(times[i]) }} data-testid="tonight-spend">
+              <button
+                type="button"
+                aria-label={`${s.merchant_name} ${whole(s.amount)} at ${clock(times[i])}`}
+                onMouseEnter={() => setHover(s.id)}
+                onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(s.id)}
+                onBlur={() => setHover(null)}
+                className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+                style={{
+                  width: size,
+                  height: size,
+                  background: "var(--color-on-surface)",
+                  boxShadow: "0 0 0 2px var(--color-surface-container)",
+                }}
+              />
+              {(labelled.has(s.id) || hover === s.id) && (
+                <span
+                  data-testid="tonight-label"
+                  className="absolute overflow-hidden text-ellipsis whitespace-nowrap text-[12px] text-on-surface-variant"
+                  style={{
+                    maxWidth: LABEL_MAX,
+                    transform: `translate(calc(-50% + ${Math.round(labelOf(s, share(times[i])).shift)}px), -38px)`,
+                  }}
+                >
+                  {s.merchant_name} <span className="text-on-surface">{whole(s.amount)}</span>
+                </span>
+              )}
+            </div>
+          );
+        })}
 
         {/* Now. */}
         {now > start && now < end && (
@@ -307,24 +371,9 @@ function TonightStrip({
         {/* The evening call: the day's end. */}
         {call.kind !== "none" && (
           <div className="absolute top-[52px]" style={{ left: at(call.at) }} data-testid="tonight-call" data-call={call.kind}>
-            {/* What was said on the call, in a row leading up to it. */}
-            {beside.slice(0, MAX_BESIDE).map((s, i) => (
-              <div key={s.id} className="absolute" style={{ left: -(30 + i * 18) }} data-testid="tonight-spend-on-call">
-                {dot(s, `${s.merchant_name} ${whole(s.amount)}, logged on the call`, Math.min(sizeOf(s), 14))}
-                {hover === s.id && name(s)}
-              </div>
-            ))}
-            {beside.length > MAX_BESIDE && (
-              <span
-                className="absolute -translate-x-full -translate-y-1/2 whitespace-nowrap text-[11px] text-on-surface-muted"
-                style={{ left: -(22 + MAX_BESIDE * 18) }}
-              >
-                +{beside.length - MAX_BESIDE}
-              </span>
-            )}
             <span
               className={`absolute grid size-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full ${
-                call.kind === "due" ? "voice-pulse" : ""
+                waiting || call.kind === "calling" ? "voice-pulse" : ""
               }`}
               style={{
                 background: call.kind === "settled" ? "var(--color-budget-ok)" : "var(--color-voice)",
@@ -353,6 +402,21 @@ function TonightStrip({
           <span className="absolute right-0 top-[72px] text-[11px] text-on-surface-muted">{clock(end)}</span>
         )}
       </div>
+
+      {/* What was said on the call: named here, not placed on the day's
+          line, since their saved time is the call's. */}
+      {onCall.length > 0 && (
+        <p className="mt-3 text-[12px] text-on-surface-variant" data-testid="tonight-on-call">
+          Logged on the call:{" "}
+          {onCall.slice(0, MAX_NAMED).map((s, i) => (
+            <span key={s.id}>
+              {i > 0 && ", "}
+              {s.merchant_name} <span className="text-on-surface">{whole(s.amount)}</span>
+            </span>
+          ))}
+          {onCall.length > MAX_NAMED && ` and ${onCall.length - MAX_NAMED} more`}
+        </p>
+      )}
     </div>
   );
 }

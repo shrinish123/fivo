@@ -19,7 +19,8 @@ const ICON_FOR_TYPE: Record<string, string> = {
 type Tone = "good" | "watch" | "info";
 
 const TONE_COLOR: Record<Tone, string> = {
-  good: "var(--color-primary)",
+  // A colour every theme keeps for "going well" (several use ink as primary).
+  good: "var(--color-budget-ok)",
   watch: "var(--color-chart-spend)",
   info: "var(--color-on-surface-variant)",
 };

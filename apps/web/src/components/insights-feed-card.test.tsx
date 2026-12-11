@@ -163,6 +163,9 @@ describe("InsightsFeedCard rows", () => {
     // writer sends says "this one is good news".
     expect(food.dataset.tone).toBe("watch");
     expect(saving.dataset.tone).toBe("good");
+    // Good news wears the colour every theme keeps for "going well", not
+    // primary, which is plain ink in Ember.
+    expect(saving.querySelector("[aria-hidden]")!.getAttribute("style")).toContain("--color-budget-ok");
     expect(saving).toHaveTextContent("Could save ₹1,200, about a fifth of dining.");
     expect(screen.getAllByTestId("insight-amount").map((e) => e.textContent)).toEqual(["₹15,000", "₹2,759", "₹1,200"]);
     // No share bar: the writer's percentage doesn't always match its own sentence.
