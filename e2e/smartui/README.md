@@ -1,101 +1,146 @@
-# Fivo SmartUI visual regression suite
+# Fivo visual regression suite (SmartUI)
 
-Captures dark + light snapshots of every Fivo web screen against a
-long-lived seeded user. Diffs land in the LambdaTest SmartUI dashboard.
+Captures the important screen states of the Fivo web app in all 16 theme and
+mode combinations (8 themes x light and dark) and sends them to SmartUI, which
+compares each one with its baseline.
 
-## One-time setup (per environment)
-
-1. **Install deps** (from this folder):
-
-   ```bash
-   npm install
-   ```
-
-   Selenium drives a local headless Chrome, so ensure Chrome / Chromium
-   is installed on the runner.
-
-2. **Create the test user** (one-time per env — local dev DB or prod):
-
-   ```bash
-   curl -X POST http://localhost:8000/api/v1/auth/signup \
-     -H "Content-Type: application/json" \
-     -d '{"email":"smartui-baseline@fivo.test",
-          "password":"SmartUI2026Baseline!",
-          "first_name":"SmartUI",
-          "last_name":"Baseline"}'
-   ```
-
-   Credentials match `constants.js` — keep them in sync if you change them.
-
-3. **Seed the user** with realistic data so dashboards aren't empty:
-
-   - Log in as that user via the web UI.
-   - Add ~30 transactions across 5–6 categories spread over the last 2
-     months. Voice / type works.
-   - Add 1 monthly recurring rule (Netflix style).
-   - Set a monthly budget on Food & Dining (₹15,000).
-   - That's enough to make every dashboard tile, chart, and list non-empty.
-
-4. **Export LambdaTest credentials** (these are env-only — never in code):
-
-   ```bash
-   export LT_USERNAME='haiderk'
-   export LT_ACCESS_KEY='…'
-   ```
-
-   The `PROJECT_TOKEN` is hardcoded in `constants.js` (POC project). When
-   we graduate past POC, swap it there in one place.
+- 44 states, 676 snapshots: every screen filled, the states a theme change is
+  most likely to break (empty, error, pop-ups, forms, the Today card's call
+  states), and five screens at phone size. The list is `states.mjs`.
+- A snapshot is called `<look>-<mode>__<state>`, for example
+  `noir-dark__transactions-edit`. The landing page ignores themes, so it has
+  two: `light__landing` and `dark__landing`.
+- The suite needs only the web app running. The API is not used: every
+  request the app makes is answered from `fixtures/`.
 
 ## Run
 
 ```bash
-# Local dev (defaults — Next dev on :3000, backend on :8000)
-npm run capture:local
+cd e2e/smartui
+npm install
+npx playwright install chromium      # once
 
-# Prod
-npm run capture:prod
+pnpm dev:web                         # from the repo root, in another terminal
 
-# Custom (use the env vars directly)
-SMARTUI_BASE_URL=https://preview.fivoai.netlify.app \
-SMARTUI_API_URL=https://fivo-api.onrender.com/api/v1 \
-npm run capture
+# Send a build to SmartUI. The credentials come from your shell, never a file.
+export LT_USERNAME=...  LT_ACCESS_KEY=...
+PROJECT_NAME=fivo-web npx smartui --config .smartui.json exec --fetch-results out/results.json -- node capture.mjs
 ```
 
-Each run produces `pages × themes` snapshots (currently 11 × 2 = 22).
-Names follow `${theme}__${page}`, e.g. `dark__app-recurring`,
-`light__landing`.
+The first build of a project becomes its baseline. Every later build is
+compared with it; `out/results.json` lists each snapshot's status and mismatch,
+and the build's page in SmartUI shows the differences. Approve a build there
+to make it the new baseline.
 
-## What the suite does each run
+To use a SmartUI environment other than production, set `SMARTUI_UPLOAD_URL`
+to its API host and `SMARTUI_CLIENT_API_URL` to that host plus `/visualui/1.0`.
 
-1. POSTs to `/api/v1/auth/login` with the hardcoded test creds; gets
-   `access_token` + `refresh_token`.
-2. Starts headless Chrome at 1920×1080.
-3. For each theme in `["dark", "light"]`:
-   - Visits `/login` (any same-origin page) so localStorage is writable.
-   - Injects the tokens + theme into localStorage.
-   - Visits every public page → snapshot.
-   - Visits every auth-gated page (the app reads tokens on mount and
-     renders the dashboard) → snapshot.
-4. Quits the browser. Snapshots upload to the SmartUI project via the
-   `smartui exec --` wrapper.
+Without SmartUI:
 
-## Excluding dynamic content from diffs
-
-Currently `.smartui.json` excludes any element with
-`[data-smartui-ignore="true"]`. To stop a noisy element (timestamp,
-generated insight text, etc.) from triggering false-positive diffs:
-
-```tsx
-<span data-smartui-ignore="true">Just now</span>
+```bash
+npm run check                               # open every state, send nothing; fails if a state isn't reached
+npm run states                              # print the snapshot names
+node capture.mjs --dry --shots out/shots    # local PNGs of what would be captured
+node capture.mjs --dry --dom out/a          # the captured HTML; run twice and `diff -r` to prove a run repeats
 ```
 
-The element will be visually masked in the diff but still rendered in
-the screenshot.
+Part of the suite, for a quick look or a rerun of one state:
 
-## CI integration (future)
+```bash
+LOOKS=noir,tide MODES=dark TIERS=1,2 ONLY='home|login' PARALLEL=4 BASE_URL=http://localhost:3000 \
+  node capture.mjs --dry --shots out/shots
+```
 
-Planned, not wired yet — start manual to stabilise baselines, then add:
+## How a capture is made the same every time
 
-- `.github/workflows/smartui.yml` — `workflow_dispatch` first, then
-  post-deploy to refresh baselines, then PR-blocking once flake rate is
-  acceptable.
+SmartUI does not receive a picture. It receives the page's HTML and
+stylesheets, and renders them in its own Chrome with JavaScript off. So the
+suite's job is to put the page in one exact state and hand over HTML that
+doesn't move.
+
+- **The clock is frozen** at the instant in `fixtures/meta.json` (7:30 pm
+  Asia/Kolkata on the day the fixtures were recorded), in that timezone, in
+  the `en-IN` locale. The greeting, "19 hours ago", the Tonight strip's "now"
+  mark and every date come out the same on any machine at any hour.
+- **The data is recorded.** `fixtures/demo.json` and `fixtures/lender.json`
+  hold what the API answered for one demo account and one demo lender.
+  `lib/api.mjs` answers the app's requests from them. A request with no
+  fixture fails the state instead of reaching a server.
+- **States are made by changing those answers**, not by keeping extra
+  accounts: `empty` blanks every list, `failing` answers 500, `me({...})`
+  rewrites the account (a real account with a phone number, onboarding not
+  finished), `eveningCall(...)` sets tonight's call.
+- **Before the HTML is taken** (`lib/page.mjs`): requests have finished, no
+  skeleton is on screen, fonts are loaded and the DOM has been quiet for
+  300 ms. Then Next's dev overlay and all scripts are removed, focus is
+  dropped, and a stylesheet is added that ends every animation and
+  transition and hides the caret, because SmartUI's browser has no
+  reduced-motion setting.
+- **Nothing outside the app is loaded.** A request to any other host is
+  blocked and fails the state.
+
+Each state is captured whole, top to bottom, at 1440 px wide (390 px for
+phone states). States with something fixed to the window (a pop-up, the nav
+drawer, the voice pop-up) are captured as the window: 1440x900 or 390x844.
+
+`.smartui.json` turns JavaScript off on both sides and leaves
+`useGlobalCache` off on purpose: with it on, the CLI finds the two preloaded
+fonts only, and SmartUI renders every icon as its name in letters.
+
+If a snapshot still differs between two runs of the same code, fix the
+capture (freeze it, record it, wait for it) rather than adding an ignore
+region, and don't change app code to make a test pass.
+
+## Add a state
+
+Add one object to `STATES` in `states.mjs`: a `name`, the `path`, and as
+needed `mocks` (what the API should answer), `act` (what to click), `ready`
+(a selector that proves the state was reached) and `window: true` if it has a
+pop-up. Then:
+
+```bash
+ONLY='__my-state$' node capture.mjs --dry --shots out/shots   # look at it
+node capture.mjs --dry --dom out/a && node capture.mjs --dry --dom out/b && diff -r out/a out/b
+```
+
+If the run says `no fixture for GET /something`, the state asks the API for
+something that was never recorded: re-record (below), or answer it with a
+mock. The new snapshot shows up as new in the next build and joins the
+baseline when that build is approved.
+
+## Re-record the fixtures
+
+Needed when the API's answers change shape, or a new state needs an answer
+that isn't there. It needs the local API as well as the web app
+(`docker compose up` in `backend/`, with `LENDER_DEMO_ENABLED=true` for the
+lender board). It never runs against production.
+
+```bash
+npm run record
+```
+
+It signs in to a fresh demo account and a demo lender, waits for the
+account's insights to be written, opens every state once with the clock
+frozen, and writes what the API answered. Before saving it replaces email
+addresses, phone numbers and anything token-like (`lib/scrub.mjs`), and
+spreads today's spends over the day (the demo account bunches them just
+before the time it is created).
+
+A new recording is a new account: amounts, insight text and dates all
+change, so the next build differs from the baseline on nearly every
+snapshot. Record, run a build, and approve that build as the new baseline in
+one go. Read the fixture diff before committing it; the repo is public.
+
+## Files
+
+| | |
+|---|---|
+| `states.mjs` | the state list, and which snapshots a run takes |
+| `capture.mjs` | the run: `smartui exec -- node capture.mjs` |
+| `record.mjs` | records `fixtures/` from a local API |
+| `lib/api.mjs` | answers the app's API requests from fixtures; the mocks |
+| `lib/page.mjs` | the browser context (clock, theme, session) and holding a page still |
+| `lib/run.mjs` | opens each state and hands it to SmartUI |
+| `lib/scrub.mjs` | what is removed from or changed in a recording |
+| `fixtures/` | the recorded answers and the frozen instant |
+| `.smartui.json` | SmartUI CLI settings |
