@@ -12,7 +12,7 @@ Each handler gets the call's row: what a call saves is tied to it.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -87,9 +87,13 @@ def spoken(p: AgentProposal) -> str:
         line += f" ({d['category_name']})"
     if d.get("transaction_type") == "income":
         line += " income"
-    if d.get("distribution"):
-        # Read back with the rest: saying yes saves the spread too.
-        line += f", spread over {d['distribution']['months']} months"
+    spread = d.get("distribution")
+    if spread:
+        # Read back with the rest: saying yes saves the spread too. A month
+        # the caller named is said back, so a wrong year can be caught.
+        line += f", spread over {spread['months']} months"
+        if not spread.get("follows_date"):
+            line += f" from {date.fromisoformat(str(spread['start_month'])):%B %Y}"
     return line
 
 
@@ -109,6 +113,8 @@ def _staged(pending: list[AgentProposal]) -> list[dict[str, Any]]:
             )
             if d.get("distribution"):
                 item["spread_months"] = d["distribution"]["months"]
+                if not d["distribution"].get("follows_date"):
+                    item["spread_from"] = str(d["distribution"]["start_month"])[:7]
         items.append(item)
     return items
 

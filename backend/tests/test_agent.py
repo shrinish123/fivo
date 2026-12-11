@@ -1300,9 +1300,11 @@ async def test_a_spread_follows_the_amount_edited_on_the_card(auth_client) -> No
         json={"edits": {"amount": "66000.00"}},
     )
     assert resp.status_code == 200, resp.text
-    spread = resp.json()["resource"]["distribution"]
+    body = resp.json()
+    spread = body["resource"]["distribution"]
     assert spread["months"] == 12
     assert {float(a["amount"]) for a in spread["allocations"]} == {5500.0}
+    assert float(body["proposal"]["payload"]["distribution"]["per_month"]) == 5500
 
 
 async def _draft_laptop(client, user_dict, item: dict) -> str:
@@ -1340,8 +1342,13 @@ async def test_a_spread_with_no_month_named_starts_where_the_saved_date_is(auth_
         json={"edits": {"occurred_at": "2026-11-28T06:30:00+00:00"}},
     )
     assert resp.status_code == 200, resp.text
-    spread = resp.json()["resource"]["distribution"]
+    body = resp.json()
+    spread = body["resource"]["distribution"]
     assert (spread["start_month"], spread["months"]) == ("2026-11-01", 6)
+    # The record of what was saved carries the months as written, not as drafted.
+    kept = body["proposal"]["payload"]["distribution"]
+    assert kept["start_month"] == "2026-11-01"
+    assert [m["period_start"] for m in kept["schedule"]][0] == "2026-11-01"
 
 
 @pytest.mark.asyncio
@@ -1373,9 +1380,13 @@ async def test_a_spread_draft_turned_into_income_on_the_card_is_not_spread(auth_
         json={"edits": {"transaction_type": "income"}},
     )
     assert resp.status_code == 200, resp.text
-    saved = resp.json()["resource"]
+    body = resp.json()
+    saved = body["resource"]
     assert saved["transaction_type"] == "income"
     assert saved["distribution"] is None
+    # The record of what was saved doesn't claim a spread either, so the
+    # agent's notes and the card in the history don't.
+    assert "distribution" not in body["proposal"]["payload"]
 
 
 def test_a_call_reads_the_spread_back_with_the_rest() -> None:
@@ -1392,8 +1403,19 @@ def test_a_call_reads_the_spread_back_with_the_rest() -> None:
             "distribution": {"months": 6, "start_month": "2026-12-01"},
         },
     )
-    assert calls.spoken(draft).endswith("(Shopping), spread over 6 months")
+    # The month the caller named is said back; one that follows the date isn't.
+    assert calls.spoken(draft).endswith("(Shopping), spread over 6 months from December 2026")
     assert calls._staged([draft])[0]["spread_months"] == 6
+    assert calls._staged([draft])[0]["spread_from"] == "2026-12"
+    follows = AgentProposal(
+        kind="transaction",
+        payload={
+            **draft.payload,
+            "distribution": {"months": 6, "start_month": "2026-12-01", "follows_date": True},
+        },
+    )
+    assert calls.spoken(follows).endswith("(Shopping), spread over 6 months")
+    assert "spread_from" not in calls._staged([follows])[0]
     plain = AgentProposal(
         kind="transaction",
         payload={"merchant_name": "Chai", "amount": "20.00", "transaction_type": "expense"},
