@@ -138,7 +138,17 @@ describe("InsightsFeedCard rows", () => {
           title: "Food & Dining budget underused",
           description: "Only INR3241 spent versus INR6,000.",
           impact_value: 2759,
-          action_type: "reallocate",
+          // One of the four actions the writer offers (insight_service.py).
+          action_type: "rebalance",
+        },
+        {
+          ...INSIGHT,
+          id: "00000000-0000-0000-0000-000000000003",
+          insight_type: "savings_opportunity",
+          title: "Cook twice a week",
+          description: "Could save INR 1,200, about a fifth of dining.",
+          impact_value: 1200,
+          action_type: null,
         },
       ],
       age_seconds: 10,
@@ -147,10 +157,14 @@ describe("InsightsFeedCard rows", () => {
     render(<InsightsFeedCard />);
     await settle();
 
-    const [housing, food] = screen.getAllByTestId("insight-feed-item");
+    const [housing, food, saving] = screen.getAllByTestId("insight-feed-item");
     expect(housing.dataset.tone).toBe("watch");
-    expect(food.dataset.tone).toBe("good");
-    expect(screen.getAllByTestId("insight-amount").map((e) => e.textContent)).toEqual(["₹15,000", "₹2,759"]);
+    // A budget alert is something to watch whatever its action: nothing the
+    // writer sends says "this one is good news".
+    expect(food.dataset.tone).toBe("watch");
+    expect(saving.dataset.tone).toBe("good");
+    expect(saving).toHaveTextContent("Could save ₹1,200, about a fifth of dining.");
+    expect(screen.getAllByTestId("insight-amount").map((e) => e.textContent)).toEqual(["₹15,000", "₹2,759", "₹1,200"]);
     // No share bar: the writer's percentage doesn't always match its own sentence.
     expect(screen.queryByTestId("insight-share")).not.toBeInTheDocument();
     expect(housing).toHaveTextContent("Housing accounts for ₹15,000 (63% of total spending).");
@@ -163,5 +177,12 @@ describe("moneyInText", () => {
     expect(moneyInText("INR 15000 and INR1,272.50, USD 40")).toBe("₹15,000 and ₹1,272.50, $40");
     expect(moneyInText("63% of INR23728")).toBe("63% of ₹23,728");
     expect(moneyInText("no money here")).toBe("no money here");
+  });
+
+  it("leaves the comma after an amount where it was", () => {
+    expect(moneyInText("You spent INR 15,000, up from INR 9000, last month")).toBe(
+      "You spent ₹15,000, up from ₹9,000, last month",
+    );
+    expect(moneyInText("INR 1,50,000.")).toBe("₹150,000.");
   });
 });

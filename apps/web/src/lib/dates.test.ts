@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { dateInZone, middayInZone, monthRange, shiftDate, todayInZone } from "./dates";
+import { dateInZone, middayInZone, minutesInZone, monthRange, shiftDate, todayInZone } from "./dates";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -19,6 +19,20 @@ describe("dateInZone", () => {
     expect(dateInZone("2026-12-08T12:00:00+00:00", "Mars/Olympus_Mons")).toMatch(
       /^2026-12-0[89]$/,
     );
+  });
+});
+
+describe("minutesInZone", () => {
+  it("is the wall clock's minutes since midnight in that timezone", () => {
+    // 15:12 UTC is 8:42 pm in India and 7:12 am in LA.
+    expect(minutesInZone("2026-12-10T15:12:00Z", "Asia/Kolkata")).toBe(20 * 60 + 42);
+    expect(minutesInZone("2026-12-10T15:12:00Z", "America/Los_Angeles")).toBe(7 * 60 + 12);
+    expect(minutesInZone("2026-12-10T18:30:00Z", "Asia/Kolkata")).toBe(0);
+  });
+
+  it("falls back to the device's clock for a timezone the browser doesn't know", () => {
+    const here = minutesInZone("2026-12-10T15:12:00Z");
+    expect(minutesInZone("2026-12-10T15:12:00Z", "Mars/Olympus_Mons")).toBe(here);
   });
 });
 

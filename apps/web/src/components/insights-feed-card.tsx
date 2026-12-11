@@ -26,14 +26,11 @@ const TONE_COLOR: Record<Tone, string> = {
 
 function toneOf(i: InsightResponse): Tone {
   if (i.insight_type === "savings_opportunity" || i.insight_type === "yield_opportunity") return "good";
-  // A budget alert about money left unused is good news, not a warning.
-  if (i.insight_type === "budget_alert") return i.action_type === "reallocate" ? "good" : "watch";
   if (i.insight_type === "trend_analysis") return "info";
   return "watch";
 }
 
-function iconOf(i: InsightResponse, tone: Tone): string {
-  if (i.insight_type === "budget_alert" && tone === "good") return "check_circle";
+function iconOf(i: InsightResponse): string {
   return ICON_FOR_TYPE[i.insight_type] ?? "lightbulb";
 }
 
@@ -42,7 +39,8 @@ const SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: 
 /** Amounts the way the rest of the app writes them: the writer of these
  *  says "INR 15000" or "INR15,000"; the page says "₹15,000". */
 export function moneyInText(text: string): string {
-  return text.replace(/\b(INR|USD|EUR|GBP|Rs\.?)\s?(\d[\d,]*(?:\.\d+)?)/g, (_, code: string, num: string) => {
+  // A comma belongs to the number only when digits follow it ("15,000, up").
+  return text.replace(/\b(INR|USD|EUR|GBP|Rs\.?)\s?(\d+(?:,\d+)*(?:\.\d+)?)/g, (_, code: string, num: string) => {
     const symbol = SYMBOL[code.toUpperCase()] ?? "₹";
     const n = Number(num.replace(/,/g, ""));
     return Number.isFinite(n)
@@ -170,7 +168,7 @@ function InsightRow({ insight: i, currency }: { insight: InsightResponse; curren
         style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}
         aria-hidden
       >
-        <span className="material-symbols-outlined text-[19px]">{iconOf(i, tone)}</span>
+        <span className="material-symbols-outlined text-[19px]">{iconOf(i)}</span>
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">

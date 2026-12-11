@@ -54,6 +54,12 @@ export function dateInZone(when: Date | string, timeZone?: string): string {
   return `${year}-${pad(month)}-${pad(day)}`;
 }
 
+/** Minutes since midnight on the wall clock at an instant (0–1439). */
+export function minutesInZone(when: Date | string, timeZone?: string): number {
+  const { hour, minute } = zoned(new Date(when), timeZone);
+  return hour * 60 + minute;
+}
+
 /** Today's date ("YYYY-MM-DD"). */
 export function todayInZone(timeZone?: string): string {
   return dateInZone(new Date(), timeZone);
