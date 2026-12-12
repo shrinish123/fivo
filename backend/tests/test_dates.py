@@ -434,6 +434,40 @@ def test_last_year_is_a_year_the_user_named() -> None:
     assert dates.moment("2025-03-05", said) == at(2025, 3, 5, 12)
 
 
+@pytest.mark.parametrize(
+    ("line", "phrases"),
+    [
+        ("what did i spend two weeks ago", {"two weeks ago": (D(2026, 11, 28), D(2026, 11, 28))}),
+        (
+            "What did I spend the day before yesterday?",
+            {"day before yesterday": (D(2026, 12, 10), D(2026, 12, 10))},
+        ),
+        (
+            "compare this month with last month",
+            {
+                "this month": (D(2026, 12, 1), D(2026, 12, 12)),
+                "last month": (D(2026, 11, 1), D(2026, 11, 30)),
+            },
+        ),
+        (
+            "show my spending from 1 to 15 november",
+            {"from 1 to 15 november": (D(2026, 11, 1), D(2026, 11, 15))},
+        ),
+        ("kal 200 ka petrol dala", {"kal": (D(2026, 12, 11), D(2026, 12, 11))}),
+        (
+            "i bought a laptop for 60000 on 3 march 2025",
+            {"3 march 2025": (D(2025, 3, 3), D(2025, 3, 3))},
+        ),
+        # Ordinary words and amounts are not dates.
+        ("may i know what i sat on, and add 2 coffees for 300", {}),
+        ("paid 2138 for the bike and 12 for tea", {}),
+        ("", {}),
+    ],
+)
+def test_the_date_phrases_in_what_the_user_wrote(line: str, phrases: dict) -> None:
+    assert dict(dates.phrases_in(line, SAID)) == phrases
+
+
 def test_a_date_is_said_back_with_its_weekday() -> None:
     assert dates.spoken(D(2026, 12, 12)) == "Sat 12 Dec 2026"
     assert dates.spoken(D(2027, 1, 5)) == "Tue 5 Jan 2027"

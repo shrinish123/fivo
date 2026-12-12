@@ -72,8 +72,9 @@ def context(now: datetime, said: Iterable[str] | None) -> dict[str, Any]:
     """The pydantic context for one tool call. ``said`` is every line the
     user wrote in the conversation; None when the caller is code we trust,
     not the model."""
-    years = None if said is None else dates.years_in(said, now.date())
-    return {"said": Said(now, years), "resolved": []}
+    lines = None if said is None else list(said)
+    years = None if lines is None else dates.years_in(lines, now.date())
+    return {"said": Said(now, years), "resolved": [], "lines": lines}
 
 
 def resolved(ctx: dict[str, Any]) -> list[dict[str, str]]:
@@ -87,9 +88,33 @@ def _said(info: ValidationInfo) -> Said:
     return found if isinstance(found, Said) else Said(datetime.now(UTC))
 
 
-def _note(info: ValidationInfo, words: str, means: str) -> None:
-    if info.context is not None and "resolved" in info.context:
-        info.context["resolved"].append({"said": words, "means": means})
+def _note(info: ValidationInfo, words: str, means: str, span: tuple[date, date]) -> None:
+    if info.context is None or "resolved" not in info.context:
+        return
+    entry = {"said": words, "means": means}
+    entry.update(_what_the_user_said(info.context, words, span))
+    info.context["resolved"].append(entry)
+
+
+def _what_the_user_said(
+    ctx: dict[str, Any], words: str, span: tuple[date, date]
+) -> dict[str, str]:
+    """When the model's phrase isn't the user's and means other days than
+    the phrase in their message, say so in the result: "two weeks ago"
+    went in as "last two weeks", and the reply was about the wrong days.
+    Nothing is refused: a turn can look up other days on purpose."""
+    lines: list[str] | None = ctx.get("lines")
+    if not lines:
+        return {}
+    mine = " ".join(words.lower().split())
+    if any(mine in " ".join(line.lower().split()) for line in lines):
+        return {}
+    theirs = dates.phrases_in(lines[-1], ctx["said"])
+    if not theirs or any(named == span for _, named in theirs):
+        return {}
+    return {
+        "but_the_user_said": "; ".join(f"'{phrase}' = {_span(*named)}" for phrase, named in theirs)
+    }
 
 
 def _words(value: Any) -> str | None:
@@ -117,7 +142,7 @@ def _day(
         if words is None:
             return None if _blank(value) else value
         found = dates.day(words, _said(info), direction, month_ok=month_ok, starts=starts)
-        _note(info, words, dates.spoken(found))
+        _note(info, words, dates.spoken(found), (found, found))
         return found
 
     return validate
@@ -129,7 +154,7 @@ def _month(direction: Direction) -> Callable[[Any, ValidationInfo], Any]:
         if words is None:
             return None if _blank(value) else value
         found = dates.month(words, _said(info), direction)
-        _note(info, words, f"{found:%B %Y}")
+        _note(info, words, f"{found:%B %Y}", _month_span(found))
         return f"{found:%Y-%m}"
 
     return validate
@@ -145,7 +170,7 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
         # "Next week", "after salary": the promise is still worth keeping,
         # without a day. A call has no rounds to spare for a retry.
         return None
-    _note(info, words, dates.spoken(found))
+    _note(info, words, dates.spoken(found), (found, found))
     return found.isoformat()
 
 
@@ -213,7 +238,7 @@ def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
         return value.date() if isinstance(value, datetime) else said.today
     found = dates.moment(words, said)
     if found != said.now:
-        _note(info, words, f"{dates.spoken(found.date())}, {found:%H:%M}")
+        _note(info, words, f"{dates.spoken(found.date())}, {found:%H:%M}", (found.date(),) * 2)
     data[key] = found.astimezone(UTC)
     return found.date()
 
@@ -227,7 +252,7 @@ def month_in(data: dict[str, Any], key: str, info: ValidationInfo, *, near: date
             data[key] = None
         return
     found = dates.month(words, _said(info), near=near)
-    _note(info, words, f"{found:%B %Y}")
+    _note(info, words, f"{found:%B %Y}", _month_span(found))
     data[key] = found
 
 
@@ -254,7 +279,7 @@ class InPeriod(BaseModel):
         words = _words(data.get("period"))
         if words is not None:
             start, end = dates.period(words, said)
-            _note(info, words, _span(start, end))
+            _note(info, words, _span(start, end), (start, end))
             data["start_date"], data["end_date"] = start, end
             return data
         # A model that sends the two ends itself gets the same rules.
@@ -262,10 +287,16 @@ class InPeriod(BaseModel):
             ends = _words(data.get(key))
             if ends is not None:
                 data[key] = dates.day(ends, said, "back")
-                _note(info, ends, dates.spoken(data[key]))
+                _note(info, ends, dates.spoken(data[key]), (data[key], data[key]))
             elif _blank(data.get(key)):
                 data[key] = None
         return data
+
+
+def _month_span(first: date) -> tuple[date, date]:
+    """A month as a stretch. A month in progress ends today when it is
+    looked up, so only its first day is compared."""
+    return first, first
 
 
 def _span(start: date, end: date) -> str:

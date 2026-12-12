@@ -603,6 +603,44 @@ def _at(said: Said, day_: date) -> datetime:
 
 
 # ---------------------------------------------------------------------------
+# The date phrases in what the user wrote
+# ---------------------------------------------------------------------------
+
+# One word that is a date by itself. Short forms ("sat", "may", "march",
+# "mon") are ordinary words too often to count alone.
+_ALONE = frozenset(
+    ["today", "yesterday", "tomorrow", "aaj", "kal", "parso", *_WEEKDAY_NAMES]
+    + [name for name in _MONTH_NAMES if name not in ("may", "march")]
+)
+
+
+def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date, date]]]:
+    """The date phrases in one line the user wrote, each with the stretch
+    it names. The longest reading wins: "day before yesterday" is one
+    phrase, not "yesterday"."""
+    # Punctuation ends a phrase ("...the day before yesterday?"), except
+    # inside a time or a date ("8:30", "3/12/25").
+    plain = re.sub(r"[?!;()\"“”]|[.:](?=\s|$)", " ", line.lower())
+    words = _clean(_UP_TO_NOW.sub(" to today", plain)).split()
+    mine = Said(said.now, years_in([line], said.today))
+    found: list[tuple[str, tuple[date, date]]] = []
+    at = 0
+    while at < len(words):
+        for size in range(min(6, len(words) - at), 0, -1):
+            phrase = " ".join(words[at : at + size])
+            if size == 1 and phrase not in _ALONE:
+                continue
+            try:
+                found.append((phrase, period(phrase, mine)))
+            except DateError:
+                continue
+            at += size - 1
+            break
+        at += 1
+    return found
+
+
+# ---------------------------------------------------------------------------
 # A moment (when a transaction happened)
 # ---------------------------------------------------------------------------
 

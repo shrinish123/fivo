@@ -78,6 +78,34 @@ async def test_a_period_in_the_users_words_is_resolved_and_said_back(auth_client
 
 
 @pytest.mark.asyncio
+async def test_a_reworded_phrase_is_pointed_out_in_the_result(auth_client) -> None:
+    """ "Two weeks ago" went in as "last two weeks", and the reply was
+    about the wrong days. The result now says what the user's own phrase
+    means; nothing is refused, since a turn may look up other days on
+    purpose."""
+    _, user = auth_client
+    asked = ["what did i spend two weeks ago"]
+    today = _today()
+    reworded = await _tool(user, "list_transactions", {"period": "last two weeks"}, asked)
+    assert reworded["ok"] is True, reworded
+    day = today - timedelta(days=14)
+    assert reworded["dates"][0]["but_the_user_said"] == f"'two weeks ago' = {dates.spoken(day)}"
+
+    # The user's phrase, or other words for the same days: nothing to say.
+    for words in ("two weeks ago", "2 weeks ago", "14 days ago"):
+        same = await _tool(user, "list_transactions", {"period": words}, asked)
+        assert "but_the_user_said" not in same["dates"][0], words
+    # A phrase from earlier in the conversation is the user's too.
+    earlier = await _tool(
+        user, "list_transactions", {"period": "last month"}, ["and last month?", *asked]
+    )
+    assert "but_the_user_said" not in earlier["dates"][0]
+    # No date in the message: any period is the model's to choose.
+    free = await _tool(user, "category_breakdown", {"period": "this month"}, ["where does it go"])
+    assert "but_the_user_said" not in free["dates"][0]
+
+
+@pytest.mark.asyncio
 async def test_the_model_cannot_pick_a_year(auth_client) -> None:
     """The production failure: "over 6 months from june" came back as
     June 2027 one time in 17, because the model wrote the full date."""
