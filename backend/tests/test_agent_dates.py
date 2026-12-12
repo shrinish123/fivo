@@ -488,6 +488,21 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
             {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(evening, [])
         )
         assert later.pay_by == day, words
+    # An hour said with the day doesn't lose the day.
+    for words, day in (
+        ("tomorrow at 5", "2026-12-13"),
+        ("today at 5", "2026-12-12"),
+        ("friday at 5", "2026-12-18"),
+        ("at 5 tomorrow", "2026-12-13"),
+        ("by 5pm", "2026-12-12"),
+        ("by 12 noon", "2026-12-12"),
+        ("by 20 evening", "2026-12-20"),
+        ("at 20", "2026-12-20"),
+    ):
+        kept = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        assert kept.pay_by == day, words
     # Not a single day: the promise is still recorded, without one.
     for words in ("next week", "after salary", "soon"):
         loose = calls.RecordPromiseArgs.model_validate(
@@ -572,7 +587,10 @@ def test_a_drafts_day_is_the_users_own_day() -> None:
         },
     }
     _draft_dates(payload, ZoneInfo("Asia/Kolkata"), found)
-    assert found == {"2026-11-04", "2026-11", "2027-01-01", "2027-01"}
+    # The purchase's exact day, and the start as the day and as the month
+    # the read-back prints. Not the purchase's whole month: that would let
+    # the model look up, or start something in, any month a draft touched.
+    assert found == {"2026-11-04", "2027-01-01", "2027-01"}
 
 
 @pytest.mark.asyncio

@@ -567,6 +567,43 @@ def test_range_ends_keep_their_own_meaning() -> None:
         dates.period("20 dec to next month", SAID)
 
 
+def test_a_year_said_once_at_the_end_of_a_range_is_both_ends_year() -> None:
+    """ "June to august 2025" came back as August 2025 to June 2026."""
+    said = Said(NOW, frozenset({2025}))
+    assert dates.period("june to august 2025", said) == (D(2025, 6, 1), D(2025, 8, 31))
+    assert dates.period("1 nov to 15 nov 2025", said) == (D(2025, 11, 1), D(2025, 11, 15))
+    assert dates.period("between 1 nov and 15 nov 2025", said) == (D(2025, 11, 1), D(2025, 11, 15))
+    assert dates.period("1 to 15 nov 2025", said) == (D(2025, 11, 1), D(2025, 11, 15))
+    later = Said(datetime(2027, 1, 20, 10, 0, tzinfo=INDIA), frozenset({2026}))
+    assert dates.period("1 jan to 31 jan 2026", later) == (D(2026, 1, 1), D(2026, 1, 31))
+    # Two dates fixed on the calendar are never swapped into a long range.
+    with pytest.raises(DateError):
+        dates.period("august 2025 to june 2025", said)
+
+
+def test_more_ends_that_keep_their_meaning() -> None:
+    # A bare first day is the latest one before the end of the stretch.
+    assert dates.period("1 to last week", SAID) == (D(2026, 12, 1), D(2026, 12, 6))
+    assert dates.period("1 to november", SAID) == (D(2026, 11, 1), D(2026, 11, 30))
+    # "Till a month ago" ends where "since a month ago" starts.
+    assert dates.open_period("till a month ago", SAID) == (None, D(2026, 11, 12))
+    assert dates.open_period("before 2 months ago", SAID) == (None, D(2026, 10, 11))
+    # A month that looks back is not a start to come.
+    for gone in ("last month", "last december", "last june"):
+        for starts in (None, "named", "all"):
+            with pytest.raises(DateError, match="already gone"):
+                dates.day(gone, SAID, "forward", month_ok=True, starts=starts)  # type: ignore[arg-type]
+
+
+def test_the_twelfth_at_noon_is_the_twelfth() -> None:
+    then = Said(datetime(2026, 12, 13, 15, 0, tzinfo=INDIA), frozenset())
+    for words in ("the 12th at noon", "12th noon", "on the 12th, noon", "noon on the 12th"):
+        assert dates.moment(words, then) == at(2026, 12, 12, 12), words
+    assert dates.moment("on the 12th at midnight", then) == at(2026, 12, 12, 0)
+    assert dates.moment("12 noon", then) == at(2026, 12, 13, 12)
+    assert dates.moment("yesterday 12 noon", then) == at(2026, 12, 12, 12)
+
+
 def test_a_month_is_a_name_not_a_number() -> None:
     for words in ("11", "6", "06", "1"):
         with pytest.raises(DateError, match="not a month"):

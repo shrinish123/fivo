@@ -569,7 +569,9 @@ def _draft_dates(payload: Any, zone: ZoneInfo, found: set[str]) -> None:
                         continue
                     if moment.tzinfo is not None:
                         day = moment.astimezone(zone).date().isoformat()
-                found.update((day, day[:7]))
+                found.add(day)
+                if key == "start_month":
+                    found.add(day[:7])  # the read-back prints a spread's start as its month
             elif key != "schedule":
                 _draft_dates(value, zone, found)
     elif isinstance(payload, list):

@@ -102,6 +102,12 @@ COMING_DAYS = [
     "end of the month",
     "kal",
     "parso",
+    # Words that look back: refused, never a start in the past.
+    "last month",
+    "last december",
+    "yesterday",
+    "friday this week",
+    "5th of this month",
 ]
 
 
@@ -304,6 +310,53 @@ def test_a_period_runs_forward_and_never_starts_after_today(now: datetime) -> No
         assert first is None or first <= last, words
 
 
+DAYS_WITH_A_TIME = [
+    "yesterday",
+    "last friday",
+    "5 dec",
+    "3 nov",
+    "the 5th",
+    "the 12th",
+    "the 13th",
+]
+CLOCKS = ["8pm", "at noon", "at midnight", "7:30 am", "at 8 in the evening", "12 noon", "11pm"]
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_a_day_said_with_a_time_lands_on_that_day(now: datetime) -> None:
+    """ "The 12th at noon" was saved on today: the 12 went to the clock."""
+    said = Said(now, frozenset())
+    before = Said(now - timedelta(days=1), frozenset())
+    for words, clock in itertools.product(DAYS_WITH_A_TIME, CLOCKS):
+        try:
+            found = dates.moment(f"{words} {clock}", said)
+        except DateError:
+            continue
+        # The day the words name, or the one before when that is today
+        # and the time is still to come.
+        allowed = {dates.day(words, said, "back"), dates.day(words, before, "back")}
+        assert found.date() in allowed, (f"{words} {clock}", found)
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_two_ways_of_saying_a_range_agree(now: datetime) -> None:
+    said = Said(now, frozenset({2025}))
+    # A year said once, at the end, is the year of both ends.
+    heads = ["june", "1 nov", "15 nov", "3 jan", "january", "1 march"]
+    tails = ["august", "15 nov", "20 dec", "november", "31 dec", "5 march"]
+    for head, tail in itertools.product(heads, tails):
+        try:
+            once = dates.period(f"{head} to {tail} 2025", said)
+            twice = dates.period(f"{head} 2025 to {tail} 2025", said)
+        except DateError:
+            continue  # "june to 5 march 2025" starts the June before: not the same words
+        assert once == twice, (head, tail)
+    # "Till X" ends where "since X" starts.
+    for counted in ("a month ago", "3 months ago", "2 weeks ago", "10 days ago", "a year ago"):
+        since = dates.period(f"since {counted}", said)
+        assert dates.open_period(f"till {counted}", said) == (None, since[0]), counted
+
+
 COUNTS = [1, 2, 3, 10, 18, 36, 100, 400, 999]
 
 
@@ -362,6 +415,14 @@ PROMISES = [
     "start of this month",
     "yesterday",
     "2 days ago",
+    "last month",
+    # An hour said with the day.
+    "tomorrow at 5",
+    "today at 5",
+    "friday at 5",
+    "at 5 tomorrow",
+    "by 5pm",
+    "by 12 noon",
 ]
 
 

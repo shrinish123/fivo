@@ -219,32 +219,8 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     words = _words(value)
     if words is None:
         return None if _blank(value) else value
-    # "By friday", "before the 20th", "tomorrow morning", "within 3 days":
-    # the day is what is kept.
-    day = words.lower()
-    # "Tonight", "this evening" and "by evening" are today.
-    part = r"(?:morning|afternoon|evening|night)"
-    day = re.sub(rf"\btonight\b|\bthis {part}\b", "today", day)
-    day = re.sub(r"^\s*within\s+", "in ", day)
-    day = re.sub(
-        r"\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?(?=\s|$)|\b\d{1,2}:\d{2}\b", " ", day
-    )  # a clock time
-    named_a_part = re.search(rf"\b{part}\b", day) is not None
-    day = re.sub(rf"\b(?:on or before|by|before|at|early|late|{part})\b", " ", day)
-    day = re.sub(
-        r"\bin\s*$|\bin (?=\s|$)", " ", re.sub(r"\bthe\b", " ", day)
-    )  # "5 in the [evening]"
-    said_a_time = named_a_part or re.search(r"\bat\b", words.lower()) is not None
-    day = " ".join(day.split())
-    # A bare number beside a time word is an hour only from 1 to 12, as
-    # for a moment: "by 20 evening" is the 20th.
-    an_hour = re.fullmatch(r"\d{1,2}", day) is not None and 1 <= int(day) <= 12
-    if (not day and named_a_part) or (said_a_time and an_hour):
-        # "By morning", "by 5 in the evening", "at 10": a time, not the
-        # 5th or the 10th. Today, unless that time has gone: a promise
-        # made in the evening for "the morning" is tomorrow's.
-        day = "today" if _still_to_come(words.lower(), day, _said(info).now) else "tomorrow"
-    if not day:
+    day = _promised_day(words.lower(), _said(info).now)
+    if day is None:
         return None
     try:
         found = dates.day(day, _said(info), "forward")
@@ -258,18 +234,56 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     return found.isoformat()
 
 
-def _still_to_come(words: str, hour: str, now: datetime) -> bool:
-    """Whether the time a pay-by phrase names is still ahead today."""
-    if re.search(r"\btonight\b|\bthis (?:morning|afternoon|evening|night)\b", words):
-        return True  # today, said outright
-    part = re.search(r"\b(morning|afternoon|evening|night)\b", words)
-    if not hour:
-        hours = [dates.nominal_hour(part[1])] if part else []
-    elif part:
-        hours = [dates.hour_in(int(hour), part[1])]
-    else:
-        hours = [int(hour) % 12, int(hour) % 12 + 12]  # "at 10": morning or night
-    return any(h > now.hour for h in hours)
+_PART = r"(?:morning|afternoon|evening|night)"
+_MONTH_WORD = re.compile(r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*")
+
+
+def _promised_day(text: str, now: datetime) -> str | None:
+    """The day in a pay-by phrase, as words for the resolver. A time said
+    with it is dropped ("friday at 5", "tomorrow by 5pm"); a time with no
+    day is today, or tomorrow once that time has gone ("by morning", said
+    in the evening). None when there is no day or time in it at all."""
+    outright = re.search(rf"\btonight\b|\bthis {_PART}\b", text) is not None
+    text = re.sub(rf"\btonight\b|\bthis {_PART}\b", "today", text)
+    text = re.sub(r"^\s*within\s+", "in ", text)
+    hours: list[int] = []
+
+    def clock(match: re.Match[str]) -> str:
+        hour = int(match[1])
+        hours.append(hour % 12 + (12 if match[2].lower() == "p" else 0) if match[2] else hour % 24)
+        return " "
+
+    text = re.sub(r"\b(\d{1,2})(?::\d{2})?\s*([ap])\.?m\.?(?=\s|$)", clock, text)
+    text = re.sub(r"\b(\d{1,2}):\d{2}\b()", clock, text)
+    for word, hour in (("noon", 12), ("midday", 12), ("midnight", 23)):
+        if re.search(rf"\b(?:12 )?{word}\b", text):
+            hours.append(hour)
+            text = re.sub(rf"\b(?:12 )?{word}\b", " ", text)
+    part = re.search(rf"\b({_PART})\b", text)
+    said_a_time = part is not None or re.search(r"\bat\b", text) is not None
+    text = re.sub(rf"\b(?:on or before|by|before|at|early|late|the|{_PART})\b", " ", text)
+    words = re.sub(r"\bin\s*$|\bin (?=\s|$)", " ", text).split()  # "5 in the [evening]"
+    numbers = [w for w in words if w.isdigit()]
+    others = [w for w in words if not w.isdigit()]
+    # A bare number from 1 to 12 beside a time word is an hour, as for a
+    # moment ("by 5 in the evening", "friday at 5"), unless it sits with a
+    # month ("5 dec"). "By 20 evening" is the 20th.
+    if (
+        said_a_time
+        and len(numbers) == 1
+        and 1 <= int(numbers[0]) <= 12
+        and not any(_MONTH_WORD.fullmatch(w) for w in others)
+    ):
+        hour = int(numbers[0])
+        hours += [dates.hour_in(hour, part[1])] if part else [hour % 12, hour % 12 + 12]
+        words = others
+    elif part and not words:
+        hours.append(dates.nominal_hour(part[1]))
+    if words:
+        return " ".join(words)
+    if not hours:
+        return None
+    return "today" if outright or any(hour > now.hour for hour in hours) else "tomorrow"
 
 
 def _a_month_to_resolve_later(value: Any, info: ValidationInfo) -> Any:

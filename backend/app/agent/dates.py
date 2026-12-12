@@ -441,6 +441,10 @@ def day(
     if month_ok:
         first = _try_month(cleaned, said, direction, None)
         if first is not None:
+            this_month = _month_start(said.today)
+            if direction == "forward" and first < this_month:
+                # "Last month", "last december": gone, as "2 months ago" is.
+                raise DateError(f"'{text}' has already gone. Ask the user which day they mean.")
             if direction == "forward" and starts is None and first < said.today:
                 return said.today  # the month has begun: it can only start now
             return first
@@ -667,12 +671,23 @@ def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | N
             # In the end's month when that comes before the end ("1 to
             # 15 nov"); otherwise the latest such day before it ("25th
             # to today").
-            first = _day_of_month(_month_end(end[0]), int(head), "back", text)
+            # The whole of a named month counts: "1 to november".
+            upto = _month_end(end[0]) if end[0] == end[1] or end[1] == today else end[1]
+            first = _day_of_month(max(upto, end[1]), int(head), "back", text)
             if first > end[1]:
                 first = _day_of_month(end[1], int(head), "back", text)
             if first <= today:
                 return first, end[1]
         return None
+    has_year = re.compile(r"\b(?:19|20)\d{2}\b")
+    if has_year.search(tail) and _names_its_month(head) and not has_year.search(head):
+        # "June to august 2025", "1 nov to 15 nov 2025": the year is said
+        # once, at the end, and the start is the one just before it.
+        end = _end_point(tail, said)
+        if end is None:
+            return None
+        start = _end_point(head, Said(_at(said, end[1]), said.years, said.known))
+        return (start[0], end[1]) if start is not None else None
     start = _end_point(head, said)
     if start is None:
         return None
@@ -701,6 +716,8 @@ def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | N
             if later[1] > today + timedelta(days=366):
                 return None  # "last year to 29 feb": no reading within reach
             end = later
+        elif _names_its_month(head) and _names_its_month(tail):
+            return None  # two dates fixed on the calendar are never swapped
         else:
             start, end = end, start
     elif _names_its_month(head) and (end[1] - start[0]).days > 366:
@@ -782,7 +799,7 @@ def open_period(text: str, said: Said) -> tuple[date | None, date]:
         # year's, even when the day is still to come ("till 31 dec").
         fixed = _names_its_month(m[2]) or _DAY_ONLY.fullmatch(m[2])
         as_of = Said(_at(said, _month_end(said.today)), said.years, said.known) if fixed else said
-        upto = _whole(m[2], as_of)
+        upto = _end_point(m[2], as_of)
         if upto is not None:
             return None, upto[0] - timedelta(days=1) if m[1] == "before" else upto[1]
     return period(text, said)
@@ -999,6 +1016,7 @@ def moment(text: str, said: Said) -> datetime:
     if (exact := _iso_moment(raw, said)) is not None:
         return exact
     ordinals = set(re.findall(r"\b(\d{1,2})(?:st|nd|rd|th)\b", raw))
+    twelfth = "12" in ordinals or re.search(r"\b12,? at (?:noon|midnight)\b", raw) is not None
     # "Tonight" and "this evening" are today's; "last evening" yesterday's.
     raw = re.sub(
         rf"\blast (?=(?:{_PARTS})\b)", "yesterday ", raw.replace("tonight", "today night")
@@ -1026,6 +1044,8 @@ def moment(text: str, said: Said) -> datetime:
             at = _clock(piece)
             if at is None or piece in _PART_OF_DAY:
                 continue
+            if twelfth and piece in ("12 noon", "12 midnight"):
+                continue  # "the 12th at noon": the 12 is the day
             left = words[:-size] if at_end else words[size:]
             part = next((w for w in left if w in _PART_OF_DAY), None)
             if part and at.hour <= 12 and not re.search(r"[ap]\.?m|noon|midday", piece):
