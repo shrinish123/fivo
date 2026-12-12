@@ -1045,7 +1045,7 @@ class ProposeSetBudgetArgs(BaseModel):
         default="monthly",
         description="'monthly' (default), 'quarterly', or 'yearly'.",
     )
-    start_date: when.ComingDay = Field(
+    start_date: when.MonthStartDay = Field(
         default=None,
         description=(
             "First day a new budget applies. Defaults to the first of this month. "

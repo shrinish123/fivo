@@ -72,6 +72,9 @@ class Turn:
     history: list[dict[str, str]]
     # The conversation that drafts made this turn belong to.
     session_id: uuid.UUID
+    # Every line the user wrote in the conversation, when ``history`` is
+    # only its recent part: a year they said early on is still theirs.
+    said: list[str] | None = None
     # On a voice call: the call's row, handed to the tools only a call has.
     call: VoiceCall | None = None
     # The language for the guards' own lines when the surface knows it
@@ -712,5 +715,9 @@ async def _run_tool(
         session_id=turn.session_id,
         surface=surface.name,
         call=turn.call,
-        said=[m["content"] for m in turn.history if m["role"] == "user"] + [turn.text],
+        said=[
+            *(turn.said or ()),
+            *(m["content"] for m in turn.history if m["role"] == "user"),
+            turn.text,
+        ],
     )

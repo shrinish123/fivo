@@ -267,6 +267,35 @@ async def test_the_core_hands_the_users_lines_to_the_tools(auth_client) -> None:
     assert (await run(earlier[1:], "march"))["ok"] is False
 
 
+@pytest.mark.asyncio
+async def test_a_year_said_long_ago_in_the_chat_still_counts(auth_client, monkeypatch) -> None:
+    """The model is shown the last 12 messages; the year may be older."""
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatMessage, ChatSession
+    from app.services import agent_service
+
+    _, user = auth_client
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=uuid.UUID(user["id"]))
+        db.add(chat)
+        await db.flush()
+        long_ago = datetime.now(UTC) - timedelta(days=2)
+        db.add(
+            ChatMessage(
+                session_id=chat.id,
+                role="user",
+                content="how did March 2019 go?",
+                created_at=long_ago,
+            )
+        )
+        for n in range(20):
+            db.add(ChatMessage(session_id=chat.id, role="assistant", content=f"reply {n}"))
+        await db.commit()
+        shown = await agent_service._load_history(db, chat.id)
+        assert not any("2019" in m["content"] for m in shown)
+        assert dates.years_in(await agent_service._user_lines(db, chat.id)) == {2019}
+
+
 def test_a_promise_to_pay_names_its_day_in_words() -> None:
     now = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)  # a Saturday
     ctx = when.context(now, ["i'll pay by friday"])
@@ -286,3 +315,31 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
         assert parsed.pay_by == day
     blank = calls.RecordPromiseArgs.model_validate({"which": 1, "intent": "cannot", "pay_by": " "})
     assert blank.pay_by is None
+    # Not a single day: the promise is still recorded, without one.
+    for words in ("next week", "after salary", "soon"):
+        loose = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        assert loose.pay_by is None
+    # "This monday", promised on a Saturday, is the Monday to come.
+    coming = calls.RecordPromiseArgs.model_validate(
+        {"which": 1, "intent": "will_pay", "pay_by": "this monday"}, context=when.context(now, [])
+    )
+    assert coming.pay_by == "2026-12-14"
+
+
+def test_a_budget_or_rule_from_a_day_this_month_starts_this_month() -> None:
+    from app.agent.tools import writes
+
+    now = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+    budget = writes.ProposeSetBudgetArgs.model_validate(
+        {"category": "Food", "amount": 5000, "start_date": "the 1st"},
+        context=when.context(now, ["set a food budget of 5000 from the 1st"]),
+    )
+    assert budget.start_date == date(2026, 12, 1)
+    rule = {"merchant": "Rent", "amount": 15000, "frequency": "monthly"}
+    for words, starts in (("1 december", date(2026, 12, 1)), ("the 5th", date(2027, 1, 5))):
+        parsed = writes.ProposeCreateRecurringArgs.model_validate(
+            {**rule, "start_date": words}, context=when.context(now, ["rent from " + words])
+        )
+        assert parsed.start_date == starts

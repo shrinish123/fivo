@@ -60,8 +60,12 @@ D = date
         ("next fri", D(2026, 12, 18), D(2026, 12, 18)),
         ("coming sunday", D(2026, 12, 13), D(2026, 12, 13)),
         # "This" is the Monday-to-Sunday week we're in.
-        ("this monday", D(2026, 12, 7), D(2026, 12, 7)),
-        ("this sunday", D(2026, 12, 13), D(2026, 12, 13)),
+        # ...unless that falls on the wrong side of today for the field.
+        ("this saturday", D(2026, 12, 12), D(2026, 12, 12)),
+        ("this monday", D(2026, 12, 7), D(2026, 12, 14)),
+        ("this sunday", D(2026, 12, 6), D(2026, 12, 13)),
+        ("5 march last year", D(2025, 3, 5), D(2025, 3, 5)),
+        ("march 5 next year", D(2027, 3, 5), D(2027, 3, 5)),
         ("friday last week", D(2026, 12, 4), D(2026, 12, 4)),
         ("tuesday next week", D(2026, 12, 15), D(2026, 12, 15)),
         # A day of the month alone.
@@ -254,7 +258,25 @@ def test_a_spread_starts_in_the_month_nearest_its_purchase(
         ("from 1 to 15 november", D(2026, 11, 1), D(2026, 11, 15)),
         ("between 3 nov and 5 dec", D(2026, 11, 3), D(2026, 12, 5)),
         ("june to august", D(2026, 6, 1), D(2026, 8, 31)),
-        ("november to january", D(2025, 11, 1), D(2026, 1, 31)),
+        ("november to january", D(2026, 11, 1), D(2027, 1, 31)),
+        # A range runs forward from its start, so one that ends after
+        # today is this year's, not last year's.
+        ("1 dec to 31 dec", D(2026, 12, 1), D(2026, 12, 31)),
+        ("10 dec to 20 dec", D(2026, 12, 10), D(2026, 12, 20)),
+        ("1 to 20 december", D(2026, 12, 1), D(2026, 12, 20)),
+        ("between 5 and 10", D(2026, 12, 5), D(2026, 12, 10)),
+        ("15 to 5 november", D(2026, 11, 5), D(2026, 11, 15)),
+        # Words measured from today keep meaning that inside a range.
+        ("day before yesterday and yesterday", D(2026, 12, 10), D(2026, 12, 11)),
+        ("3 days ago to yesterday", D(2026, 12, 9), D(2026, 12, 11)),
+        ("today and yesterday", D(2026, 12, 11), D(2026, 12, 12)),
+        ("this month and last month", D(2026, 11, 1), D(2026, 12, 12)),
+        # "Till date" ends a range today.
+        ("1 nov till date", D(2026, 11, 1), D(2026, 12, 12)),
+        ("monday till now", D(2026, 12, 7), D(2026, 12, 12)),
+        ("april till date", D(2026, 4, 1), D(2026, 12, 12)),
+        ("year to date", D(2026, 1, 1), D(2026, 12, 12)),
+        ("month to date", D(2026, 12, 1), D(2026, 12, 12)),
         ("last month to today", D(2026, 11, 1), D(2026, 12, 12)),
         ("since 3 nov", D(2026, 11, 3), D(2026, 12, 12)),
         ("since last month", D(2026, 11, 1), D(2026, 12, 12)),
@@ -276,10 +298,6 @@ def test_periods_the_resolver_refuses() -> None:
         dates.period("2026-12-05", SAID)
     assert dates.period("2026-12-05", TRUSTED) == (D(2026, 12, 5), D(2026, 12, 5))
     assert dates.month("2026-12-05", TRUSTED) == D(2026, 12, 1)
-    with pytest.raises(DateError, match="ends before it starts"):
-        dates.period("15 to 5 november", SAID)
-    # The only reading with the start first: last year's 5 Dec.
-    assert dates.period("5 dec to 3 nov", SAID) == (D(2025, 12, 5), D(2026, 11, 3))
     with pytest.raises(DateError, match="Can't read"):
         dates.period("recently", SAID)
     said_2025 = Said(NOW, frozenset({2025}))
@@ -295,7 +313,14 @@ def test_periods_at_the_edges_of_the_calendar() -> None:
     assert dates.period("this month", first) == (D(2027, 2, 1), D(2027, 2, 1))
     assert dates.period("last month", first) == (D(2027, 1, 1), D(2027, 1, 31))
     assert dates.period("last weekend", first) == (D(2027, 1, 30), D(2027, 1, 31))
-    assert dates.period("this weekend", first) == (D(2027, 2, 6), D(2027, 2, 7))
+    # Asked before Saturday, "this weekend" is the one just gone: a lookup
+    # has nothing to find in the one to come.
+    assert dates.period("this weekend", first) == (D(2027, 1, 30), D(2027, 1, 31))
+    assert dates.period("between 5 and 10", on(2026, 12, 3)) == (D(2026, 11, 5), D(2026, 11, 10))
+    assert dates.period("last month to yesterday", on(2026, 12, 1)) == (
+        D(2026, 11, 1),
+        D(2026, 11, 30),
+    )
     # New Year's Day: last month and last year are in the year before.
     new_year = on(2027, 1, 1)
     assert dates.period("last month", new_year) == (D(2026, 12, 1), D(2026, 12, 31))
@@ -339,7 +364,17 @@ def at(year: int, month: int, day: int, hour: int, minute: int = 0) -> datetime:
         ("8pm yesterday", at(2026, 12, 11, 20)),
         ("last friday 14:15", at(2026, 12, 11, 14, 15)),
         ("7:45 am", at(2026, 12, 12, 7, 45)),
-        ("at noon", at(2026, 12, 12, 12)),
+        # A time alone that hasn't come yet today was yesterday's.
+        ("at noon", at(2026, 12, 11, 12)),
+        ("11pm", at(2026, 12, 11, 23)),
+        ("evening", at(2026, 12, 11, 19)),
+        ("today 11pm", at(2026, 12, 12, 23)),
+        # An hour with a part of the day is an hour, not a day of the month.
+        ("7 this morning", at(2026, 12, 12, 7)),
+        ("8 in the evening", at(2026, 12, 11, 20)),
+        ("11 at night", at(2026, 12, 11, 23)),
+        ("12 at night", at(2026, 12, 12, 0)),
+        ("8.30pm yesterday", at(2026, 12, 11, 20, 30)),
         ("this morning", at(2026, 12, 12, 9)),
         ("yesterday evening", at(2026, 12, 11, 19)),
         ("last night", at(2026, 12, 11, 21)),
@@ -365,6 +400,38 @@ def test_a_moment_with_an_offset_keeps_its_instant() -> None:
         dates.moment("2026-06-11T25:00:00", TRUSTED)
     with pytest.raises(DateError, match="is a month"):
         dates.moment("in june", SAID)
+
+
+def test_a_day_and_month_typed_with_a_dot_is_not_a_time() -> None:
+    """ "3.11" is as likely 3 November as eleven past three: it is refused,
+    not saved as a time today."""
+    with pytest.raises(DateError, match="Can't read"):
+        dates.moment("3.11", SAID)
+    with pytest.raises(DateError, match="Can't read"):
+        dates.moment("20.12", SAID)
+
+
+def test_something_that_starts_may_count_this_month_from_its_first_day() -> None:
+    """Set up on the 12th, "a budget from 1 december" is this December's,
+    not next year's."""
+    assert dates.day("1 dec", SAID, "forward") == D(2027, 12, 1)
+    assert dates.day("1 dec", SAID, "forward", starts="named") == D(2026, 12, 1)
+    assert dates.day("december", SAID, "forward", month_ok=True, starts="named") == D(2026, 12, 1)
+    assert dates.day("january", SAID, "forward", month_ok=True, starts="named") == D(2027, 1, 1)
+    # A bare day stays the next one for a rule, and is this month's for a budget.
+    assert dates.day("the 5th", SAID, "forward", starts="named") == D(2027, 1, 5)
+    assert dates.day("the 5th", SAID, "forward", starts="all") == D(2026, 12, 5)
+    assert dates.day("the 1st", SAID, "forward", starts="all") == D(2026, 12, 1)
+    assert dates.day("the 20th", SAID, "forward", starts="all") == D(2026, 12, 20)
+
+
+def test_last_year_is_a_year_the_user_named() -> None:
+    assert dates.years_in(["i bought it on 5 March LAST year"], D(2026, 12, 12)) == {2025}
+    assert dates.years_in(["this year and next year"], D(2026, 12, 12)) == {2026, 2027}
+    assert dates.years_in(["last year"]) == frozenset()
+    said = Said(NOW, dates.years_in(["on 5 march last year"], NOW.date()))
+    assert dates.day("5 march 2025", said, "back") == D(2025, 3, 5)
+    assert dates.moment("2025-03-05", said) == at(2025, 3, 5, 12)
 
 
 def test_a_date_is_said_back_with_its_weekday() -> None:

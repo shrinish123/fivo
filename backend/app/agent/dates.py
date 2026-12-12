@@ -29,6 +29,10 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 Direction = Literal["back", "forward"]
+# Where a forward-looking field starts looking: today (None); the first of
+# this month for a date that names its month ("named"); or for a bare day
+# of the month too ("all").
+Starts = Literal["named", "all"] | None
 
 
 class DateError(ValueError):
@@ -171,13 +175,22 @@ _YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?!\d|[.,]\d)")
 _SHORT_YEAR = re.compile(r"\b\d{1,2}[/-]\d{1,2}[/-](\d{2})\b|'(\d{2})\b")
 
 
-def years_in(lines: Iterable[str]) -> frozenset[int]:
-    """Every year the user wrote: "2025", "3/12/25", "dec '25"."""
+_YEAR_WORD = re.compile(r"\b(last|previous|this|next) year\b", re.IGNORECASE)
+
+
+def years_in(lines: Iterable[str], today: date | None = None) -> frozenset[int]:
+    """Every year the user named: "2025", "3/12/25", "dec '25" and, given
+    today, "last year", "this year" and "next year"."""
     found: set[int] = set()
     for line in lines:
         found.update(int(y) for y in _YEAR.findall(line))
         for a, b in _SHORT_YEAR.findall(line):
             found.add(2000 + int(a or b))
+        if today is not None:
+            for word in _YEAR_WORD.findall(line):
+                found.add(
+                    today.year + {"last": -1, "previous": -1, "this": 0, "next": 1}[word.lower()]
+                )
     return frozenset(found)
 
 
@@ -196,6 +209,9 @@ _WEEKDAY_OF_WEEK = re.compile(rf"({_WEEKDAY}) ({_BEFORE}|this|{_AFTER}) week")
 _DAY_ONLY = re.compile(r"(\d{1,2})")
 _DAY_OF_NAMED_MONTH = re.compile(rf"(\d{{1,2}}) ({_BEFORE}|this|{_AFTER}|current) month")
 _DAY_MONTH = re.compile(rf"(\d{{1,2}}) ({_MONTH})(?: (\d{{4}}))?")
+_DAY_MONTH_OF_YEAR = re.compile(
+    rf"(?:(\d{{1,2}}) ({_MONTH})|({_MONTH}) (\d{{1,2}})) ({_BEFORE}|this|{_AFTER}) year"
+)
 _MONTH_DAY = re.compile(rf"({_MONTH}) (\d{{1,2}})(?: (\d{{4}}))?")
 _EDGE = re.compile(
     rf"(start|beginning|first day|end|last day)(?: ({_BEFORE}|this|{_AFTER}|current))? month"
@@ -217,8 +233,16 @@ def _weekday(today: date, weekday: int, modifier: str | None, direction: Directi
         return today - timedelta(days=behind or 7)
     if modifier in ("next", "coming"):  # the first one after today
         return today + timedelta(days=ahead or 7)
-    if modifier == "this":  # in this Monday-to-Sunday week
-        return today - timedelta(days=today.weekday()) + timedelta(days=weekday)
+    if modifier == "this":
+        # In this Monday-to-Sunday week, unless that is on the wrong side
+        # of today for the field: a payment promised for "this monday" on
+        # a Saturday is the coming Monday, not the one gone.
+        found = today - timedelta(days=today.weekday()) + timedelta(days=weekday)
+        if direction == "forward" and found < today:
+            return found + timedelta(days=7)
+        if direction == "back" and found > today:
+            return found - timedelta(days=7)
+        return found
     if direction == "back":  # the latest one, today included
         return today - timedelta(days=behind)
     return today + timedelta(days=ahead)
@@ -262,9 +286,14 @@ def _named_month_start(today: date, modifier: str | None) -> date:
     return this
 
 
-def _try_day(text: str, said: Said, direction: Direction) -> date | None:
+def _try_day(text: str, said: Said, direction: Direction, starts: Starts = None) -> date | None:
     """The day the words name, or None when they aren't a day."""
     today = said.today
+    # Looking forward, "1 dec" on the 12th is next year's; a budget or a
+    # rule "from 1 december" means this one. ``starts`` moves where
+    # looking forward begins to the first of this month.
+    named_from = _month_start(today) if starts else today
+    bare_from = _month_start(today) if starts == "all" else today
     if m := _ISO_DAY.fullmatch(text):
         year, month, day = (int(g) for g in m.groups())
         found = _real(year, month, day, text)
@@ -299,7 +328,7 @@ def _try_day(text: str, said: Said, direction: Direction) -> date | None:
     if m := _WEEKDAY_DAY.fullmatch(text):
         return _weekday(today, _weekday_number(m[2]), m[1], direction)
     if m := _DAY_ONLY.fullmatch(text):
-        return _day_of_month(today, int(m[1]), direction, text)
+        return _day_of_month(bare_from, int(m[1]), direction, text)
     if m := _DAY_OF_NAMED_MONTH.fullmatch(text):
         start = _named_month_start(today, m[2])
         return _real(start.year, start.month, int(m[1]), text)
@@ -308,6 +337,9 @@ def _try_day(text: str, said: Said, direction: Direction) -> date | None:
         return start if m[1] in ("start", "beginning", "first day") else _month_end(start)
     if text == "month end":
         return _month_end(today)
+    if m := _DAY_MONTH_OF_YEAR.fullmatch(text):
+        offset = -1 if m[5] in ("last", "past", "previous") else 0 if m[5] == "this" else 1
+        return _real(today.year + offset, _month_number(m[2] or m[3]), int(m[1] or m[4]), text)
     match = _DAY_MONTH.fullmatch(text)
     swapped = _MONTH_DAY.fullmatch(text)
     if match or swapped:
@@ -319,14 +351,21 @@ def _try_day(text: str, said: Said, direction: Direction) -> date | None:
         if its_year:
             _year_said(said, int(its_year), text)
             return _real(int(its_year), named, number, text)
-        return _day_and_month(today, number, named, direction, text)
+        return _day_and_month(named_from, number, named, direction, text)
     return None
 
 
 _DAY_FORMS = "'today', 'yesterday', 'last friday', 'the 5th', '3 nov', '2 days ago'"
 
 
-def day(text: str, said: Said, direction: Direction, *, month_ok: bool = False) -> date:
+def day(
+    text: str,
+    said: Said,
+    direction: Direction,
+    *,
+    month_ok: bool = False,
+    starts: Starts = None,
+) -> date:
     """The day the user's words name.
 
     ``direction`` settles words with no year: "back" for something that
@@ -335,7 +374,7 @@ def day(text: str, said: Said, direction: Direction, *, month_ok: bool = False) 
     ``month_ok``, a month alone means its first day.
     """
     cleaned = _clean(text)
-    found = _try_day(cleaned, said, direction)
+    found = _try_day(cleaned, said, direction, starts)
     if found is not None:
         return found
     if month_ok:
@@ -447,10 +486,11 @@ _ROLLING = re.compile(rf"(?:{_BEFORE}) ({_COUNT})? ?(day|week|month|year)s?")
 _YEAR_ONLY = re.compile(r"(\d{4})")
 _RANGE = re.compile(r"(?:from |between )?(.+?) (?:to|till|until|through|and|-) (.+)")
 _SINCE = re.compile(r"(?:since|from) (.+)")
-_SO_FAR = re.compile(r"\b(?:so far|to date|till now|until now|till date)\b")
+_SO_FAR = re.compile(r"\bso far\b")
+_UP_TO_NOW = re.compile(r" (?:to|till|until|up to) (?:date|now)\b")
 
 
-def _whole(text: str, said: Said) -> tuple[date, date] | None:
+def _whole(text: str, said: Said, direction: Direction = "back") -> tuple[date, date] | None:
     """One stretch named in one go, or None."""
     today = said.today
     monday = today - timedelta(days=today.weekday())
@@ -459,8 +499,13 @@ def _whole(text: str, said: Said) -> tuple[date, date] | None:
     if text in ("last week", "previous week", "past week"):
         return monday - timedelta(days=7), monday - timedelta(days=1)
     # A weekend is the Saturday and Sunday of a Monday-to-Sunday week.
+    # "This weekend", asked before Saturday, is the one just gone: a
+    # lookup has nothing to find in the one to come.
+    saturday = monday + timedelta(days=5)
     if text in ("this weekend", "weekend"):
-        return monday + timedelta(days=5), monday + timedelta(days=6)
+        if saturday > today:
+            saturday -= timedelta(days=7)
+        return saturday, saturday + timedelta(days=1)
     if text in ("last weekend", "previous weekend", "past weekend"):
         return monday - timedelta(days=2), monday - timedelta(days=1)
     if text in ("this year", "year"):
@@ -476,12 +521,12 @@ def _whole(text: str, said: Said) -> tuple[date, date] | None:
         if year != today.year:
             _year_said(said, year, text)
         return date(year, 1, 1), today if year == today.year else date(year, 12, 31)
-    first = _try_month(text, said, "back", None)
+    first = _try_month(text, said, direction, None)
     if first is not None:
         end = _month_end(first)
         # The month in progress stops at today.
         return first, today if first <= today <= end else end
-    a_day = _try_day(text, said, "back")
+    a_day = _try_day(text, said, direction)
     if a_day is not None:
         return a_day, a_day
     return None
@@ -493,13 +538,48 @@ _PERIOD_FORMS = (
 )
 
 
+def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | None:
+    """Two ends named separately ("1 nov to 15 nov"), or None."""
+    today = said.today
+    if _DAY_ONLY.fullmatch(head):
+        if _DAY_ONLY.fullmatch(tail):
+            # "Between 5 and 10": the latest month in which the 5th has come.
+            first = _day_of_month(today, int(head), "back", text)
+            return first, _real(first.year, first.month, int(tail), text)
+        # "1 to 15 nov": the first day borrows the second's month. A month
+        # that has begun is this year's, even for a day still to come
+        # ("1 to 20 dec", asked on the 12th).
+        end = _whole(tail, Said(_at(said, _month_end(today)), said.years))
+        if end is None:
+            return None
+        return _real(end[0].year, end[0].month, int(head), text), end[1]
+    start, end = _whole(head, said), _whole(tail, said)
+    if start is None or end is None:
+        return None
+    if end[1] < start[0]:
+        # "10 dec to 20 dec" on the 12th: the end is the first 20 Dec
+        # after the start, not last year's. Words measured from today
+        # ("today and yesterday") don't move: those two are just swapped.
+        later = _whole(tail, Said(_at(said, start[0]), said.years), "forward")
+        if later is not None and later[1] >= start[0]:
+            end = later
+        else:
+            start, end = end, start
+    return start[0], end[1]
+
+
 def period(text: str, said: Said) -> tuple[date, date]:
     """The first and last day of the stretch the user's words name.
 
     A stretch still in progress ("this month", "this year") ends today.
-    "Last 7 days" is today and the six days before it.
+    "Last 7 days" is today and the six days before it. Each end of a
+    range looks back, except that the range runs forward from its start.
     """
-    cleaned = " ".join(_SO_FAR.sub(" ", _clean(text)).split())
+    cleaned = _clean(text)
+    # "1 nov till date" is a range that ends today; "this month so far"
+    # is just this month.
+    cleaned = _UP_TO_NOW.sub(" to today", cleaned)
+    cleaned = " ".join(_SO_FAR.sub(" ", cleaned).split())
     found = _whole(cleaned, said)
     if found is not None:
         return found
@@ -507,21 +587,10 @@ def period(text: str, said: Said) -> tuple[date, date]:
         if since[0] > said.today:
             raise DateError(f"'{text}' starts after today.")
         return since[0], said.today
-    if m := _RANGE.fullmatch(cleaned):
-        end = _whole(m[2], said)
-        if end is not None:
-            # "1 to 15 nov": the first half borrows the second's month; and
-            # "june to august" is the June before that August.
-            head = m[1]
-            if _DAY_ONLY.fullmatch(head):
-                start_day = _real(end[0].year, end[0].month, int(head), text)
-                start: tuple[date, date] | None = (start_day, start_day)
-            else:  # as of the range's end
-                start = _whole(head, Said(_at(said, end[1]), said.years))
-            if start is not None:
-                if start[0] > end[1]:
-                    raise DateError(f"'{text}' ends before it starts.")
-                return start[0], end[1]
+    if (m := _RANGE.fullmatch(cleaned)) and (ends := _range(m[1], m[2], said, text)) is not None:
+        if ends[0] > ends[1]:
+            return ends[1], ends[0]
+        return ends
     raise DateError(
         f"Can't read '{text}' as a period. Pass the user's words, like {_PERIOD_FORMS}."
     )
@@ -537,7 +606,7 @@ def _at(said: Said, day_: date) -> datetime:
 # A moment (when a transaction happened)
 # ---------------------------------------------------------------------------
 
-_CLOCK = re.compile(r"(\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a\.m\.|p\.m\.)?")
+_CLOCK = re.compile(r"(\d{1,2})(?:([:.])(\d{2}))? ?(am|pm|a\.m\.|p\.m\.)?")
 _TIME_AGO = re.compile(rf"({_COUNT})? ?(hour|hr|minute|min)s? (?:ago|back|before|earlier)")
 _MIDDAY = time(12)
 # Nobody says the minute something happened "this morning"; these keep it
@@ -553,9 +622,11 @@ def _clock(text: str) -> time | None:
     if text in _PART_OF_DAY:
         return _PART_OF_DAY[text]
     m = _CLOCK.fullmatch(text)
-    if not m or (m[2] is None and m[3] is None):
+    if not m or (m[3] is None and m[4] is None):
         return None  # a bare number is a day of the month, not an hour
-    hour, minute, half = int(m[1]), int(m[2] or 0), (m[3] or "").replace(".", "")
+    if m[2] == "." and m[4] is None:
+        return None  # "3.11" is as likely 3 November as eleven past three
+    hour, minute, half = int(m[1]), int(m[3] or 0), (m[4] or "").replace(".", "")
     if half:
         if not 1 <= hour <= 12:
             return None
@@ -605,12 +676,24 @@ def moment(text: str, said: Said) -> datetime:
         for at_end in (True, False):
             if len(words) < size:
                 continue
-            at = _clock(" ".join(words[-size:] if at_end else words[:size]))
+            piece = " ".join(words[-size:] if at_end else words[:size])
+            at = _clock(piece)
             if at is None:
                 continue
             rest = " ".join(words[:-size] if at_end else words[size:])
+            if piece in _PART_OF_DAY and (hour := re.fullmatch(r"\d{1,2}", rest)):
+                # "8 in the evening" is eight o'clock, not the 8th.
+                if not 1 <= int(hour[0]) <= 12:
+                    continue
+                late = piece != "morning" and not (piece == "night" and int(hour[0]) == 12)
+                at, rest = time(int(hour[0]) % 12 + (12 if late else 0)), ""
             on = day(rest, said, "back") if rest else said.today
-            return datetime.combine(on, at, tzinfo=said.now.tzinfo)
+            found = datetime.combine(on, at, tzinfo=said.now.tzinfo)
+            if not rest and found > said.now:
+                # A time alone that hasn't come yet today was yesterday's:
+                # "the cab was at 11pm", said in the morning.
+                found -= timedelta(days=1)
+            return found
     on = day(text, said, "back")
     if on == said.today:
         return said.now

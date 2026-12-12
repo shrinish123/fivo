@@ -72,7 +72,7 @@ def context(now: datetime, said: Iterable[str] | None) -> dict[str, Any]:
     """The pydantic context for one tool call. ``said`` is every line the
     user wrote in the conversation; None when the caller is code we trust,
     not the model."""
-    years = None if said is None else dates.years_in(said)
+    years = None if said is None else dates.years_in(said, now.date())
     return {"said": Said(now, years), "resolved": []}
 
 
@@ -109,12 +109,14 @@ def _blank(value: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _day(direction: Direction, month_ok: bool) -> Callable[[Any, ValidationInfo], Any]:
+def _day(
+    direction: Direction, month_ok: bool, starts: dates.Starts = None
+) -> Callable[[Any, ValidationInfo], Any]:
     def validate(value: Any, info: ValidationInfo) -> Any:
         words = _words(value)
         if words is None:
             return None if _blank(value) else value
-        found = dates.day(words, _said(info), direction, month_ok=month_ok)
+        found = dates.day(words, _said(info), direction, month_ok=month_ok, starts=starts)
         _note(info, words, dates.spoken(found))
         return found
 
@@ -137,7 +139,12 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     words = _words(value)
     if words is None:
         return None if _blank(value) else value
-    found = dates.day(words, _said(info), "forward")
+    try:
+        found = dates.day(words, _said(info), "forward")
+    except dates.DateError:
+        # "Next week", "after salary": the promise is still worth keeping,
+        # without a day. A call has no rounds to spare for a retry.
+        return None
     _note(info, words, dates.spoken(found))
     return found.isoformat()
 
@@ -154,8 +161,17 @@ def _a_month_to_resolve_later(value: Any, info: ValidationInfo) -> Any:
 
 # Something that happened: the latest such day so far.
 PastDay = Annotated[date | None, BeforeValidator(_day("back", False)), _WORDS_OR_NOTHING]
-# Something that starts: the next such day. A month alone is its 1st.
-ComingDay = Annotated[date | None, BeforeValidator(_day("forward", True)), _WORDS_OR_NOTHING]
+# Something that starts: the next such day. A month alone is its 1st, and
+# a date that names its month is this month's even when it has passed
+# ("a rule from 1 december", set up on the 12th).
+ComingDay = Annotated[
+    date | None, BeforeValidator(_day("forward", True, "named")), _WORDS_OR_NOTHING
+]
+# The same for something that covers whole months, like a budget: "from
+# the 1st" is this month's 1st.
+MonthStartDay = Annotated[
+    date | None, BeforeValidator(_day("forward", True, "all")), _WORDS_OR_NOTHING
+]
 # A month to look up, as "YYYY-MM".
 PastMonth = Annotated[str, BeforeValidator(_month("back")), _WORDS]
 PastMonthOrNone = Annotated[str | None, BeforeValidator(_month("back")), _WORDS_OR_NOTHING]
