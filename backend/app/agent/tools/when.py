@@ -236,7 +236,10 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     )  # "5 in the [evening]"
     said_a_time = named_a_part or re.search(r"\bat\b", words.lower()) is not None
     day = " ".join(day.split())
-    if (not day and named_a_part) or (said_a_time and re.fullmatch(r"\d{1,2}", day)):
+    # A bare number beside a time word is an hour only from 1 to 12, as
+    # for a moment: "by 20 evening" is the 20th.
+    an_hour = re.fullmatch(r"\d{1,2}", day) is not None and 1 <= int(day) <= 12
+    if (not day and named_a_part) or (said_a_time and an_hour):
         # "By morning", "by 5 in the evening", "at 10": a time, not the
         # 5th or the 10th. Today, unless that time has gone: a promise
         # made in the evening for "the morning" is tomorrow's.

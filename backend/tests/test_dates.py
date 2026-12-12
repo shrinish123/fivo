@@ -90,7 +90,13 @@ D = date
 )
 def test_a_day_from_the_users_words(words: str, back: date, forward: date) -> None:
     assert dates.day(words, SAID, "back") == back
-    assert dates.day(words, SAID, "forward") == forward
+    if forward < NOW.date():
+        # Words for a day already gone are refused where a day to come is
+        # wanted (a promise to pay "yesterday").
+        with pytest.raises(DateError, match="already gone"):
+            dates.day(words, SAID, "forward")
+    else:
+        assert dates.day(words, SAID, "forward") == forward
 
 
 def test_a_year_is_taken_only_from_the_user() -> None:
@@ -101,7 +107,7 @@ def test_a_year_is_taken_only_from_the_user() -> None:
             dates.day(worked_out, SAID, "back")
     said_2025 = Said(NOW, frozenset({2025}))
     assert dates.day("3 nov 2025", said_2025, "back") == D(2025, 11, 3)
-    assert dates.day("2025-11-03", said_2025, "forward") == D(2025, 11, 3)
+    assert dates.day("2025-11-03", said_2025, "back") == D(2025, 11, 3)
     with pytest.raises(DateError):
         dates.day("3 nov 2024", said_2025, "back")
     # Today and yesterday are stated in the prompt: copying them is fine.
@@ -125,11 +131,16 @@ def test_years_the_user_said() -> None:
     for amount in (
         "paid 2025 for shoes yesterday",
         "spent 2000 on groceries",
+        "spent about 2025 on shoes",
         "bought shoes for 2000",
         "a bill of 2024 rupees",
+        "paid '25 only",
         "paid 20,250 and 2138 and 20260 and 2026.50",
     ):
-        assert dates.years_in([amount]) == frozenset(), amount
+        assert dates.years_in([amount], NOW.date()) == frozenset(), amount
+    # Nor is a year nobody asks a money app about.
+    assert dates.years_in(["rent in march 2000", "in 1999"], NOW.date()) == frozenset()
+    assert dates.years_in(["in 2019, and dec '23"], NOW.date()) == {2019, 2023}
     assert dates.years_in([]) == frozenset()
 
 
@@ -515,6 +526,45 @@ def test_counting_cannot_name_a_far_year() -> None:
             dates.day(words, SAID, "back")
     assert dates.day("400 days ago", SAID, "back") == D(2025, 11, 7)  # the year before: in reach
     assert dates.day("5 years ago", Said(NOW, frozenset({2021})), "back") == D(2021, 12, 12)
+
+
+def test_today_said_with_a_part_of_the_day_stays_today() -> None:
+    """ "This evening 8pm", said in the afternoon, was saved on yesterday."""
+    then = Said(datetime(2026, 12, 13, 15, 0, tzinfo=INDIA), frozenset())
+    for words, when in (
+        ("this evening 8pm", at(2026, 12, 13, 20)),
+        ("8 this evening", at(2026, 12, 13, 20)),
+        ("this afternoon at 5", at(2026, 12, 13, 17)),
+        ("aj 8pm", at(2026, 12, 13, 20)),
+        ("tonight 8pm", at(2026, 12, 13, 20)),
+        ("7 this morning", at(2026, 12, 13, 7)),
+    ):
+        assert dates.moment(words, then) == when, words
+
+
+def test_range_ends_keep_their_own_meaning() -> None:
+    for words, start, end in (
+        # Inside a stretch still running; after one that is over.
+        ("this month till the 10th", D(2026, 12, 1), D(2026, 12, 10)),
+        ("december to the 10th", D(2026, 12, 1), D(2026, 12, 10)),
+        ("this week to the 10th", D(2026, 12, 7), D(2026, 12, 10)),
+        ("last month to the 15th", D(2026, 11, 1), D(2026, 12, 15)),
+        # A count of months is the exact day, like weeks and years.
+        ("since a month ago", D(2026, 11, 12), D(2026, 12, 12)),
+        ("from 3 months ago to today", D(2026, 9, 12), D(2026, 12, 12)),
+        ("since 3 weeks ago", D(2026, 11, 21), D(2026, 12, 12)),
+        # The end follows a start fixed on the calendar.
+        ("29 feb to 5 march", D(2024, 2, 29), D(2024, 3, 5)),
+        ("29 feb to june", D(2024, 2, 29), D(2024, 6, 30)),
+        # Words measured from today are swapped, not moved.
+        ("kal to parso", D(2026, 12, 10), D(2026, 12, 11)),
+        ("tomorrow to today", D(2026, 12, 12), D(2026, 12, 13)),
+    ):
+        assert dates.period(words, SAID) == (start, end), words
+    # Standing alone, "2 months ago" is still that month.
+    assert dates.period("2 months ago", SAID) == (D(2026, 10, 1), D(2026, 10, 31))
+    with pytest.raises(DateError):
+        dates.period("20 dec to next month", SAID)
 
 
 def test_a_month_is_a_name_not_a_number() -> None:

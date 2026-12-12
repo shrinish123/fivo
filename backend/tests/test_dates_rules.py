@@ -173,8 +173,7 @@ def test_today_said_outright_stays_today(now: datetime) -> None:
                 found = dates.moment(words, said)
             except DateError:
                 continue
-            # "Tonight at 1" is after midnight, so the day before or today.
-            assert now.date() - timedelta(days=1) <= found.date() <= now.date(), (words, found)
+            assert found.date() == now.date(), (words, found)
 
 
 @pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
@@ -256,24 +255,44 @@ ENDS = [
     "10 days ago",
     "last friday",
     "monday",
+    "kal",
+    "parso",
+    "tomorrow",
+    "a month ago",
+    "3 months ago",
+    "this week",
+    "this year",
+    "next month",
 ]
+# Ends fixed on the calendar: a range that starts on one is never long.
+NAMED = {"1 nov", "15 nov", "20 dec", "31 dec", "3 jan", "29 feb", "june", "august", "november"}
+NAMED |= {"december", "january"}
+# A bare day of the month, which as a first end sits in a month near the end.
+BARE = {"1", "5", "15", "25", "31", "the 15th"}
 
 
 @pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
 def test_a_period_runs_forward_and_never_starts_after_today(now: datetime) -> None:
     said = Said(now, frozenset())
     today = now.date()
-    phrases = list(WHOLE)
+    phrases = [(words, 366 * 3) for words in WHOLE]
     for head, tail in itertools.product(ENDS, ENDS):
-        phrases += [f"{head} to {tail}", f"between {head} and {tail}", f"from {head} till {tail}"]
-    phrases += [f"since {end}" for end in ENDS] + [f"{end} till date" for end in ENDS]
+        longest = 366 if head in NAMED | BARE or tail in NAMED else 366 * 3
+        for words in (
+            f"{head} to {tail}",
+            f"between {head} and {tail}",
+            f"from {head} till {tail}",
+        ):
+            phrases.append((words, longest))
+    phrases += [(f"since {end}", 366 * 3) for end in ENDS]
+    phrases += [(f"{end} till date", 366 * 3) for end in ENDS]
     wrong = []
-    for words in phrases:
+    for words, longest in phrases:
         try:
             start, end = dates.period(words, said)
         except DateError:
             continue
-        if start > end or start > today or (end - start).days > 366 * 3:
+        if start > end or start > today or (end - start).days > longest:
             wrong.append((words, start.isoformat(), end.isoformat()))
     assert not wrong, f"{len(wrong)} wrong, e.g. {wrong[:8]}"
     # With only an end, there is still an end.
@@ -332,6 +351,17 @@ PROMISES = [
     "next week",
     "after salary",
     "by 8 at night",
+    # A number above 12 is a day of the month, whatever is beside it.
+    "by 20 evening",
+    "at 20",
+    "by 25 night",
+    "at 45",
+    # Words for a day that may already be gone.
+    "by friday this week",
+    "5th of this month",
+    "start of this month",
+    "yesterday",
+    "2 days ago",
 ]
 
 
