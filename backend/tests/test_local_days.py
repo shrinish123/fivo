@@ -505,9 +505,10 @@ async def test_a_renamed_timezone_is_stored_under_its_current_name(client) -> No
 
 
 @pytest.mark.asyncio
-async def test_saved_call_times_ring_at_the_same_moment_after_settling(auth_client) -> None:
-    """Call times saved on a UTC account were UTC clock times (Settings
-    said so). Settling the timezone must not move when the phone rings."""
+async def test_saved_call_times_keep_their_clock_time_after_settling(auth_client) -> None:
+    """9 pm stays 9 pm, read in the user's own timezone from then on, the
+    same as when a timezone is picked in Settings. Nothing about the
+    call schedule is rewritten."""
     from sqlalchemy import update
 
     from app.models.user import User
@@ -518,23 +519,28 @@ async def test_saved_call_times_ring_at_the_same_moment_after_settling(auth_clie
             update(User)
             .where(User.id == uuid.UUID(user["id"]))
             .values(
-                daily_call_time=time(13, 30),  # 19:00 in India
-                weekly_review_day=6,  # Sunday 20:00 UTC is Monday 01:30 in India
-                weekly_review_time=time(20, 0),
+                daily_call_time=time(21, 0), weekly_review_day=6, weekly_review_time=time(19, 0)
             )
         )
         await session.commit()
     resp = await client.get("/api/v1/users/me", headers={"X-Timezone": "Asia/Kolkata"})
     body = resp.json()
     assert body["timezone"] == "Asia/Kolkata"
-    assert body["daily_call_time"] == "19:00:00"
-    assert (body["weekly_review_day"], body["weekly_review_time"]) == (0, "01:30:00")
+    assert body["daily_call_time"] == "21:00:00"
+    assert (body["weekly_review_day"], body["weekly_review_time"]) == (6, "19:00:00")
 
-    # Times nobody saved stay unset: the defaults follow the new timezone.
-    headers, _ = await _signed_in(client)
-    resp = await client.get("/api/v1/users/me", headers={**headers, "X-Timezone": "Asia/Kolkata"})
-    assert resp.json()["daily_call_time"] is None
-    assert resp.json()["weekly_review_time"] is None
+
+@pytest.mark.asyncio
+async def test_the_timezone_stays_settled_when_the_request_is_refused(auth_client) -> None:
+    """Where the device is doesn't depend on what the request asked for."""
+    client, _ = auth_client
+    refused = await client.patch(
+        "/api/v1/users/me",
+        json={"timezone": "Mars/Olympus_Mons"},
+        headers={"X-Timezone": "Asia/Kolkata"},
+    )
+    assert refused.status_code == 422
+    assert (await client.get("/api/v1/users/me")).json()["timezone"] == "Asia/Kolkata"
 
 
 @pytest.mark.asyncio
