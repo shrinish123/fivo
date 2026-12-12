@@ -1,0 +1,288 @@
+"""Date arguments on the agent's tools: the model passes the user's words,
+code turns them into dates, and the result says what they meant."""
+
+from __future__ import annotations
+
+import calendar
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from app.agent import dates
+from app.agent.tools import calls, when
+
+
+async def _tool(
+    user: dict, name: str, args: dict[str, Any], said: list[str] | None = None
+) -> dict[str, Any]:
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=uuid.UUID(user["id"]))
+        db.add(chat)
+        await db.flush()
+        result = await dispatch(
+            name,
+            args,
+            session=db,
+            user_id=uuid.UUID(user["id"]),
+            session_id=chat.id,
+            said=said,
+        )
+        await db.commit()
+    return result
+
+
+async def _account(client) -> None:
+    resp = await client.post(
+        "/api/v1/accounts",
+        json={"name": "Main", "account_type": "bank", "currency": "INR", "balance": 0},
+    )
+    assert resp.status_code in (200, 201), resp.text
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()  # a new test account counts its days in UTC
+
+
+def _nearest(month: int, to: date) -> date:
+    """The first of ``month`` closest to ``to``'s month; a tie goes back."""
+    options = [date(to.year + d, month, 1) for d in (-1, 0, 1)]
+    return min(options, key=lambda o: (abs((o.year - to.year) * 12 + o.month - to.month), o))
+
+
+@pytest.mark.asyncio
+async def test_a_period_in_the_users_words_is_resolved_and_said_back(auth_client) -> None:
+    _, user = auth_client
+    today = _today()
+    result = await _tool(
+        user, "list_transactions", {"period": "yesterday"}, ["what did i spend yesterday"]
+    )
+    assert result["ok"] is True, result
+    yesterday = today - timedelta(days=1)
+    # The weekday comes with the date: the model never works one out.
+    assert result["dates"] == [{"said": "yesterday", "means": dates.spoken(yesterday)}]
+    assert f"{yesterday:%a}" in result["dates"][0]["means"]
+
+    result = await _tool(user, "category_breakdown", {"period": "last month"}, ["last month?"])
+    assert result["ok"] is True, result
+    last = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    end = last.replace(day=calendar.monthrange(last.year, last.month)[1])
+    assert result["dates"] == [
+        {"said": "last month", "means": f"{dates.spoken(last)} to {dates.spoken(end)}"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_model_cannot_pick_a_year(auth_client) -> None:
+    """The production failure: "over 6 months from june" came back as
+    June 2027 one time in 17, because the model wrote the full date."""
+    client, user = auth_client
+    await _account(client)
+    asked = "i also serviced my bike for 2138, add this as a expense over 6 months from june"
+    item = {"merchant": "Bike service", "amount": 2138, "spread_months": 6}
+
+    for worked_out in ("2027-06-01", "2026-06-01", "june 2027"):
+        refused = await _tool(
+            user,
+            "propose_create_transaction",
+            {"items": [{**item, "spread_from": worked_out}]},
+            [asked],
+        )
+        assert refused["ok"] is False, refused
+        assert "year the user didn't say" in refused["error"]
+        assert "items.0" in refused["error"]
+
+    # The user's own word: the June nearest the purchase, the same every time.
+    drafted = await _tool(
+        user, "propose_create_transaction", {"items": [{**item, "spread_from": "june"}]}, [asked]
+    )
+    assert drafted["ok"] is True, drafted
+    start = drafted["proposals"][0]["payload"]["distribution"]["start_month"]
+    assert start == _nearest(6, _today()).isoformat()
+    assert drafted["dates"] == [{"said": "june", "means": f"{_nearest(6, _today()):%B %Y}"}]
+
+    # A year the user did say is theirs to pick.
+    drafted = await _tool(
+        user,
+        "propose_create_transaction",
+        {"items": [{**item, "spread_from": "june 2027"}]},
+        [asked + " 2027"],
+    )
+    assert drafted["proposals"][0]["payload"]["distribution"]["start_month"] == "2027-06-01"
+
+
+@pytest.mark.asyncio
+async def test_a_spread_starts_near_the_purchase_not_near_today(auth_client) -> None:
+    client, user = auth_client
+    await _account(client)
+    said = ["i bought it on 5 march 2025", "spread it over 3 months from april"]
+    drafted = await _tool(
+        user,
+        "propose_create_transaction",
+        {
+            "items": [
+                {
+                    "merchant": "Sofa",
+                    "amount": 30000,
+                    "occurred_at": "5 march 2025",
+                    "spread_months": 3,
+                    "spread_from": "april",
+                }
+            ]
+        },
+        said,
+    )
+    assert drafted["ok"] is True, drafted
+    payload = drafted["proposals"][0]["payload"]
+    assert payload["occurred_at"].startswith("2025-03-05T12:00")
+    assert payload["distribution"]["start_month"] == "2025-04-01"
+
+    # The same for a transaction already saved.
+    accounts = (await client.get("/api/v1/accounts")).json()
+    saved = await client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": accounts[0]["id"],
+            "amount": "12000.00",
+            "transaction_type": "expense",
+            "merchant_name": "Insurance",
+            "occurred_at": "2025-03-05T10:00:00+00:00",
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    drafted = await _tool(
+        user,
+        "propose_distribute_transaction",
+        {"transaction_id": saved.json()["id"], "months": 3, "start_month": "april"},
+        ["spread the insurance over 3 months from april"],
+    )
+    assert drafted["ok"] is True, drafted
+    assert drafted["payload"]["start_month"] == "2025-04-01"
+    refused = await _tool(
+        user,
+        "propose_distribute_transaction",
+        {"transaction_id": saved.json()["id"], "months": 3, "start_month": "2025-04-01"},
+        ["spread the insurance over 3 months from april"],
+    )
+    assert refused["ok"] is False
+    assert "year the user didn't say" in refused["error"]
+
+
+@pytest.mark.asyncio
+async def test_when_something_happened_in_the_users_words(auth_client) -> None:
+    client, user = auth_client
+    await _account(client)
+    drafted = await _tool(
+        user,
+        "propose_create_transaction",
+        {"items": [{"merchant": "Tea", "amount": 120, "occurred_at": "yesterday 8:30 pm"}]},
+        ["add 120 for tea yesterday at 8:30 pm"],
+    )
+    assert drafted["ok"] is True, drafted
+    yesterday = _today() - timedelta(days=1)
+    assert drafted["proposals"][0]["payload"]["occurred_at"].startswith(f"{yesterday}T20:30")
+    assert drafted["dates"] == [
+        {"said": "yesterday 8:30 pm", "means": f"{dates.spoken(yesterday)}, 20:30"}
+    ]
+    # No date: now, with nothing to say back.
+    drafted = await _tool(
+        user,
+        "propose_create_transaction",
+        {"items": [{"merchant": "Tea", "amount": 120}]},
+        ["tea"],
+    )
+    assert drafted["ok"] is True and "dates" not in drafted
+
+
+@pytest.mark.asyncio
+async def test_a_model_sending_the_two_ends_itself_gets_the_same_rules(auth_client) -> None:
+    _, user = auth_client
+    ends = {"start_date": "2019-01-01", "end_date": "2019-12-31"}
+    refused = await _tool(user, "list_transactions", ends, ["show 2018 please"])
+    assert refused["ok"] is False
+    assert "year the user didn't say" in refused["error"]
+    assert (await _tool(user, "list_transactions", ends, ["show 2019 please"]))["ok"] is True
+    # Code that builds the arguments itself may pass any date.
+    assert (await _tool(user, "list_transactions", ends))["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_month_in_the_users_words(auth_client) -> None:
+    _, user = auth_client
+    today = _today()
+    result = await _tool(user, "monthly_summary", {"month": "last month"}, ["and last month?"])
+    assert result["ok"] is True, result
+    last = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    assert result["dates"] == [{"said": "last month", "means": f"{last:%B %Y}"}]
+
+    for words, why in (("sometime", "Can't read"), ("June 2019", "year the user didn't say")):
+        refused = await _tool(user, "monthly_summary", {"month": words}, ["how was june"])
+        assert refused["ok"] is False
+        assert "validation" in refused["error"] and why in refused["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_breakdown_needs_a_period(auth_client) -> None:
+    _, user = auth_client
+    refused = await _tool(user, "category_breakdown", {}, ["where did my money go"])
+    assert refused == {"ok": False, "error": "Pass a period, like 'this month' or 'last 7 days'."}
+
+
+@pytest.mark.asyncio
+async def test_the_core_hands_the_users_lines_to_the_tools(auth_client) -> None:
+    """A year counts as said when it is anywhere in the user's side of the
+    conversation, this message or an earlier one."""
+    from app.agent import core, surfaces
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+    from app.models.user import User
+
+    _, user = auth_client
+    args = {"period": "2019-03-01 to 2019-03-31"}
+
+    async def run(history: list[dict[str, str]], text: str) -> dict[str, Any]:
+        async with async_session_factory() as db:
+            row = await db.get(User, uuid.UUID(user["id"]))
+            chat = ChatSession(user_id=row.id)
+            db.add(chat)
+            await db.flush()
+            turn = core.Turn(user=row, text=text, history=history, session_id=chat.id)
+            return await core._run_tool(
+                "list_transactions", args, ["list_transactions"], db, turn, surfaces.CHAT
+            )
+
+    assert (await run([], "show march"))["ok"] is False
+    assert (await run([], "show march 2019"))["ok"] is True
+    earlier = [
+        {"role": "user", "content": "let's look at 2019"},
+        {"role": "assistant", "content": "Sure. Which month of 2019?"},
+    ]
+    assert (await run(earlier, "march"))["ok"] is True
+    # The assistant saying a year doesn't make it the user's.
+    assert (await run(earlier[1:], "march"))["ok"] is False
+
+
+def test_a_promise_to_pay_names_its_day_in_words() -> None:
+    now = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)  # a Saturday
+    ctx = when.context(now, ["i'll pay by friday"])
+    args = calls.RecordPromiseArgs.model_validate(
+        {"which": 1, "intent": "will_pay", "pay_by": "friday"}, context=ctx
+    )
+    assert args.pay_by == "2026-12-18"
+    assert when.resolved(ctx) == [{"said": "friday", "means": "Fri 18 Dec 2026"}]
+    for words, day in (
+        ("today", "2026-12-12"),
+        ("tomorrow", "2026-12-13"),
+        ("the 5th", "2027-01-05"),
+    ):
+        parsed = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        assert parsed.pay_by == day
+    blank = calls.RecordPromiseArgs.model_validate({"which": 1, "intent": "cannot", "pay_by": " "})
+    assert blank.pay_by is None

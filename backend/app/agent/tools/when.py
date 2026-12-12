@@ -1,0 +1,258 @@
+"""Tool arguments that are dates.
+
+The model fills these with the user's words ("last friday", "june", "this
+month"); :mod:`app.agent.dates` turns them into dates while the arguments
+are validated, so a handler only ever sees a real ``date``. Words that
+can't be resolved come back to the model as the tool's error, which says
+what to pass instead.
+
+Validation needs to know "now" for the user and which years they said:
+:func:`context` builds that, and ``dispatch`` hands it to pydantic. With no
+context (a test, or code building arguments itself) any date is taken.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from datetime import UTC, date, datetime
+from typing import Annotated, Any
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo, model_validator
+from pydantic.json_schema import SkipJsonSchema, WithJsonSchema
+
+from app.agent import dates
+from app.agent.dates import Direction, Said
+
+# What the model is told, once per field. Tool definitions are re-sent on
+# every model call, so these stay as short as they can. The wording was
+# measured on the real model (118 turns a version):
+#
+# - told only "the user's words" with a few forms, it worked out a date
+#   for any kind of phrase not shown ("3 days ago" went in as an ISO date);
+# - told "word for word" with fewer examples, it did that more, not less;
+# - shown an example close to the user's phrase but not the same, it
+#   passed the example ("day before yesterday" went in as "3 days ago").
+#
+# So each kind of phrase people use gets an example of its own.
+_COPIED = "It is resolved for you: never work out a date, and add a year only if they said one."
+PAST_DAY = (
+    "The user's own phrase for the day, copied as said: 'yesterday', 'day before "
+    f"yesterday', '3 days ago', 'a week ago', 'last friday', 'the 5th', '3 nov'. {_COPIED}"
+)
+COMING_DAY = (
+    "The user's own phrase for the day, copied as said: 'today', 'tomorrow', 'friday', "
+    f"'the 5th', 'in 3 days', 'next month'. {_COPIED}"
+)
+MONTH = (
+    "The user's own phrase for the month, copied as said: 'this month', 'last month', "
+    f"'june'. {_COPIED}"
+)
+PERIOD = (
+    "The user's own phrase for the period, copied as said: 'this month', 'last weekend', "
+    "'last two weeks', 'since monday', 'thursday', 'last friday', 'day before yesterday', "
+    f"'3 days ago', 'a week ago', 'june', '1 nov to 15 nov'. {_COPIED}"
+)
+MOMENT = (
+    "When it happened, in the user's own phrase, copied as said: 'yesterday', 'day "
+    "before yesterday', 'two days ago', 'last friday 8pm', 'the 5th'. Leave out for now. "
+    f"{_COPIED}"
+)
+
+_WORDS = WithJsonSchema({"type": "string"})
+_WORDS_OR_NOTHING = WithJsonSchema({"type": ["string", "null"]})
+
+
+# ---------------------------------------------------------------------------
+# What validation is told
+# ---------------------------------------------------------------------------
+
+
+def context(now: datetime, said: Iterable[str] | None) -> dict[str, Any]:
+    """The pydantic context for one tool call. ``said`` is every line the
+    user wrote in the conversation; None when the caller is code we trust,
+    not the model."""
+    years = None if said is None else dates.years_in(said)
+    return {"said": Said(now, years), "resolved": []}
+
+
+def resolved(ctx: dict[str, Any]) -> list[dict[str, str]]:
+    """What each date argument turned out to mean, for the tool's result:
+    the model reads the date and its weekday here, and never works one out."""
+    return list(ctx["resolved"])
+
+
+def _said(info: ValidationInfo) -> Said:
+    found = (info.context or {}).get("said")
+    return found if isinstance(found, Said) else Said(datetime.now(UTC))
+
+
+def _note(info: ValidationInfo, words: str, means: str) -> None:
+    if info.context is not None and "resolved" in info.context:
+        info.context["resolved"].append({"said": words, "means": means})
+
+
+def _words(value: Any) -> str | None:
+    """The model's words, or None when there is nothing to resolve: no
+    value, a blank, or a date that code already made."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def _blank(value: Any) -> bool:
+    return isinstance(value, str) and not value.strip()
+
+
+# ---------------------------------------------------------------------------
+# One field
+# ---------------------------------------------------------------------------
+
+
+def _day(direction: Direction, month_ok: bool) -> Callable[[Any, ValidationInfo], Any]:
+    def validate(value: Any, info: ValidationInfo) -> Any:
+        words = _words(value)
+        if words is None:
+            return None if _blank(value) else value
+        found = dates.day(words, _said(info), direction, month_ok=month_ok)
+        _note(info, words, dates.spoken(found))
+        return found
+
+    return validate
+
+
+def _month(direction: Direction) -> Callable[[Any, ValidationInfo], Any]:
+    def validate(value: Any, info: ValidationInfo) -> Any:
+        words = _words(value)
+        if words is None:
+            return None if _blank(value) else value
+        found = dates.month(words, _said(info), direction)
+        _note(info, words, f"{found:%B %Y}")
+        return f"{found:%Y-%m}"
+
+    return validate
+
+
+def _pay_by(value: Any, info: ValidationInfo) -> Any:
+    words = _words(value)
+    if words is None:
+        return None if _blank(value) else value
+    found = dates.day(words, _said(info), "forward")
+    _note(info, words, dates.spoken(found))
+    return found.isoformat()
+
+
+def _a_month_to_resolve_later(value: Any, info: ValidationInfo) -> Any:
+    """Checked now (a year the user didn't say is refused), resolved by the
+    handler: which year a bare month means depends on the transaction."""
+    words = _words(value)
+    if words is None:
+        return None if _blank(value) else value
+    dates.month(words, _said(info), near=_said(info).today)
+    return words
+
+
+# Something that happened: the latest such day so far.
+PastDay = Annotated[date | None, BeforeValidator(_day("back", False)), _WORDS_OR_NOTHING]
+# Something that starts: the next such day. A month alone is its 1st.
+ComingDay = Annotated[date | None, BeforeValidator(_day("forward", True)), _WORDS_OR_NOTHING]
+# A month to look up, as "YYYY-MM".
+PastMonth = Annotated[str, BeforeValidator(_month("back")), _WORDS]
+PastMonthOrNone = Annotated[str | None, BeforeValidator(_month("back")), _WORDS_OR_NOTHING]
+# The day a payment is promised by, as an ISO date.
+PayBy = Annotated[str | None, BeforeValidator(_pay_by), _WORDS_OR_NOTHING]
+# The first month of a spread, for the handler to place near the purchase.
+SpreadMonth = Annotated[
+    str | date | None, BeforeValidator(_a_month_to_resolve_later), _WORDS_OR_NOTHING
+]
+# Filled by a model's own validator (see ``moment_in`` and ``month_in``).
+Moment = Annotated[datetime | None, _WORDS_OR_NOTHING]
+NearMonth = Annotated[date | None, _WORDS_OR_NOTHING]
+
+
+def month_near(value: str | date, near: date, zone: ZoneInfo) -> date:
+    """A :data:`SpreadMonth` resolved: the first day of the month closest
+    to ``near``."""
+    if isinstance(value, date):
+        return value.replace(day=1)
+    return dates.month(value, Said(datetime.now(zone)), near=near)
+
+
+# ---------------------------------------------------------------------------
+# Fields that depend on each other (a model's "before" validator calls these)
+# ---------------------------------------------------------------------------
+
+
+def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
+    """Resolve ``data[key]`` to the moment it names, in place. Returns the
+    user's own date of that moment (today when there is none)."""
+    said = _said(info)
+    words = _words(data.get(key))
+    if words is None:
+        if _blank(data.get(key)):
+            data[key] = None
+        value = data.get(key)
+        if isinstance(value, datetime) and value.tzinfo is not None:
+            return value.astimezone(said.now.tzinfo).date()
+        return value.date() if isinstance(value, datetime) else said.today
+    found = dates.moment(words, said)
+    if found != said.now:
+        _note(info, words, f"{dates.spoken(found.date())}, {found:%H:%M}")
+    data[key] = found.astimezone(UTC)
+    return found.date()
+
+
+def month_in(data: dict[str, Any], key: str, info: ValidationInfo, *, near: date) -> None:
+    """Resolve ``data[key]`` to the first day of the month closest to
+    ``near``, in place."""
+    words = _words(data.get(key))
+    if words is None:
+        if _blank(data.get(key)):
+            data[key] = None
+        return
+    found = dates.month(words, _said(info), near=near)
+    _note(info, words, f"{found:%B %Y}")
+    data[key] = found
+
+
+# ---------------------------------------------------------------------------
+# A period to look up
+# ---------------------------------------------------------------------------
+
+
+class InPeriod(BaseModel):
+    """Arguments with a ``period``: the model passes the words, the
+    handler reads ``start_date`` and ``end_date``."""
+
+    period: str | None = Field(default=None, description=PERIOD)
+    start_date: SkipJsonSchema[date | None] = None
+    end_date: SkipJsonSchema[date | None] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _resolve_period(cls, data: Any, info: ValidationInfo) -> Any:
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        said = _said(info)
+        words = _words(data.get("period"))
+        if words is not None:
+            start, end = dates.period(words, said)
+            _note(info, words, _span(start, end))
+            data["start_date"], data["end_date"] = start, end
+            return data
+        # A model that sends the two ends itself gets the same rules.
+        for key in ("start_date", "end_date"):
+            ends = _words(data.get(key))
+            if ends is not None:
+                data[key] = dates.day(ends, said, "back")
+                _note(info, ends, dates.spoken(data[key]))
+            elif _blank(data.get(key)):
+                data[key] = None
+        return data
+
+
+def _span(start: date, end: date) -> str:
+    if start == end:
+        return dates.spoken(start)
+    return f"{dates.spoken(start)} to {dates.spoken(end)}"

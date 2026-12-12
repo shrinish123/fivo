@@ -27,10 +27,11 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.tools import when
 from app.agent.tools.resolvers import resolve_account, resolve_category
 from app.core import local_time
 from app.models.agent_proposal import AgentProposal
@@ -98,12 +99,12 @@ class ProposeCreateRecurringArgs(BaseModel):
         le=365,
         description="Number of <frequency> units between fires. e.g. weekly+2 = biweekly.",
     )
-    start_date: date | None = Field(
+    start_date: when.ComingDay = Field(
         default=None,
         description=(
             "First date the rule should fire. Defaults to today. "
             "When today or in the past, the recurring service materializes "
-            "the first occurrence immediately."
+            f"the first occurrence immediately. {when.COMING_DAY}"
         ),
     )
     description: str | None = Field(default=None, max_length=500)
@@ -210,12 +211,11 @@ class ProposeDistributeTransactionArgs(BaseModel):
             "(2-24). Spreading over 1 month is a no-op."
         ),
     )
-    start_month: date | None = Field(
+    start_month: when.SpreadMonth = Field(
         default=None,
         description=(
-            "First month of the distribution window (any day; we "
-            "normalize to day 1). Defaults to the transaction's own "
-            "month."
+            "First month of the spread. Leave out to start in the "
+            f"transaction's own month. {when.MONTH}"
         ),
     )
 
@@ -260,8 +260,11 @@ async def propose_distribute_transaction(
 
     # The month it happened in for the user, which is where it counts now.
     tz = await local_time.tz_of(session, user_id)
-    start_month_raw = args.start_month or txn.occurred_at.astimezone(tz).date()
-    start_month = start_month_raw.replace(day=1)
+    # A month named without a year is the one nearest the purchase.
+    own_day = txn.occurred_at.astimezone(tz).date()
+    start_month = (
+        when.month_near(args.start_month, own_day, tz) if args.start_month else own_day
+    ).replace(day=1)
 
     months = args.months
     per_month, schedule = _even_split(total, months, start_month)
@@ -495,13 +498,7 @@ class TransactionItem(BaseModel):
             "categories: it is then filed the way that merchant was filed before."
         ),
     )
-    occurred_at: datetime | None = Field(
-        default=None,
-        description=(
-            "When it happened (ISO 8601). Leave out for anything from today: "
-            "it defaults to now. Pass a date only for an earlier day."
-        ),
-    )
+    occurred_at: when.Moment = Field(default=None, description=when.MOMENT)
     description: str | None = Field(default=None, max_length=500)
     payment_method: str | None = Field(
         default=None,
@@ -519,13 +516,25 @@ class TransactionItem(BaseModel):
             "Leave out otherwise."
         ),
     )
-    spread_from: date | None = Field(
+    spread_from: when.NearMonth = Field(
         default=None,
         description=(
-            "With spread_months: any day in the first month of the spread. "
-            "Leave out to start in the month it happened."
+            "With spread_months: the first month of the spread. Leave out "
+            f"to start in the month it happened. {when.MONTH}"
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _dates_from_words(cls, data: Any, info: ValidationInfo) -> Any:
+        """A spread named without a year starts in the month nearest the
+        purchase, so the purchase's own date is settled first."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        bought = when.moment_in(data, "occurred_at", info)
+        when.month_in(data, "spread_from", info, near=bought)
+        return data
 
     @model_validator(mode="after")
     def _a_spread_is_for_an_expense(self) -> TransactionItem:
@@ -1036,9 +1045,12 @@ class ProposeSetBudgetArgs(BaseModel):
         default="monthly",
         description="'monthly' (default), 'quarterly', or 'yearly'.",
     )
-    start_date: date | None = Field(
+    start_date: when.ComingDay = Field(
         default=None,
-        description=("First day a new budget applies. Defaults to the first of this month."),
+        description=(
+            "First day a new budget applies. Defaults to the first of this month. "
+            f"{when.COMING_DAY}"
+        ),
     )
 
 

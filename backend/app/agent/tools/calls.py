@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.tools import when
 from app.agent.tools.errors import ToolError
 from app.core import local_time
 from app.models.agent_proposal import AgentProposal
@@ -346,8 +347,9 @@ class RecordPromiseArgs(BaseModel):
     which: int = Field(..., description="The due's [number] from 'Loan and card dues'.")
     intent: Literal["will_pay", "partial", "cannot"]
     amount: float | None = Field(default=None, description="For partial: how much.")
-    pay_by: str | None = Field(
-        default=None, description="For will_pay: today, tomorrow or YYYY-MM-DD."
+    pay_by: when.PayBy = Field(
+        default=None,
+        description="For will_pay: the day in the user's words ('today', 'friday', 'the 5th').",
     )
     reason: str | None = Field(default=None, description="For cannot: why, in a few words.")
 

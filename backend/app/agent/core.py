@@ -712,4 +712,5 @@ async def _run_tool(
         session_id=turn.session_id,
         surface=surface.name,
         call=turn.call,
+        said=[m["content"] for m in turn.history if m["role"] == "user"] + [turn.text],
     )

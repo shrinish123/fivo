@@ -90,8 +90,6 @@ SUMMARIES: dict[str, str] = {
 
 FIELDS: dict[str, dict[str, str | None]] = {
     "list_transactions": {
-        "start_date": None,
-        "end_date": None,
         "merchant": "Substring, case-insensitive.",
         "category": None,
     },
@@ -100,7 +98,6 @@ FIELDS: dict[str, dict[str, str | None]] = {
         "include_usage": "Adds days since last run and a keep/review/cancel hint. "
         "Use for 'what should I cancel'.",
     },
-    "list_budgets": {"month": "YYYY-MM; omit for now."},
     "category_breakdown": {
         "transaction_type": "'expense' (default) or 'income'.",
         "compare_to_previous": "Also return the window just before (same length, "
@@ -108,19 +105,14 @@ FIELDS: dict[str, dict[str, str | None]] = {
     },
     "spending_trend": {"months": None},
     "search_merchants": {"query": None},
-    "monthly_summary": {"month": "YYYY-MM."},
-    "budget_contributions": {"month": "YYYY-MM.", "category": "Omit for the overall budget."},
+    "budget_contributions": {"category": "Omit for the overall budget."},
     "list_insights": {"status": "'new', 'seen' or 'dismissed'; omit for all."},
     "prepare_export": {
         "format": "'csv' or 'pdf'.",
-        "start_date": "csv only.",
-        "end_date": "csv only.",
-        "month": "pdf only, YYYY-MM.",
     },
     "propose_create_transaction": {
         "transaction_type": "'expense' or 'income'.",
         "category": None,
-        "occurred_at": "ISO 8601. Set it for past purchases; omit for now.",
         "payment_method": "card | upi | bank_transfer | cash | wallet.",
     },
     "propose_create_recurring": {
@@ -128,11 +120,9 @@ FIELDS: dict[str, dict[str, str | None]] = {
         "category": None,
         "frequency": "'daily', 'weekly', 'monthly' or 'yearly'.",
         "interval": "Units between runs; weekly + 2 = biweekly.",
-        "start_date": "First run; defaults to today.",
     },
     "propose_distribute_transaction": {
         "months": None,
-        "start_month": "Defaults to the purchase's month.",
     },
     "propose_pause_recurring": {"recurring_ids": "From list_recurring; never guess."},
     "propose_cancel_recurring": {"recurring_ids": "From list_recurring; never guess."},
@@ -148,7 +138,6 @@ FIELDS: dict[str, dict[str, str | None]] = {
     "propose_set_budget": {
         "category": "Required; the overall budget isn't set here.",
         "period": "'monthly' (default), 'quarterly' or 'yearly'.",
-        "start_date": "Defaults to the 1st of this month.",
     },
 }
 

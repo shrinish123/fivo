@@ -1833,8 +1833,8 @@ async def test_dispatch_new_reads_empty_user_returns_ok(
 
 @pytest.mark.asyncio
 async def test_month_arg_rejects_bad_format(auth_client) -> None:
-    """The YYYY-MM pattern is enforced at the args layer, so a bad month
-    comes back as a validation error the planner can read — not a 500."""
+    """A month that can't be read comes back as a validation error the
+    planner can act on — not a 500."""
     from app.agent.tool_registry import dispatch
     from app.core.database import async_session_factory
 
@@ -1842,7 +1842,7 @@ async def test_month_arg_rejects_bad_format(auth_client) -> None:
     async with async_session_factory() as db:
         result = await dispatch(
             "monthly_summary",
-            {"month": "June 2026"},
+            {"month": "the month of plenty"},
             session=db,
             user_id=uuid.UUID(user_dict["id"]),
         )

@@ -1,0 +1,627 @@
+"""Dates the way people say them, resolved by code.
+
+The model passes on what the user said ("june", "last friday", "the 5th",
+"last month"); it never works out a year, a weekday or a date. This module
+turns those words into calendar dates in the user's own timezone, by fixed
+rules, so the same words give the same date every time.
+
+Two rules do the work:
+
+* **A year comes from the user or from nowhere.** A date with a year in it
+  is taken only when the user said that year in the conversation (or it is
+  today or yesterday, which the prompt states). Otherwise the model is told
+  to pass the user's words instead.
+* **Words with no year are resolved by the field's direction.** Something
+  that already happened looks back ("june" is the latest June so far);
+  something starting looks forward (the next one); a spread stays near the
+  purchase it belongs to.
+
+Everything here is pure: no clock, no database. Callers hand in "now".
+"""
+
+from __future__ import annotations
+
+import calendar
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Literal
+
+Direction = Literal["back", "forward"]
+
+
+class DateError(ValueError):
+    """Words that can't be turned into a date. The message is for the model:
+    it says what to pass instead."""
+
+
+@dataclass(frozen=True)
+class Said:
+    """What the conversation gives the resolver."""
+
+    # The moment the tool runs, in the user's timezone (aware).
+    now: datetime
+    # Years the user said in this conversation. None: the caller is code we
+    # trust (not the model), so any year is taken.
+    years: frozenset[int] | None = None
+
+    @property
+    def today(self) -> date:
+        return self.now.date()
+
+
+# ---------------------------------------------------------------------------
+# Words
+# ---------------------------------------------------------------------------
+
+_MONTH_NAMES = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+]
+_MONTH = "|".join(
+    f"{name[:3]}(?:{name[3:]})?" if len(name) > 3 else name for name in _MONTH_NAMES
+).replace("sep(?:tember)?", "sep(?:t(?:ember)?)?")
+_WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+_WEEKDAY = (
+    "mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|"
+    "fri(?:day)?|sat(?:urday)?|sun(?:day)?"
+)
+_COUNT_WORDS = {
+    "a": 1,
+    "an": 1,
+    "one": 1,
+    "two": 2,
+    "couple": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+}
+_COUNT = r"\d{1,3}|" + "|".join(_COUNT_WORDS)
+_BEFORE = "last|past|previous"
+_AFTER = "next|coming"
+# Words that carry no meaning here: "on the 5th of june" is "5 june". "In"
+# stays only where it counts forward ("in 3 days").
+_FILLER = re.compile(rf"\b(?:the|on|of|during|for|in(?! (?:{_COUNT}) (?:day|week|month|year)))\b")
+
+
+def _clean(text: str) -> str:
+    out = text.strip().lower().replace(",", " ")
+    out = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", out)
+    out = _FILLER.sub(" ", out)
+    return " ".join(out.split())
+
+
+def _month_number(word: str) -> int:
+    return next(i for i, name in enumerate(_MONTH_NAMES, 1) if name.startswith(word[:3]))
+
+
+def _weekday_number(word: str) -> int:
+    return next(i for i, name in enumerate(_WEEKDAY_NAMES) if name.startswith(word[:3]))
+
+
+def _count(word: str | None) -> int:
+    if not word:
+        return 1
+    return int(word) if word.isdigit() else _COUNT_WORDS[word]
+
+
+# ---------------------------------------------------------------------------
+# Calendar arithmetic
+# ---------------------------------------------------------------------------
+
+
+def _month_start(day: date) -> date:
+    return day.replace(day=1)
+
+
+def _month_end(day: date) -> date:
+    return day.replace(day=calendar.monthrange(day.year, day.month)[1])
+
+
+def _add_months(day: date, months: int) -> date:
+    """The same day ``months`` later (earlier when negative); the month's
+    last day when it has no such day (31 Jan + 1 month is 28 or 29 Feb)."""
+    index = day.year * 12 + (day.month - 1) + months
+    year, month = divmod(index, 12)
+    last = calendar.monthrange(year, month + 1)[1]
+    return date(year, month + 1, min(day.day, last))
+
+
+def _real(year: int, month: int, day: int, text: str) -> date:
+    try:
+        return date(year, month, day)
+    except ValueError:
+        raise DateError(
+            f"'{text}' isn't a real date. Ask the user which date they meant."
+        ) from None
+
+
+def _year_said(said: Said, year: int, text: str) -> None:
+    """A year is taken from the user, never from the model."""
+    if said.years is None or year in said.years:
+        return
+    raise DateError(
+        f"'{text}' has a year the user didn't say. Pass the words they used for it, "
+        "unchanged ('last friday', 'day before yesterday', 'june'); the date is worked out "
+        "for you."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Years the user said
+# ---------------------------------------------------------------------------
+
+_YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?!\d|[.,]\d)")
+_SHORT_YEAR = re.compile(r"\b\d{1,2}[/-]\d{1,2}[/-](\d{2})\b|'(\d{2})\b")
+
+
+def years_in(lines: Iterable[str]) -> frozenset[int]:
+    """Every year the user wrote: "2025", "3/12/25", "dec '25"."""
+    found: set[int] = set()
+    for line in lines:
+        found.update(int(y) for y in _YEAR.findall(line))
+        for a, b in _SHORT_YEAR.findall(line):
+            found.add(2000 + int(a or b))
+    return frozenset(found)
+
+
+# ---------------------------------------------------------------------------
+# A day
+# ---------------------------------------------------------------------------
+
+_ISO_DAY = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
+_AGO = re.compile(rf"({_COUNT})? ?(day|week|month|year)s? (?:ago|back|before|earlier)")
+_AHEAD = re.compile(
+    rf"in ({_COUNT}) (day|week|month|year)s?|"
+    rf"({_COUNT}) (day|week|month|year)s? (?:from now|from today|later)"
+)
+_WEEKDAY_DAY = re.compile(rf"(?:({_BEFORE}|this|{_AFTER}) )?({_WEEKDAY})")
+_WEEKDAY_OF_WEEK = re.compile(rf"({_WEEKDAY}) ({_BEFORE}|this|{_AFTER}) week")
+_DAY_ONLY = re.compile(r"(\d{1,2})")
+_DAY_OF_NAMED_MONTH = re.compile(rf"(\d{{1,2}}) ({_BEFORE}|this|{_AFTER}|current) month")
+_DAY_MONTH = re.compile(rf"(\d{{1,2}}) ({_MONTH})(?: (\d{{4}}))?")
+_MONTH_DAY = re.compile(rf"({_MONTH}) (\d{{1,2}})(?: (\d{{4}}))?")
+_EDGE = re.compile(
+    rf"(start|beginning|first day|end|last day)(?: ({_BEFORE}|this|{_AFTER}|current))? month"
+)
+
+
+def _shift(today: date, count: int, unit: str) -> date:
+    if unit == "day":
+        return today + timedelta(days=count)
+    if unit == "week":
+        return today + timedelta(weeks=count)
+    return _add_months(today, count * (12 if unit == "year" else 1))
+
+
+def _weekday(today: date, weekday: int, modifier: str | None, direction: Direction) -> date:
+    ahead = (weekday - today.weekday()) % 7
+    behind = (today.weekday() - weekday) % 7
+    if modifier in ("last", "past", "previous"):  # the latest one before today
+        return today - timedelta(days=behind or 7)
+    if modifier in ("next", "coming"):  # the first one after today
+        return today + timedelta(days=ahead or 7)
+    if modifier == "this":  # in this Monday-to-Sunday week
+        return today - timedelta(days=today.weekday()) + timedelta(days=weekday)
+    if direction == "back":  # the latest one, today included
+        return today - timedelta(days=behind)
+    return today + timedelta(days=ahead)
+
+
+def _day_of_month(today: date, day: int, direction: Direction, text: str) -> date:
+    """The nearest such day of a month, today included, in the direction."""
+    if not 1 <= day <= 31:
+        raise DateError(f"'{text}' isn't a day of the month.")
+    month = _month_start(today)
+    for _ in range(13):
+        if day <= calendar.monthrange(month.year, month.month)[1]:
+            found = month.replace(day=day)
+            if (found <= today) if direction == "back" else (found >= today):
+                return found
+        month = _add_months(month, -1 if direction == "back" else 1)
+    raise DateError(f"'{text}' isn't a day of the month.")  # unreachable for 1-31
+
+
+def _day_and_month(today: date, day: int, month: int, direction: Direction, text: str) -> date:
+    """The nearest such date, today included, in the direction (29 Feb
+    looks as far as the nearest leap year)."""
+    if day > calendar.monthrange(2000, month)[1]:  # 2000 is a leap year
+        raise DateError(f"'{text}' isn't a real date. Ask the user which date they meant.")
+    step = -1 if direction == "back" else 1
+    for offset in range(9):
+        year = today.year + step * offset
+        if day <= calendar.monthrange(year, month)[1]:
+            found = date(year, month, day)
+            if (found <= today) if direction == "back" else (found >= today):
+                return found
+    raise DateError(f"'{text}' isn't a real date.")  # unreachable
+
+
+def _named_month_start(today: date, modifier: str | None) -> date:
+    this = _month_start(today)
+    if modifier in ("last", "past", "previous"):
+        return _add_months(this, -1)
+    if modifier in ("next", "coming"):
+        return _add_months(this, 1)
+    return this
+
+
+def _try_day(text: str, said: Said, direction: Direction) -> date | None:
+    """The day the words name, or None when they aren't a day."""
+    today = said.today
+    if m := _ISO_DAY.fullmatch(text):
+        year, month, day = (int(g) for g in m.groups())
+        found = _real(year, month, day, text)
+        if found not in (today, today - timedelta(days=1)):
+            _year_said(said, year, text)
+        return found
+    if text in ("today", "now", "just now"):
+        return today
+    if text == "yesterday":
+        return today - timedelta(days=1)
+    if text == "tomorrow":
+        return today + timedelta(days=1)
+    if text == "day before yesterday":
+        return today - timedelta(days=2)
+    if text == "day after tomorrow":
+        return today + timedelta(days=2)
+    # Hindi, as typed in English letters. "Kal" and "parso" are a day and
+    # two days away, in whichever direction the field looks.
+    if text in ("aaj", "aj"):
+        return today
+    if text in ("kal", "parso", "parson"):
+        away = timedelta(days=1 if text == "kal" else 2)
+        return today - away if direction == "back" else today + away
+    if m := _AGO.fullmatch(text):
+        return _shift(today, -_count(m[1]), m[2])
+    if m := _AHEAD.fullmatch(text):
+        return _shift(today, _count(m[1] or m[3]), m[2] or m[4])
+    if m := _WEEKDAY_OF_WEEK.fullmatch(text):
+        monday = today - timedelta(days=today.weekday())
+        weeks = -1 if m[2] in ("last", "past", "previous") else 0 if m[2] == "this" else 1
+        return monday + timedelta(weeks=weeks, days=_weekday_number(m[1]))
+    if m := _WEEKDAY_DAY.fullmatch(text):
+        return _weekday(today, _weekday_number(m[2]), m[1], direction)
+    if m := _DAY_ONLY.fullmatch(text):
+        return _day_of_month(today, int(m[1]), direction, text)
+    if m := _DAY_OF_NAMED_MONTH.fullmatch(text):
+        start = _named_month_start(today, m[2])
+        return _real(start.year, start.month, int(m[1]), text)
+    if m := _EDGE.fullmatch(text):
+        start = _named_month_start(today, m[2])
+        return start if m[1] in ("start", "beginning", "first day") else _month_end(start)
+    if text == "month end":
+        return _month_end(today)
+    match = _DAY_MONTH.fullmatch(text)
+    swapped = _MONTH_DAY.fullmatch(text)
+    if match or swapped:
+        if match:
+            number, named, its_year = int(match[1]), _month_number(match[2]), match[3]
+        else:
+            assert swapped is not None
+            number, named, its_year = int(swapped[2]), _month_number(swapped[1]), swapped[3]
+        if its_year:
+            _year_said(said, int(its_year), text)
+            return _real(int(its_year), named, number, text)
+        return _day_and_month(today, number, named, direction, text)
+    return None
+
+
+_DAY_FORMS = "'today', 'yesterday', 'last friday', 'the 5th', '3 nov', '2 days ago'"
+
+
+def day(text: str, said: Said, direction: Direction, *, month_ok: bool = False) -> date:
+    """The day the user's words name.
+
+    ``direction`` settles words with no year: "back" for something that
+    happened (the latest such day, today included), "forward" for
+    something that starts (the next one, today included). With
+    ``month_ok``, a month alone means its first day.
+    """
+    cleaned = _clean(text)
+    found = _try_day(cleaned, said, direction)
+    if found is not None:
+        return found
+    if month_ok:
+        first = _try_month(cleaned, said, direction, None)
+        if first is not None:
+            return first
+    elif _try_month(cleaned, said, direction, None) is not None:
+        raise DateError(
+            f"'{text}' is a month, and this needs a day. Ask the user which day, "
+            "or pass one ('15 june')."
+        )
+    raise DateError(f"Can't read '{text}' as a day. Pass the user's words, like {_DAY_FORMS}.")
+
+
+# ---------------------------------------------------------------------------
+# A month
+# ---------------------------------------------------------------------------
+
+_ISO_MONTH = re.compile(r"(\d{4})-(\d{1,2})")
+_MONTHS_AGO = re.compile(rf"({_COUNT})? ?months? (?:ago|back|before|earlier)")
+_MONTHS_AHEAD = re.compile(rf"in ({_COUNT}) months?|({_COUNT}) months? (?:from now|later)")
+_NAMED_MONTH = re.compile(rf"(?:({_BEFORE}|this|{_AFTER}) )?({_MONTH})(?: (\d{{4}}))?")
+_MONTH_OF_YEAR = re.compile(rf"({_MONTH}) ({_BEFORE}|this|{_AFTER}) year")
+
+
+def _try_month(
+    text: str, said: Said, direction: Direction | None, anchor: date | None
+) -> date | None:
+    """The first day of the month the words name, or None when they aren't
+    a month."""
+    this = _month_start(said.today)
+    if m := _ISO_MONTH.fullmatch(text):
+        year, month = int(m[1]), int(m[2])
+        found = _real(year, month, 1, text)
+        if found != this:
+            _year_said(said, year, text)
+        return found
+    if text in ("this month", "current month", "month"):
+        return this
+    if text in ("last month", "previous month", "past month"):
+        return _add_months(this, -1)
+    if text in ("next month", "coming month"):
+        return _add_months(this, 1)
+    if m := _MONTHS_AGO.fullmatch(text):
+        return _add_months(this, -_count(m[1]))
+    if m := _MONTHS_AHEAD.fullmatch(text):
+        return _add_months(this, _count(m[1] or m[2]))
+    if m := _MONTH_OF_YEAR.fullmatch(text):
+        offset = -1 if m[2] in ("last", "past", "previous") else 0 if m[2] == "this" else 1
+        return date(this.year + offset, _month_number(m[1]), 1)
+    if m := _NAMED_MONTH.fullmatch(text):
+        modifier, named, its_year = m[1], _month_number(m[2]), m[3]
+        if its_year:
+            _year_said(said, int(its_year), text)
+            return date(int(its_year), named, 1)
+        same_year = date(this.year, named, 1)
+        if modifier in ("last", "past", "previous"):  # the latest one before this month
+            return same_year if same_year < this else date(this.year - 1, named, 1)
+        if modifier in ("next", "coming"):  # the first one after this month
+            return same_year if same_year > this else date(this.year + 1, named, 1)
+        if modifier == "this":
+            return same_year
+        if anchor is not None:  # nearest to the anchor's month; a tie goes back
+            around = _month_start(anchor)
+            options = [date(around.year + d, named, 1) for d in (-1, 0, 1)]
+            return min(
+                options,
+                key=lambda o: (abs((o.year - around.year) * 12 + o.month - around.month), o),
+            )
+        if direction == "forward":
+            return same_year if same_year >= this else date(this.year + 1, named, 1)
+        return same_year if same_year <= this else date(this.year - 1, named, 1)
+    return None
+
+
+_MONTH_FORMS = "'june', 'last month', 'this month', 'june 2025' (a year only if they said one)"
+
+
+def month(
+    text: str,
+    said: Said,
+    direction: Direction = "back",
+    *,
+    near: date | None = None,
+) -> date:
+    """The first day of the month the user's words name.
+
+    A month with no year is the latest one so far ("back"), the next one
+    ("forward"), or, with ``near``, the one closest to that date (a tie
+    goes to the earlier one): a spread starts near its purchase.
+    """
+    cleaned = _clean(text)
+    found = _try_month(cleaned, said, direction, near)
+    if found is None:
+        a_day = _try_day(cleaned, said, direction)
+        if a_day is not None:
+            return _month_start(a_day)
+        raise DateError(
+            f"Can't read '{text}' as a month. Pass the user's words, like {_MONTH_FORMS}."
+        )
+    return found
+
+
+# ---------------------------------------------------------------------------
+# A period (for looking things up: always looks back)
+# ---------------------------------------------------------------------------
+
+_ROLLING = re.compile(rf"(?:{_BEFORE}) ({_COUNT})? ?(day|week|month|year)s?")
+_YEAR_ONLY = re.compile(r"(\d{4})")
+_RANGE = re.compile(r"(?:from |between )?(.+?) (?:to|till|until|through|and|-) (.+)")
+_SINCE = re.compile(r"(?:since|from) (.+)")
+_SO_FAR = re.compile(r"\b(?:so far|to date|till now|until now|till date)\b")
+
+
+def _whole(text: str, said: Said) -> tuple[date, date] | None:
+    """One stretch named in one go, or None."""
+    today = said.today
+    monday = today - timedelta(days=today.weekday())
+    if text in ("this week", "week"):
+        return monday, today
+    if text in ("last week", "previous week", "past week"):
+        return monday - timedelta(days=7), monday - timedelta(days=1)
+    # A weekend is the Saturday and Sunday of a Monday-to-Sunday week.
+    if text in ("this weekend", "weekend"):
+        return monday + timedelta(days=5), monday + timedelta(days=6)
+    if text in ("last weekend", "previous weekend", "past weekend"):
+        return monday - timedelta(days=2), monday - timedelta(days=1)
+    if text in ("this year", "year"):
+        return date(today.year, 1, 1), today
+    if text in ("last year", "previous year", "past year"):
+        return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)
+    # "Last month" alone is the calendar month, further down; with a count
+    # ("last 3 months") it is that long up to today.
+    if (m := _ROLLING.fullmatch(text)) and not (m[1] is None and m[2] == "month"):
+        return _shift(today, -_count(m[1]), m[2]) + timedelta(days=1), today
+    if m := _YEAR_ONLY.fullmatch(text):
+        year = int(m[1])
+        if year != today.year:
+            _year_said(said, year, text)
+        return date(year, 1, 1), today if year == today.year else date(year, 12, 31)
+    first = _try_month(text, said, "back", None)
+    if first is not None:
+        end = _month_end(first)
+        # The month in progress stops at today.
+        return first, today if first <= today <= end else end
+    a_day = _try_day(text, said, "back")
+    if a_day is not None:
+        return a_day, a_day
+    return None
+
+
+_PERIOD_FORMS = (
+    "'this month', 'last month', 'last 7 days', 'this week', 'june', "
+    "'yesterday', '1 nov to 15 nov', 'since 3 nov'"
+)
+
+
+def period(text: str, said: Said) -> tuple[date, date]:
+    """The first and last day of the stretch the user's words name.
+
+    A stretch still in progress ("this month", "this year") ends today.
+    "Last 7 days" is today and the six days before it.
+    """
+    cleaned = " ".join(_SO_FAR.sub(" ", _clean(text)).split())
+    found = _whole(cleaned, said)
+    if found is not None:
+        return found
+    if (m := _SINCE.fullmatch(cleaned)) and (since := _whole(m[1], said)) is not None:
+        if since[0] > said.today:
+            raise DateError(f"'{text}' starts after today.")
+        return since[0], said.today
+    if m := _RANGE.fullmatch(cleaned):
+        end = _whole(m[2], said)
+        if end is not None:
+            # "1 to 15 nov": the first half borrows the second's month; and
+            # "june to august" is the June before that August.
+            head = m[1]
+            if _DAY_ONLY.fullmatch(head):
+                start_day = _real(end[0].year, end[0].month, int(head), text)
+                start: tuple[date, date] | None = (start_day, start_day)
+            else:  # as of the range's end
+                start = _whole(head, Said(_at(said, end[1]), said.years))
+            if start is not None:
+                if start[0] > end[1]:
+                    raise DateError(f"'{text}' ends before it starts.")
+                return start[0], end[1]
+    raise DateError(
+        f"Can't read '{text}' as a period. Pass the user's words, like {_PERIOD_FORMS}."
+    )
+
+
+def _at(said: Said, day_: date) -> datetime:
+    """``said.now`` moved to another day: the first half of a range is
+    read as of its second half."""
+    return datetime.combine(day_, said.now.timetz())
+
+
+# ---------------------------------------------------------------------------
+# A moment (when a transaction happened)
+# ---------------------------------------------------------------------------
+
+_CLOCK = re.compile(r"(\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a\.m\.|p\.m\.)?")
+_TIME_AGO = re.compile(rf"({_COUNT})? ?(hour|hr|minute|min)s? (?:ago|back|before|earlier)")
+_MIDDAY = time(12)
+# Nobody says the minute something happened "this morning"; these keep it
+# on the right day and in the right order.
+_PART_OF_DAY = {"morning": time(9), "afternoon": time(15), "evening": time(19), "night": time(21)}
+
+
+def _clock(text: str) -> time | None:
+    if text in ("noon", "midday"):
+        return time(12)
+    if text == "midnight":
+        return time(0)
+    if text in _PART_OF_DAY:
+        return _PART_OF_DAY[text]
+    m = _CLOCK.fullmatch(text)
+    if not m or (m[2] is None and m[3] is None):
+        return None  # a bare number is a day of the month, not an hour
+    hour, minute, half = int(m[1]), int(m[2] or 0), (m[3] or "").replace(".", "")
+    if half:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if half == "pm" else 0)
+    if hour > 23 or minute > 59:
+        return None
+    return time(hour, minute)
+
+
+def _iso_moment(raw: str, said: Said) -> datetime | None:
+    """A full ISO date and time, or None. One with an offset keeps its
+    instant; one without is the user's own clock."""
+    if not re.match(r"\d{4}-\d{1,2}-\d{1,2}[t ]\d", raw):
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.upper().replace("Z", "+00:00"))
+    except ValueError:
+        raise DateError(f"'{raw}' isn't a real date and time.") from None
+    zone = said.now.tzinfo
+    local = parsed.astimezone(zone) if parsed.tzinfo else parsed.replace(tzinfo=zone)
+    _try_day(local.date().isoformat(), said, "back")  # the year must be the user's
+    return local
+
+
+def moment(text: str, said: Said) -> datetime:
+    """When something happened, from the user's words, in their timezone.
+
+    Looks back. Today with no time is now; an earlier day with no time is
+    midday, so no timezone can move it to another day.
+    """
+    raw = text.strip().lower()
+    if (exact := _iso_moment(raw, said)) is not None:
+        return exact
+    cleaned = _clean(re.sub(r"\b(?:at|this)\b(?= )", " ", raw.replace("tonight", "today night")))
+    cleaned = cleaned.replace("last night", "yesterday night")
+    if cleaned in ("now", "just now", "today"):
+        return said.now
+    if m := _TIME_AGO.fullmatch(cleaned):
+        count = _count(m[1])
+        return said.now - (
+            timedelta(hours=count) if m[2] in ("hour", "hr") else timedelta(minutes=count)
+        )
+    # "yesterday 8:30 pm", "8pm last friday", "20:30", "yesterday evening":
+    # peel a time off either end; what is left is the day.
+    words = cleaned.split()
+    for size in (2, 1):
+        for at_end in (True, False):
+            if len(words) < size:
+                continue
+            at = _clock(" ".join(words[-size:] if at_end else words[:size]))
+            if at is None:
+                continue
+            rest = " ".join(words[:-size] if at_end else words[size:])
+            on = day(rest, said, "back") if rest else said.today
+            return datetime.combine(on, at, tzinfo=said.now.tzinfo)
+    on = day(text, said, "back")
+    if on == said.today:
+        return said.now
+    return datetime.combine(on, _MIDDAY, tzinfo=said.now.tzinfo)
+
+
+# ---------------------------------------------------------------------------
+# Saying a date back
+# ---------------------------------------------------------------------------
+
+
+def spoken(day_: date) -> str:
+    """A date with its weekday, so nobody has to work the weekday out."""
+    return f"{day_:%a} {day_.day} {day_:%b %Y}"

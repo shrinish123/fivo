@@ -29,7 +29,7 @@ import json
 import re
 import sys
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,7 @@ from app.agent import tool_routing  # noqa: E402
 from app.agent.system_prompt import UserContext, agent_prompt, filing_block  # noqa: E402
 from app.agent.tool_registry import REGISTRY  # noqa: E402
 from app.agent.tool_schemas import tool_definition  # noqa: E402
+from app.agent.tools import when  # noqa: E402
 from app.config import settings  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -210,10 +211,16 @@ def score(case: dict[str, Any], res: dict[str, Any]) -> tuple[bool, str]:
         args = json.loads(res.get("raw_args") or "{}")
     except json.JSONDecodeError:
         return False, "args not JSON"
+    # Date arguments are the user's words; they are checked as the dates
+    # they resolve to, the way dispatch resolves them.
+    noon = datetime(TODAY.year, TODAY.month, TODAY.day, 12, tzinfo=UTC)
     try:
-        REGISTRY[tool].args_model.model_validate(args)
+        parsed = REGISTRY[tool].args_model.model_validate(
+            args, context=when.context(noon, [case["prompt"]])
+        )
     except Exception as exc:  # noqa: BLE001
-        return False, f"args invalid: {str(exc).splitlines()[0][:80]}"
+        return False, f"args invalid: {str(exc).splitlines()[-1][:120]}"
+    args = parsed.model_dump(mode="json")
     for key, want in case.get("args", {}).get(tool, {}).items():
         field = key.rstrip("~^")
         got = _at(args, field)

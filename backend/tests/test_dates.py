@@ -1,0 +1,372 @@
+"""The date resolver: the user's words in, a calendar date out, by fixed
+rules. No model and no database: these are the calendar's edges."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.agent import dates
+from app.agent.dates import DateError, Said
+
+INDIA = ZoneInfo("Asia/Kolkata")
+# A Saturday, mid-month, the day the "four weekends" answer was given.
+NOW = datetime(2026, 12, 12, 10, 0, tzinfo=INDIA)
+SAID = Said(NOW, frozenset())  # the user said no year
+TRUSTED = Said(NOW)  # code we trust: any year is taken
+
+
+def on(year: int, month: int, day: int, hour: int = 10) -> Said:
+    return Said(datetime(year, month, day, hour, 0, tzinfo=INDIA), frozenset())
+
+
+D = date
+
+
+# ---------------------------------------------------------------------------
+# Days
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("words", "back", "forward"),
+    [
+        ("today", D(2026, 12, 12), D(2026, 12, 12)),
+        ("Yesterday", D(2026, 12, 11), D(2026, 12, 11)),
+        ("tomorrow", D(2026, 12, 13), D(2026, 12, 13)),
+        ("day before yesterday", D(2026, 12, 10), D(2026, 12, 10)),
+        ("the day after tomorrow", D(2026, 12, 14), D(2026, 12, 14)),
+        # Hindi: the same word looks back or forward with the field.
+        ("aaj", D(2026, 12, 12), D(2026, 12, 12)),
+        ("kal", D(2026, 12, 11), D(2026, 12, 13)),
+        ("parso", D(2026, 12, 10), D(2026, 12, 14)),
+        ("2 days ago", D(2026, 12, 10), D(2026, 12, 10)),
+        ("a week ago", D(2026, 12, 5), D(2026, 12, 5)),
+        ("two weeks back", D(2026, 11, 28), D(2026, 11, 28)),
+        ("in 3 days", D(2026, 12, 15), D(2026, 12, 15)),
+        ("10 days from now", D(2026, 12, 22), D(2026, 12, 22)),
+        ("a month ago", D(2026, 11, 12), D(2026, 11, 12)),
+        # A weekday alone: the latest one looking back, the next looking
+        # forward, today included either way.
+        ("saturday", D(2026, 12, 12), D(2026, 12, 12)),
+        ("friday", D(2026, 12, 11), D(2026, 12, 18)),
+        ("on Monday", D(2026, 12, 7), D(2026, 12, 14)),
+        # "Last" and "next" never mean today.
+        ("last saturday", D(2026, 12, 5), D(2026, 12, 5)),
+        ("last friday", D(2026, 12, 11), D(2026, 12, 11)),
+        ("next saturday", D(2026, 12, 19), D(2026, 12, 19)),
+        ("next fri", D(2026, 12, 18), D(2026, 12, 18)),
+        ("coming sunday", D(2026, 12, 13), D(2026, 12, 13)),
+        # "This" is the Monday-to-Sunday week we're in.
+        ("this monday", D(2026, 12, 7), D(2026, 12, 7)),
+        ("this sunday", D(2026, 12, 13), D(2026, 12, 13)),
+        ("friday last week", D(2026, 12, 4), D(2026, 12, 4)),
+        ("tuesday next week", D(2026, 12, 15), D(2026, 12, 15)),
+        # A day of the month alone.
+        ("the 5th", D(2026, 12, 5), D(2027, 1, 5)),
+        ("12", D(2026, 12, 12), D(2026, 12, 12)),
+        ("on the 28th", D(2026, 11, 28), D(2026, 12, 28)),
+        ("31st", D(2026, 10, 31), D(2026, 12, 31)),  # November has no 31st
+        ("5th of last month", D(2026, 11, 5), D(2026, 11, 5)),
+        ("1st of next month", D(2027, 1, 1), D(2027, 1, 1)),
+        # A day and a month, no year.
+        ("3 nov", D(2026, 11, 3), D(2027, 11, 3)),
+        ("November 3rd", D(2026, 11, 3), D(2027, 11, 3)),
+        ("12 december", D(2026, 12, 12), D(2026, 12, 12)),
+        ("20 dec", D(2025, 12, 20), D(2026, 12, 20)),
+        ("1 jan", D(2026, 1, 1), D(2027, 1, 1)),
+        ("29 feb", D(2024, 2, 29), D(2028, 2, 29)),
+        # Edges of a month.
+        ("start of this month", D(2026, 12, 1), D(2026, 12, 1)),
+        ("end of the month", D(2026, 12, 31), D(2026, 12, 31)),
+        ("month end", D(2026, 12, 31), D(2026, 12, 31)),
+        ("end of last month", D(2026, 11, 30), D(2026, 11, 30)),
+        ("beginning of next month", D(2027, 1, 1), D(2027, 1, 1)),
+    ],
+)
+def test_a_day_from_the_users_words(words: str, back: date, forward: date) -> None:
+    assert dates.day(words, SAID, "back") == back
+    assert dates.day(words, SAID, "forward") == forward
+
+
+def test_a_year_is_taken_only_from_the_user() -> None:
+    """The model resolving "from june" wrote 2027 one time in 17. A year the
+    user didn't say is refused, whichever year it is."""
+    for worked_out in ("2026-06-01", "2027-06-01", "3 nov 2026", "june 3 2025"):
+        with pytest.raises(DateError, match="year the user didn't say"):
+            dates.day(worked_out, SAID, "back")
+    said_2025 = Said(NOW, frozenset({2025}))
+    assert dates.day("3 nov 2025", said_2025, "back") == D(2025, 11, 3)
+    assert dates.day("2025-11-03", said_2025, "forward") == D(2025, 11, 3)
+    with pytest.raises(DateError):
+        dates.day("3 nov 2024", said_2025, "back")
+    # Today and yesterday are stated in the prompt: copying them is fine.
+    assert dates.day("2026-12-12", SAID, "back") == D(2026, 12, 12)
+    assert dates.day("2026-12-11", SAID, "back") == D(2026, 12, 11)
+    # Code we trust (not the model) may pass any date.
+    assert dates.day("2019-03-04", TRUSTED, "back") == D(2019, 3, 4)
+
+
+def test_years_the_user_said() -> None:
+    assert dates.years_in(["in 2025 i paid 1999", "on 3/12/24", "dec '23"]) == {
+        2025,
+        1999,
+        2024,
+        2023,
+    }
+    assert dates.years_in(["on 3 march 2025, spread it", "(2024)", "2023."]) == {2025, 2024, 2023}
+    # An amount isn't a year unless it looks exactly like one.
+    assert dates.years_in(["paid 20,250 and 2138 and 20260 and 2026.50"]) == frozenset()
+    assert dates.years_in([]) == frozenset()
+
+
+@pytest.mark.parametrize("words", ["31 feb", "30 february", "31 nov", "2026-13-01", "32", "0"])
+def test_a_date_that_does_not_exist_is_refused(words: str) -> None:
+    with pytest.raises(DateError):
+        dates.day(words, TRUSTED, "back")
+
+
+@pytest.mark.parametrize("words", ["", "soon", "the other day", "5 bananas", "june-ish"])
+def test_words_that_are_not_a_day_are_refused(words: str) -> None:
+    with pytest.raises(DateError, match="Can't read"):
+        dates.day(words, SAID, "back")
+
+
+def test_a_month_where_a_day_is_needed() -> None:
+    with pytest.raises(DateError, match="is a month"):
+        dates.day("june", SAID, "back")
+    # A rule that starts "from june" starts on the 1st of the next June.
+    assert dates.day("june", SAID, "forward", month_ok=True) == D(2027, 6, 1)
+    assert dates.day("next month", SAID, "forward", month_ok=True) == D(2027, 1, 1)
+
+
+def test_days_at_the_edges_of_the_calendar() -> None:
+    new_year = on(2027, 1, 1)
+    assert dates.day("yesterday", new_year, "back") == D(2026, 12, 31)
+    assert dates.day("31 dec", new_year, "back") == D(2026, 12, 31)
+    assert dates.day("last month", new_year, "back", month_ok=True) == D(2026, 12, 1)
+    leap = on(2028, 2, 29)
+    assert dates.day("a year ago", leap, "back") == D(2027, 2, 28)
+    assert dates.day("29 feb", leap, "back") == D(2028, 2, 29)
+    assert dates.day("a month ago", on(2026, 3, 31), "back") == D(2026, 2, 28)
+    assert dates.day("in 1 month", on(2026, 1, 31), "forward") == D(2026, 2, 28)
+    assert dates.day("31", on(2026, 3, 1), "back") == D(2026, 1, 31)
+
+
+# ---------------------------------------------------------------------------
+# Months
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("words", "back", "forward"),
+    [
+        ("this month", D(2026, 12, 1), D(2026, 12, 1)),
+        ("last month", D(2026, 11, 1), D(2026, 11, 1)),
+        ("next month", D(2027, 1, 1), D(2027, 1, 1)),
+        ("2 months ago", D(2026, 10, 1), D(2026, 10, 1)),
+        ("in 3 months", D(2027, 3, 1), D(2027, 3, 1)),
+        ("june", D(2026, 6, 1), D(2027, 6, 1)),
+        ("in June", D(2026, 6, 1), D(2027, 6, 1)),
+        ("december", D(2026, 12, 1), D(2026, 12, 1)),
+        ("jan", D(2026, 1, 1), D(2027, 1, 1)),
+        ("sept", D(2026, 9, 1), D(2027, 9, 1)),
+        ("last june", D(2026, 6, 1), D(2026, 6, 1)),
+        ("last december", D(2025, 12, 1), D(2025, 12, 1)),
+        ("next december", D(2027, 12, 1), D(2027, 12, 1)),
+        ("next january", D(2027, 1, 1), D(2027, 1, 1)),
+        ("this june", D(2026, 6, 1), D(2026, 6, 1)),
+        ("june last year", D(2025, 6, 1), D(2025, 6, 1)),
+        ("march next year", D(2027, 3, 1), D(2027, 3, 1)),
+        ("2026-12", D(2026, 12, 1), D(2026, 12, 1)),  # the month the prompt states
+        ("15 june", D(2026, 6, 1), D(2027, 6, 1)),  # a day stands for its month
+    ],
+)
+def test_a_month_from_the_users_words(words: str, back: date, forward: date) -> None:
+    assert dates.month(words, SAID, "back") == back
+    assert dates.month(words, SAID, "forward") == forward
+
+
+def test_a_month_with_a_year_needs_the_user_to_have_said_it() -> None:
+    for worked_out in ("june 2027", "2026-06", "2027-06-01"):
+        with pytest.raises(DateError, match="year the user didn't say"):
+            dates.month(worked_out, SAID)
+    assert dates.month("june 2027", Said(NOW, frozenset({2027}))) == D(2027, 6, 1)
+    with pytest.raises(DateError, match="Can't read"):
+        dates.month("sometime", SAID)
+
+
+@pytest.mark.parametrize(
+    ("bought", "words", "starts"),
+    [
+        # The production case: "over 6 months from june", bought in December.
+        # June 2026 and June 2027 are both six months away: it goes back.
+        (D(2026, 12, 12), "june", D(2026, 6, 1)),
+        (D(2026, 12, 12), "january", D(2027, 1, 1)),
+        (D(2026, 12, 12), "august", D(2026, 8, 1)),
+        (D(2026, 12, 12), "december", D(2026, 12, 1)),
+        (D(2026, 1, 20), "december", D(2025, 12, 1)),
+        (D(2026, 1, 20), "march", D(2026, 3, 1)),
+        # A purchase from last year stays with its own year.
+        (D(2025, 3, 5), "april", D(2025, 4, 1)),
+    ],
+)
+def test_a_spread_starts_in_the_month_nearest_its_purchase(
+    bought: date, words: str, starts: date
+) -> None:
+    assert dates.month(words, SAID, near=bought) == starts
+
+
+# ---------------------------------------------------------------------------
+# Periods
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("words", "start", "end"),
+    [
+        ("today", D(2026, 12, 12), D(2026, 12, 12)),
+        ("yesterday", D(2026, 12, 11), D(2026, 12, 11)),
+        ("this week", D(2026, 12, 7), D(2026, 12, 12)),
+        ("last week", D(2026, 11, 30), D(2026, 12, 6)),
+        ("this weekend", D(2026, 12, 12), D(2026, 12, 13)),
+        ("last weekend", D(2026, 12, 5), D(2026, 12, 6)),
+        ("this month", D(2026, 12, 1), D(2026, 12, 12)),
+        ("this month so far", D(2026, 12, 1), D(2026, 12, 12)),
+        ("last month", D(2026, 11, 1), D(2026, 11, 30)),
+        ("this year", D(2026, 1, 1), D(2026, 12, 12)),
+        ("last year", D(2025, 1, 1), D(2025, 12, 31)),
+        ("last 7 days", D(2026, 12, 6), D(2026, 12, 12)),
+        ("in the past 30 days", D(2026, 11, 13), D(2026, 12, 12)),
+        ("last 2 weeks", D(2026, 11, 29), D(2026, 12, 12)),
+        ("last 3 months", D(2026, 9, 13), D(2026, 12, 12)),
+        ("june", D(2026, 6, 1), D(2026, 6, 30)),
+        ("december", D(2026, 12, 1), D(2026, 12, 12)),
+        ("february", D(2026, 2, 1), D(2026, 2, 28)),
+        ("last december", D(2025, 12, 1), D(2025, 12, 31)),
+        ("2026", D(2026, 1, 1), D(2026, 12, 12)),
+        ("2026-12", D(2026, 12, 1), D(2026, 12, 12)),
+        ("last friday", D(2026, 12, 11), D(2026, 12, 11)),
+        ("3 nov", D(2026, 11, 3), D(2026, 11, 3)),
+        ("1 nov to 15 nov", D(2026, 11, 1), D(2026, 11, 15)),
+        ("from 1 to 15 november", D(2026, 11, 1), D(2026, 11, 15)),
+        ("between 3 nov and 5 dec", D(2026, 11, 3), D(2026, 12, 5)),
+        ("june to august", D(2026, 6, 1), D(2026, 8, 31)),
+        ("november to january", D(2025, 11, 1), D(2026, 1, 31)),
+        ("last month to today", D(2026, 11, 1), D(2026, 12, 12)),
+        ("since 3 nov", D(2026, 11, 3), D(2026, 12, 12)),
+        ("since last month", D(2026, 11, 1), D(2026, 12, 12)),
+        ("since monday", D(2026, 12, 7), D(2026, 12, 12)),
+    ],
+)
+def test_a_period_from_the_users_words(words: str, start: date, end: date) -> None:
+    assert dates.period(words, SAID) == (start, end)
+
+
+def test_periods_the_resolver_refuses() -> None:
+    with pytest.raises(DateError, match="year the user didn't say"):
+        dates.period("2025", SAID)
+    with pytest.raises(DateError, match="year the user didn't say"):
+        dates.period("2026-11-01 to 2026-11-30", SAID)
+    # A full date is a day, never the month it is in: the model's own
+    # "last friday" (a Saturday, in fact) once came back as all of December.
+    with pytest.raises(DateError, match="year the user didn't say"):
+        dates.period("2026-12-05", SAID)
+    assert dates.period("2026-12-05", TRUSTED) == (D(2026, 12, 5), D(2026, 12, 5))
+    assert dates.month("2026-12-05", TRUSTED) == D(2026, 12, 1)
+    with pytest.raises(DateError, match="ends before it starts"):
+        dates.period("15 to 5 november", SAID)
+    # The only reading with the start first: last year's 5 Dec.
+    assert dates.period("5 dec to 3 nov", SAID) == (D(2025, 12, 5), D(2026, 11, 3))
+    with pytest.raises(DateError, match="Can't read"):
+        dates.period("recently", SAID)
+    said_2025 = Said(NOW, frozenset({2025}))
+    assert dates.period("2025", said_2025) == (D(2025, 1, 1), D(2025, 12, 31))
+    assert dates.period("2025-11-01 to 2025-11-30", said_2025) == (D(2025, 11, 1), D(2025, 11, 30))
+
+
+def test_periods_at_the_edges_of_the_calendar() -> None:
+    # Monday the 1st: the week and the month have just begun.
+    first = on(2027, 2, 1)
+    assert dates.period("this week", first) == (D(2027, 2, 1), D(2027, 2, 1))
+    assert dates.period("last week", first) == (D(2027, 1, 25), D(2027, 1, 31))
+    assert dates.period("this month", first) == (D(2027, 2, 1), D(2027, 2, 1))
+    assert dates.period("last month", first) == (D(2027, 1, 1), D(2027, 1, 31))
+    assert dates.period("last weekend", first) == (D(2027, 1, 30), D(2027, 1, 31))
+    assert dates.period("this weekend", first) == (D(2027, 2, 6), D(2027, 2, 7))
+    # New Year's Day: last month and last year are in the year before.
+    new_year = on(2027, 1, 1)
+    assert dates.period("last month", new_year) == (D(2026, 12, 1), D(2026, 12, 31))
+    assert dates.period("last year", new_year) == (D(2026, 1, 1), D(2026, 12, 31))
+    assert dates.period("december", new_year) == (D(2026, 12, 1), D(2026, 12, 31))
+    # A leap February, whole and in progress.
+    assert dates.period("february", on(2028, 3, 5)) == (D(2028, 2, 1), D(2028, 2, 29))
+    assert dates.period("last 1 month", on(2028, 3, 31)) == (D(2028, 3, 1), D(2028, 3, 31))
+
+
+def test_the_same_words_at_midnight_in_two_timezones() -> None:
+    """00:30 on the 1st in India is still the 31st in UTC. "This month" is
+    the user's month."""
+    instant = datetime(2027, 1, 1, 0, 30, tzinfo=INDIA)
+    in_india = Said(instant, frozenset())
+    in_utc = Said(instant.astimezone(ZoneInfo("UTC")), frozenset())
+    assert dates.period("this month", in_india) == (D(2027, 1, 1), D(2027, 1, 1))
+    assert dates.period("this month", in_utc) == (D(2026, 12, 1), D(2026, 12, 31))
+    assert dates.day("yesterday", in_india, "back") == D(2026, 12, 31)
+    assert dates.day("yesterday", in_utc, "back") == D(2026, 12, 30)
+
+
+# ---------------------------------------------------------------------------
+# Moments
+# ---------------------------------------------------------------------------
+
+
+def at(year: int, month: int, day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(year, month, day, hour, minute, tzinfo=INDIA)
+
+
+@pytest.mark.parametrize(
+    ("words", "when"),
+    [
+        ("today", NOW),
+        ("now", NOW),
+        ("yesterday", at(2026, 12, 11, 12)),  # no time: midday on that day
+        ("last friday", at(2026, 12, 11, 12)),
+        ("3 nov", at(2026, 11, 3, 12)),
+        ("yesterday at 8:30 pm", at(2026, 12, 11, 20, 30)),
+        ("8pm yesterday", at(2026, 12, 11, 20)),
+        ("last friday 14:15", at(2026, 12, 11, 14, 15)),
+        ("7:45 am", at(2026, 12, 12, 7, 45)),
+        ("at noon", at(2026, 12, 12, 12)),
+        ("this morning", at(2026, 12, 12, 9)),
+        ("yesterday evening", at(2026, 12, 11, 19)),
+        ("last night", at(2026, 12, 11, 21)),
+        ("2 hours ago", at(2026, 12, 12, 8)),
+        ("an hour ago", at(2026, 12, 12, 9)),
+        ("30 minutes ago", at(2026, 12, 12, 9, 30)),
+        ("the 5th", at(2026, 12, 5, 12)),
+        ("2026-12-11T20:30:00", at(2026, 12, 11, 20, 30)),
+    ],
+)
+def test_a_moment_from_the_users_words(words: str, when: datetime) -> None:
+    assert dates.moment(words, SAID) == when
+
+
+def test_a_moment_with_an_offset_keeps_its_instant() -> None:
+    """Code that already knows the instant (a receipt, a call) passes it
+    whole; it isn't re-read as the user's clock."""
+    assert dates.moment("2026-12-11T15:00:00+00:00", TRUSTED) == at(2026, 12, 11, 20, 30)
+    assert dates.moment("2026-12-11T15:00:00Z", TRUSTED) == at(2026, 12, 11, 20, 30)
+    with pytest.raises(DateError, match="year the user didn't say"):
+        dates.moment("2026-06-11T15:00:00+00:00", SAID)
+    with pytest.raises(DateError):
+        dates.moment("2026-06-11T25:00:00", TRUSTED)
+    with pytest.raises(DateError, match="is a month"):
+        dates.moment("in june", SAID)
+
+
+def test_a_date_is_said_back_with_its_weekday() -> None:
+    assert dates.spoken(D(2026, 12, 12)) == "Sat 12 Dec 2026"
+    assert dates.spoken(D(2027, 1, 5)) == "Tue 5 Jan 2027"
