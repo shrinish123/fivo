@@ -27,7 +27,7 @@ class UserCreate(BaseModel):
     def _unknown_zone_is_no_zone(cls, v: str | None) -> str | None:
         # A device can report a name this server doesn't know. That must
         # not block sign-up; the user can pick one in Settings.
-        return v if v and local_time.is_known(v) else None
+        return local_time.device_zone(v)
 
 
 class UserUpdate(BaseModel):
@@ -135,7 +135,7 @@ class LoginRequest(BaseModel):
     @field_validator("timezone")
     @classmethod
     def _unknown_zone_is_no_zone(cls, v: str | None) -> str | None:
-        return v if v and local_time.is_known(v) else None
+        return local_time.device_zone(v)
 
 
 class TokenResponse(BaseModel):

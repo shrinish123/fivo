@@ -45,7 +45,7 @@ async def signup(session: AsyncSession, data: UserCreate) -> TokenResponse:
         first_name=data.first_name,
         last_name=data.last_name,
         preferred_currency=data.preferred_currency,
-        timezone=local_time.current_name(data.timezone) or local_time.DEFAULT_TIMEZONE,
+        timezone=data.timezone or local_time.DEFAULT_TIMEZONE,
         timezone_set=local_time.settles(data.timezone),
     )
     session.add(user)
@@ -287,7 +287,7 @@ async def google_signin(
         first_name=given,
         last_name=family or "—",
         preferred_currency="INR",
-        timezone=local_time.current_name(timezone) or local_time.DEFAULT_TIMEZONE,
+        timezone=timezone or local_time.DEFAULT_TIMEZONE,
         timezone_set=local_time.settles(timezone),
     )
     session.add(user)

@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import Date, cast, func
+from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
@@ -29,11 +29,13 @@ def zone(name: str | None) -> ZoneInfo:
     """The named timezone, or UTC for a missing or unknown name."""
     try:
         return ZoneInfo(name or "UTC")
-    except (ZoneInfoNotFoundError, ValueError, OSError):
+    except (ZoneInfoNotFoundError, ValueError):
         return _UTC
 
 
 def is_known(name: str) -> bool:
+    """Whether this server has the timezone. The name can come straight
+    from a device: "Asia" is a directory here, not a zone (an OSError)."""
     try:
         ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, OSError):
@@ -41,34 +43,57 @@ def is_known(name: str) -> bool:
     return True
 
 
-# Chrome still reports these zones by the names they had before they were
-# renamed. Both names count the same days; the current one is what
-# Settings lists.
+# Chrome reports these zones by the names they had before they were renamed
+# (the ids CLDR still treats as canonical). Both names count the same days;
+# the current one is what Settings lists, and what a server without the
+# old aliases knows.
 _RENAMED = {
+    "Africa/Asmera": "Africa/Asmara",
+    "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+    "America/Catamarca": "America/Argentina/Catamarca",
+    "America/Cordoba": "America/Argentina/Cordoba",
+    "America/Jujuy": "America/Argentina/Jujuy",
+    "America/Mendoza": "America/Argentina/Mendoza",
+    "America/Coral_Harbour": "America/Atikokan",
+    "America/Godthab": "America/Nuuk",
+    "America/Indianapolis": "America/Indiana/Indianapolis",
+    "America/Louisville": "America/Kentucky/Louisville",
     "Asia/Calcutta": "Asia/Kolkata",
     "Asia/Katmandu": "Asia/Kathmandu",
     "Asia/Rangoon": "Asia/Yangon",
     "Asia/Saigon": "Asia/Ho_Chi_Minh",
-    "Europe/Kiev": "Europe/Kyiv",
     "Atlantic/Faeroe": "Atlantic/Faroe",
-    "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+    "Europe/Kiev": "Europe/Kyiv",
+    "Pacific/Enderbury": "Pacific/Kanton",
+    "Pacific/Ponape": "Pacific/Pohnpei",
+    "Pacific/Truk": "Pacific/Chuuk",
 }
 
-
-def current_name(name: str | None) -> str | None:
-    """A device's timezone under the name it goes by today."""
-    return _RENAMED.get(name, name) if name else None
-
-
 # How a device with no real location spells UTC.
-_NOWHERE = frozenset({DEFAULT_TIMEZONE, "Etc/UTC", "GMT", "Etc/GMT"})
+NOWHERE = frozenset({DEFAULT_TIMEZONE, "Etc/UTC", "GMT", "Etc/GMT"})
+
+
+def device_zone(name: str | None) -> str | None:
+    """A device's timezone as this server stores it: under its current
+    name, or None when the server doesn't know it under either name. A
+    device can report anything; that must never block a request."""
+    if not name:
+        return None
+    current = _RENAMED.get(name)
+    if current is not None and is_known(current):
+        return current
+    return name if is_known(name) else None
 
 
 def settles(name: str | None) -> bool:
-    """Whether a device's timezone settles an account's. UTC doesn't: it
-    is what servers and headless browsers report, so it says nothing
-    about where the person is."""
-    return name is not None and name not in _NOWHERE and is_known(name)
+    """Whether a device's timezone (from :func:`device_zone`) settles an
+    account's. UTC doesn't: it is what servers and headless browsers
+    report, so it says nothing about where the person is."""
+    return name is not None and name not in NOWHERE
+
+
+def _same_moment(at: time, on: date, old: ZoneInfo, new: ZoneInfo) -> datetime:
+    return datetime.combine(on, at, tzinfo=old).astimezone(new)
 
 
 async def take_device_timezone(session: AsyncSession, user: User, name: str | None) -> None:
@@ -76,14 +101,53 @@ async def take_device_timezone(session: AsyncSession, user: User, name: str | No
     so "today" is wrong for most of the world. The first device that
     says where it is settles it; the app says so on every request, so
     someone who stays signed in for months is covered too. A timezone
-    chosen in Settings (UTC included) is left alone."""
-    name = current_name(name)
-    if user.timezone_set or name is None or not settles(name):
+    chosen in Settings (UTC included) is left alone.
+
+    The call times the user saved were clock times in the old timezone
+    (Settings labelled them "Time (UTC)"), so they are rewritten to ring
+    at the same moment as before.
+
+    Settled in its own short transaction, committed before the endpoint
+    runs: the page's other requests, which all arrive at once and all
+    want to do the same, don't queue behind this one's row lock for as
+    long as its endpoint takes, and work the endpoint starts in the
+    background reads the new timezone.
+    """
+    from app.core.database import async_session_factory
+    from app.models.user import User
+
+    name = device_zone(name)
+    if user.timezone_set or user.timezone not in NOWHERE or name is None or not settles(name):
         return
-    user.timezone = name
-    user.timezone_set = True
-    await session.flush()
-    await session.refresh(user)  # updated_at is set by the database
+    new = ZoneInfo(name)
+    async with async_session_factory() as own:
+        # Checked again under the lock: another request, or Settings, may
+        # have settled it since this request read the user.
+        row = (
+            await own.execute(
+                select(User)
+                .where(
+                    User.id == user.id,
+                    User.timezone_set.is_(False),
+                    User.timezone.in_(NOWHERE),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is not None:
+            old, today = zone(row.timezone), datetime.now(UTC).date()
+            if row.daily_call_time is not None:
+                row.daily_call_time = _same_moment(row.daily_call_time, today, old, new).time()
+            if row.weekly_review_time is not None:
+                # The review's day can move with its time (Sunday 20:00
+                # UTC is Monday 01:30 in India).
+                on = today + timedelta(days=(row.weekly_review_day - today.weekday()) % 7)
+                moved = _same_moment(row.weekly_review_time, on, old, new)
+                row.weekly_review_day, row.weekly_review_time = moved.weekday(), moved.time()
+            row.timezone = name
+            row.timezone_set = True
+            await own.commit()
+    await session.refresh(user)
 
 
 def user_tz(user: User) -> ZoneInfo:

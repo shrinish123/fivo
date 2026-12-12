@@ -21,10 +21,14 @@ def upgrade() -> None:
         "users",
         sa.Column("timezone_set", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
-    # A timezone other than the default was reported by a device or picked
-    # in Settings. An account on UTC can't be told from one that was never
-    # asked, so it stays open to the next device that names a timezone.
-    op.execute("UPDATE users SET timezone_set = true WHERE timezone <> 'UTC'")
+    # A real timezone was reported by a device or picked in Settings. An
+    # account on UTC (however it is spelled; the same list as
+    # local_time.NOWHERE) can't be told from one that was never asked, so
+    # it stays open to the next device that names a timezone.
+    op.execute(
+        "UPDATE users SET timezone_set = true "
+        "WHERE timezone NOT IN ('UTC', 'Etc/UTC', 'GMT', 'Etc/GMT')"
+    )
 
 
 def downgrade() -> None:

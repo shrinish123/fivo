@@ -505,6 +505,115 @@ async def test_a_renamed_timezone_is_stored_under_its_current_name(client) -> No
 
 
 @pytest.mark.asyncio
+async def test_saved_call_times_ring_at_the_same_moment_after_settling(auth_client) -> None:
+    """Call times saved on a UTC account were UTC clock times (Settings
+    said so). Settling the timezone must not move when the phone rings."""
+    from sqlalchemy import update
+
+    from app.models.user import User
+
+    client, user = auth_client
+    async with async_session_factory() as session:
+        await session.execute(
+            update(User)
+            .where(User.id == uuid.UUID(user["id"]))
+            .values(
+                daily_call_time=time(13, 30),  # 19:00 in India
+                weekly_review_day=6,  # Sunday 20:00 UTC is Monday 01:30 in India
+                weekly_review_time=time(20, 0),
+            )
+        )
+        await session.commit()
+    resp = await client.get("/api/v1/users/me", headers={"X-Timezone": "Asia/Kolkata"})
+    body = resp.json()
+    assert body["timezone"] == "Asia/Kolkata"
+    assert body["daily_call_time"] == "19:00:00"
+    assert (body["weekly_review_day"], body["weekly_review_time"]) == (0, "01:30:00")
+
+    # Times nobody saved stay unset: the defaults follow the new timezone.
+    headers, _ = await _signed_in(client)
+    resp = await client.get("/api/v1/users/me", headers={**headers, "X-Timezone": "Asia/Kolkata"})
+    assert resp.json()["daily_call_time"] is None
+    assert resp.json()["weekly_review_time"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_page_load_settles_the_timezone_once(auth_client) -> None:
+    """A page fires its requests together; they all name the timezone.
+    None waits for another to finish, and the result is one settled row."""
+    import asyncio
+
+    client, _ = auth_client
+    replies = await asyncio.gather(
+        *(client.get("/api/v1/users/me", headers={"X-Timezone": "Asia/Kolkata"}) for _ in range(8))
+    )
+    assert {r.status_code for r in replies} == {200}
+    assert (await client.get("/api/v1/users/me")).json()["timezone"] == "Asia/Kolkata"
+
+
+@pytest.mark.asyncio
+async def test_a_real_timezone_is_never_replaced_even_if_not_marked_settled(auth_client) -> None:
+    """While this ships, the previous version is still serving and saves
+    a timezone from Settings without marking it settled."""
+    from sqlalchemy import update
+
+    from app.models.user import User
+
+    client, user = auth_client
+    async with async_session_factory() as session:
+        await session.execute(
+            update(User)
+            .where(User.id == uuid.UUID(user["id"]))
+            .values(timezone="Europe/Berlin", timezone_set=False)
+        )
+        await session.commit()
+    resp = await client.get("/api/v1/users/me", headers={"X-Timezone": "Asia/Kolkata"})
+    assert resp.json()["timezone"] == "Europe/Berlin"
+
+
+def test_renamed_timezones_are_the_same_place() -> None:
+    """Every old name maps to a zone with the same clock, where this
+    machine knows both."""
+    from app.core import local_time
+
+    checked = 0
+    for old, new in local_time._RENAMED.items():
+        if not (local_time.is_known(old) and local_time.is_known(new)):
+            continue
+        checked += 1
+        for moment in (
+            datetime(2026, 1, 15, 12, tzinfo=UTC),
+            datetime(2026, 7, 15, 12, tzinfo=UTC),
+        ):
+            assert (
+                moment.astimezone(ZoneInfo(old)).utcoffset()
+                == moment.astimezone(ZoneInfo(new)).utcoffset()
+            ), (old, new)
+    assert checked >= 10
+
+
+@pytest.mark.asyncio
+async def test_a_renamed_timezone_is_taken_where_the_server_lacks_the_old_name(
+    client, monkeypatch
+) -> None:
+    """Newer systems ship the old names in a separate package. Chrome
+    still sends them."""
+    from app.core import local_time
+
+    real = local_time.is_known
+    monkeypatch.setattr(
+        local_time, "is_known", lambda name: name != "Asia/Calcutta" and real(name)
+    )
+    _headers, user = await _signed_in(client, "Asia/Calcutta")
+    assert user["timezone"] == "Asia/Kolkata"
+    headers, _ = await _signed_in(client)
+    resp = await client.get("/api/v1/users/me", headers={**headers, "X-Timezone": "Asia/Calcutta"})
+    assert resp.json()["timezone"] == "Asia/Kolkata"
+    # A name the server knows under neither spelling is no timezone at all.
+    assert local_time.device_zone("Mars/Olympus_Mons") is None
+
+
+@pytest.mark.asyncio
 async def test_a_timezone_chosen_in_settings_is_never_replaced(auth_client) -> None:
     """UTC picked by hand looks like the default, but it is a choice."""
     client, _ = auth_client
