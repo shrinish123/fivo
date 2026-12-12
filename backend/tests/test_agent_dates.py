@@ -106,6 +106,69 @@ async def test_a_reworded_phrase_is_pointed_out_in_the_result(auth_client) -> No
 
 
 @pytest.mark.asyncio
+async def test_other_words_for_the_users_month_are_not_pointed_out(auth_client) -> None:
+    _, user = auth_client
+    last = (_today().replace(day=1) - timedelta(days=1)).replace(day=1)
+    result = await _tool(
+        user, "monthly_summary", {"month": f"{last:%B}".lower()}, ["how did last month go?"]
+    )
+    assert result["ok"] is True, result
+    assert result["dates"] == [{"said": f"{last:%B}".lower(), "means": f"{last:%B %Y}"}]
+
+
+@pytest.mark.asyncio
+async def test_a_lookup_with_only_an_end(auth_client) -> None:
+    _, user = auth_client
+    result = await _tool(
+        user, "list_transactions", {"period": "till yesterday"}, ["everything till yesterday"]
+    )
+    assert result["ok"] is True, result
+    yesterday = _today() - timedelta(days=1)
+    assert result["dates"] == [
+        {"said": "till yesterday", "means": f"everything up to {dates.spoken(yesterday)}"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_date_from_an_earlier_draft_can_be_passed_back(auth_client) -> None:
+    """A call's read-back prints a spread as "spread_from: 2027-01". The
+    model copies that into the corrected draft; the year is code's own."""
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+
+    client, user = auth_client
+    await _account(client)
+    said = ["tv 60000, spread over 6 months from january"]
+    item = {"merchant": "TV", "amount": 60000, "spread_months": 6}
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=uuid.UUID(user["id"]))
+        db.add(chat)
+        await db.flush()
+
+        async def draft(spread_from: str, amount: int = 60000) -> dict[str, Any]:
+            return await dispatch(
+                "propose_create_transaction",
+                {"items": [{**item, "amount": amount, "spread_from": spread_from}]},
+                session=db,
+                user_id=uuid.UUID(user["id"]),
+                session_id=chat.id,
+                said=said,
+            )
+
+        first = await draft("january")
+        assert first["ok"] is True, first
+        printed = first["proposals"][0]["payload"]["distribution"]["start_month"][:7]
+        again = await draft(printed, amount=65000)
+        assert again["ok"] is True, again
+        assert again["proposals"][0]["payload"]["distribution"]["start_month"][:7] == printed
+        # A year from nowhere is still refused.
+        other = await draft("2019-01")
+        assert other["ok"] is False and "year the user didn't say" in other["error"]
+        await db.commit()
+
+
+@pytest.mark.asyncio
 async def test_the_model_cannot_pick_a_year(auth_client) -> None:
     """The production failure: "over 6 months from june" came back as
     June 2027 one time in 17, because the model wrote the full date."""
@@ -354,6 +417,25 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
         {"which": 1, "intent": "will_pay", "pay_by": "this monday"}, context=when.context(now, [])
     )
     assert coming.pay_by == "2026-12-14"
+
+
+def test_a_pay_by_date_the_model_worked_out_is_sent_back_not_dropped() -> None:
+    """A promise must not be saved without the day the caller named."""
+    from pydantic import ValidationError
+
+    now = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+    with pytest.raises(ValidationError, match="year the user didn't say"):
+        calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": "2026-12-20"},
+            context=when.context(now, ["i'll pay on the 20th"]),
+        )
+    # A field that looks forward isn't compared with the user's phrase:
+    # their "kal" is tomorrow here, and only read as yesterday.
+    ctx = when.context(now, ["kal de dunga"])
+    calls.RecordPromiseArgs.model_validate(
+        {"which": 1, "intent": "will_pay", "pay_by": "tomorrow"}, context=ctx
+    )
+    assert when.resolved(ctx) == [{"said": "tomorrow", "means": "Sun 13 Dec 2026"}]
 
 
 def test_a_budget_or_rule_from_a_day_this_month_starts_this_month() -> None:

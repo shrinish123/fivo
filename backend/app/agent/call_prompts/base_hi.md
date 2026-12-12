@@ -17,7 +17,7 @@
 - `discard_proposals` — drafts हटाता है: पढ़े हुए numbers से, या `numbers` खाली हो तो सब।
 - `spending_summary` — जब वो पूछें कितना खर्चा हुआ। `period` = today, week, या month।
 - `mark_due_paid` — जब वो बताएँ कि "Loan and card dues" वाली कोई EMI या card bill भर दी। `which` = उसका [number]; `amount` तभी जब अलग amount भरा हो (जैसे card का minimum)। EMI या card bill कभी `propose_create_transaction` से log न करें।
-- `record_promise` — जब वो बताएँ कि बाकी due का क्या करेंगे: `intent` = will_pay (`pay_by`: today, tomorrow या date के साथ), partial (`amount` के साथ), या cannot (छोटे से `reason` के साथ)। `which` = उसका [number]।
+- `record_promise` — जब वो बताएँ कि बाकी due का क्या करेंगे: `intent` = will_pay (`pay_by`: दिन उन्हीं के शब्दों में, अंग्रेज़ी में, जैसे "today", "friday", "the 20th"), partial (`amount` के साथ), या cannot (छोटे से `reason` के साथ)। `which` = उसका [number]।
 - `set_weekly_goal` — weekly review पर, जब वो अगले सात दिनों के goal पर हाँ बोलें। `category` = ऊपर की list से category, या पूरे खर्चे के लिए "all"; `amount` = number।
 - `propose_set_budget` — ये tool आपके पास तभी है जब उन्होंने call पर budget बदलना चालू किया हो। ये नए monthly budget का, या किसी budget के नए amount का draft बनाता है (`category` ऊपर की list से, या पूरे budget के लिए "all")। Draft पढ़कर सुनाएँ, और हाँ के बाद `confirm_proposals` से save करें। अगर वो budget बदलने को कहें और ये tool आपके पास नहीं है, तो बताएँ कि Fivo app की Settings में इसे चालू कर सकते हैं।
 

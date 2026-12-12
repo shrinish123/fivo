@@ -40,6 +40,10 @@ class DateError(ValueError):
     it says what to pass instead."""
 
 
+class YearNotSaidError(DateError):
+    """A date with a year the user didn't say: readable, but not taken."""
+
+
 @dataclass(frozen=True)
 class Said:
     """What the conversation gives the resolver."""
@@ -160,7 +164,7 @@ def _year_said(said: Said, year: int, text: str) -> None:
     """A year is taken from the user, never from the model."""
     if said.years is None or year in said.years:
         return
-    raise DateError(
+    raise YearNotSaidError(
         f"'{text}' has a year the user didn't say. Pass the words they used for it, "
         "unchanged ('last friday', 'day before yesterday', 'june'); the date is worked out "
         "for you."
@@ -469,6 +473,19 @@ def month(
     cleaned = _clean(text)
     found = _try_month(cleaned, said, direction, near)
     if found is None:
+        if near is not None:
+            # "From 1 jan" on a December purchase: the January after it,
+            # not the one eleven months before.
+            around = Said(_at(said, near), said.years)
+            either = [_try_day(cleaned, around, way) for way in ("back", "forward")]
+            days = [d for d in either if d is not None]
+            if days:
+                return _month_start(
+                    min(
+                        days,
+                        key=lambda d: (abs((d.year - near.year) * 12 + d.month - near.month), d),
+                    )
+                )
         a_day = _try_day(cleaned, said, direction)
         if a_day is not None:
             return _month_start(a_day)
@@ -515,6 +532,8 @@ def _whole(text: str, said: Said, direction: Direction = "back") -> tuple[date, 
     # "Last month" alone is the calendar month, further down; with a count
     # ("last 3 months") it is that long up to today.
     if (m := _ROLLING.fullmatch(text)) and not (m[1] is None and m[2] == "month"):
+        if m[1] is None and m[2] == "day":  # "previous day"
+            return today - timedelta(days=1), today - timedelta(days=1)
         return _shift(today, -_count(m[1]), m[2]) + timedelta(days=1), today
     if m := _YEAR_ONLY.fullmatch(text):
         year = int(m[1])
@@ -538,23 +557,41 @@ _PERIOD_FORMS = (
 )
 
 
+def _names_its_month(text: str) -> bool:
+    """A date fixed on the calendar ("15 nov", "november"), as against one
+    measured from today ("yesterday", "last friday")."""
+    return bool(
+        _DAY_MONTH.fullmatch(text) or _MONTH_DAY.fullmatch(text) or _NAMED_MONTH.fullmatch(text)
+    )
+
+
 def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | None:
-    """Two ends named separately ("1 nov to 15 nov"), or None."""
+    """Two ends named separately ("1 nov to 15 nov"), or None. A range
+    runs forward from its start."""
     today = said.today
     if _DAY_ONLY.fullmatch(head):
         if _DAY_ONLY.fullmatch(tail):
-            # "Between 5 and 10": the latest month in which the 5th has come.
+            # "Between 5 and 10": the latest month in which the 5th has
+            # come. "25th to the 5th" ends in the month after.
             first = _day_of_month(today, int(head), "back", text)
-            return first, _real(first.year, first.month, int(tail), text)
-        # "1 to 15 nov": the first day borrows the second's month. A month
-        # that has begun is this year's, even for a day still to come
-        # ("1 to 20 dec", asked on the 12th).
-        end = _whole(tail, Said(_at(said, _month_end(today)), said.years))
+            return first, _day_of_month(first, int(tail), "forward", text)
+        if _names_its_month(tail):
+            # "1 to 15 nov": the first day borrows the second's month. A
+            # month that has begun is this year's, even for a day still
+            # to come ("1 to 20 dec", asked on the 12th).
+            end = _whole(tail, Said(_at(said, _month_end(today)), said.years))
+        else:  # "the 1st to yesterday": measured from today, as always
+            end = _whole(tail, said)
         if end is None:
             return None
         return _real(end[0].year, end[0].month, int(head), text), end[1]
-    start, end = _whole(head, said), _whole(tail, said)
-    if start is None or end is None:
+    start = _whole(head, said)
+    if start is None:
+        return None
+    if _DAY_ONLY.fullmatch(tail):  # "1 nov to 15th": the first 15th from the start
+        return start[0], _day_of_month(start[0], int(tail), "forward", text)
+    end = _whole(tail, said)
+    if end is None:
         return None
     if end[1] < start[0]:
         # "10 dec to 20 dec" on the 12th: the end is the first 20 Dec
@@ -596,6 +633,18 @@ def period(text: str, said: Said) -> tuple[date, date]:
     )
 
 
+_UP_TO = re.compile(r"(till|until|up to|upto|before) (.+)")
+
+
+def open_period(text: str, said: Said) -> tuple[date | None, date]:
+    """A period that may have no start: "till 5 nov" and "before
+    november" are everything up to then. Otherwise as :func:`period`."""
+    cleaned = _clean(text)
+    if (m := _UP_TO.fullmatch(cleaned)) and (upto := _whole(m[2], said)) is not None:
+        return None, upto[0] - timedelta(days=1) if m[1] == "before" else upto[1]
+    return period(text, said)
+
+
 def _at(said: Said, day_: date) -> datetime:
     """``said.now`` moved to another day: the first half of a range is
     read as of its second half."""
@@ -614,6 +663,9 @@ _ALONE = frozenset(
 )
 
 
+_JOINING = frozenset(["to", "till", "until", "through", "and", "-", "from", "since", "between"])
+
+
 def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date, date]]]:
     """The date phrases in one line the user wrote, each with the stretch
     it names. The longest reading wins: "day before yesterday" is one
@@ -629,6 +681,10 @@ def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date, date]]]:
         for size in range(min(6, len(words) - at), 0, -1):
             phrase = " ".join(words[at : at + size])
             if size == 1 and phrase not in _ALONE:
+                continue
+            # "20 and 15 ki chai", "500 from 5 friends": numbers joined by
+            # a range word are amounts unless a date word is with them.
+            if all(w.isdigit() or w in _JOINING for w in words[at : at + size]):
                 continue
             try:
                 found.append((phrase, period(phrase, mine)))
@@ -710,28 +766,48 @@ def moment(text: str, said: Said) -> datetime:
     # "yesterday 8:30 pm", "8pm last friday", "20:30", "yesterday evening":
     # peel a time off either end; what is left is the day.
     words = cleaned.split()
-    for size in (2, 1):
-        for at_end in (True, False):
-            if len(words) < size:
-                continue
-            piece = " ".join(words[-size:] if at_end else words[:size])
-            at = _clock(piece)
-            if at is None:
-                continue
-            rest = " ".join(words[:-size] if at_end else words[size:])
-            if piece in _PART_OF_DAY and (hour := re.fullmatch(r"\d{1,2}", rest)):
-                # "8 in the evening" is eight o'clock, not the 8th.
-                if not 1 <= int(hour[0]) <= 12:
+    # A clock time first, wherever it is; only then a part of the day by
+    # itself ("8am this morning" is eight, not "morning" on a day "8am").
+    for loose in (False, True):
+        for size in (2, 1):
+            for at_end in (True, False):
+                if len(words) < size:
                     continue
-                late = piece != "morning" and not (piece == "night" and int(hour[0]) == 12)
-                at, rest = time(int(hour[0]) % 12 + (12 if late else 0)), ""
-            on = day(rest, said, "back") if rest else said.today
-            found = datetime.combine(on, at, tzinfo=said.now.tzinfo)
-            if not rest and found > said.now:
-                # A time alone that hasn't come yet today was yesterday's:
-                # "the cab was at 11pm", said in the morning.
-                found -= timedelta(days=1)
-            return found
+                piece = " ".join(words[-size:] if at_end else words[:size])
+                at = _clock(piece)
+                if at is None or (piece in _PART_OF_DAY) != loose:
+                    continue
+                left = words[:-size] if at_end else words[size:]
+                rest = " ".join(left)
+                hourless = loose  # "evening": no hour was said
+                if loose and (hour := re.fullmatch(r"\d{1,2}", rest)):
+                    # "8 in the evening" is eight o'clock, not the 8th.
+                    if not 1 <= int(hour[0]) <= 12:
+                        continue
+                    late = piece != "morning" and not (piece == "night" and int(hour[0]) == 12)
+                    at, rest, hourless = time(int(hour[0]) % 12 + (12 if late else 0)), "", False
+                elif not loose and (parts := [w for w in left if w in _PART_OF_DAY]):
+                    # "Last night 11pm": the part of the day only settles
+                    # which half of the clock a bare hour is in.
+                    if (
+                        at.hour < 12
+                        and parts[0] != "morning"
+                        and not re.search(r"[ap]\.?m", piece)
+                    ):
+                        at = at.replace(hour=at.hour + 12)
+                    rest = " ".join(w for w in left if w not in _PART_OF_DAY)
+                on = day(rest, said, "back") if rest else said.today
+                found = datetime.combine(on, at, tzinfo=said.now.tzinfo)
+                if found > said.now:
+                    # Still to come. "This evening", said at six, is now;
+                    # a clock time with no day ("the cab was at 11pm",
+                    # said in the morning) was yesterday's. A day and a
+                    # time both said are taken as said.
+                    if hourless and on == said.today:
+                        return said.now
+                    if not rest:
+                        found -= timedelta(days=1)
+                return found
     on = day(text, said, "back")
     if on == said.today:
         return said.now

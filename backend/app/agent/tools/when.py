@@ -68,12 +68,13 @@ _WORDS_OR_NOTHING = WithJsonSchema({"type": ["string", "null"]})
 # ---------------------------------------------------------------------------
 
 
-def context(now: datetime, said: Iterable[str] | None) -> dict[str, Any]:
+def context(now: datetime, said: Iterable[str] | None, also: Iterable[int] = ()) -> dict[str, Any]:
     """The pydantic context for one tool call. ``said`` is every line the
     user wrote in the conversation; None when the caller is code we trust,
     not the model."""
     lines = None if said is None else list(said)
-    years = None if lines is None else dates.years_in(lines, now.date())
+    # ``also``: years that are safe for another reason (see dispatch).
+    years = None if lines is None else dates.years_in(lines, now.date()) | frozenset(also)
     return {"said": Said(now, years), "resolved": [], "lines": lines}
 
 
@@ -88,21 +89,36 @@ def _said(info: ValidationInfo) -> Said:
     return found if isinstance(found, Said) else Said(datetime.now(UTC))
 
 
-def _note(info: ValidationInfo, words: str, means: str, span: tuple[date, date]) -> None:
+# How a resolved date is compared with the phrase in the user's message.
+_WHOLE, _FIRST_DAY = "whole", "first day"
+
+
+def _note(
+    info: ValidationInfo,
+    words: str,
+    means: str,
+    span: tuple[date | None, date],
+    compare: str | None = _WHOLE,
+) -> None:
     if info.context is None or "resolved" not in info.context:
         return
     entry = {"said": words, "means": means}
-    entry.update(_what_the_user_said(info.context, words, span))
+    if compare is not None:
+        entry.update(_what_the_user_said(info.context, words, span, compare))
     info.context["resolved"].append(entry)
 
 
 def _what_the_user_said(
-    ctx: dict[str, Any], words: str, span: tuple[date, date]
+    ctx: dict[str, Any], words: str, span: tuple[date | None, date], compare: str
 ) -> dict[str, str]:
     """When the model's phrase isn't the user's and means other days than
     the phrase in their message, say so in the result: "two weeks ago"
     went in as "last two weeks", and the reply was about the wrong days.
-    Nothing is refused: a turn can look up other days on purpose."""
+    Nothing is refused: a turn can look up other days on purpose.
+
+    Only for fields that look back, as the user's phrases are read here;
+    a month field matches on the month's first day, since a month in
+    progress ends today in one reading and at its end in the other."""
     lines: list[str] | None = ctx.get("lines")
     if not lines:
         return {}
@@ -110,7 +126,13 @@ def _what_the_user_said(
     if any(mine in " ".join(line.lower().split()) for line in lines):
         return {}
     theirs = dates.phrases_in(lines[-1], ctx["said"])
-    if not theirs or any(named == span for _, named in theirs):
+    if not theirs:
+        return {}
+    if compare == _FIRST_DAY:
+        matched = any(named[0] == span[0] for _, named in theirs)
+    else:
+        matched = any(named == span for _, named in theirs)
+    if matched:
         return {}
     return {
         "but_the_user_said": "; ".join(f"'{phrase}' = {_span(*named)}" for phrase, named in theirs)
@@ -142,7 +164,15 @@ def _day(
         if words is None:
             return None if _blank(value) else value
         found = dates.day(words, _said(info), direction, month_ok=month_ok, starts=starts)
-        _note(info, words, dates.spoken(found), (found, found))
+        # Looking forward, the user's "kal" is tomorrow; their phrases are
+        # only read looking back, so nothing is compared.
+        _note(
+            info,
+            words,
+            dates.spoken(found),
+            (found, found),
+            _WHOLE if direction == "back" else None,
+        )
         return found
 
     return validate
@@ -154,7 +184,7 @@ def _month(direction: Direction) -> Callable[[Any, ValidationInfo], Any]:
         if words is None:
             return None if _blank(value) else value
         found = dates.month(words, _said(info), direction)
-        _note(info, words, f"{found:%B %Y}", _month_span(found))
+        _note(info, words, f"{found:%B %Y}", (found, found), _FIRST_DAY)
         return f"{found:%Y-%m}"
 
     return validate
@@ -166,11 +196,13 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
         return None if _blank(value) else value
     try:
         found = dates.day(words, _said(info), "forward")
+    except dates.YearNotSaidError:
+        raise  # a date the model worked out: it must pass the caller's words
     except dates.DateError:
         # "Next week", "after salary": the promise is still worth keeping,
         # without a day. A call has no rounds to spare for a retry.
         return None
-    _note(info, words, dates.spoken(found), (found, found))
+    _note(info, words, dates.spoken(found), (found, found), None)
     return found.isoformat()
 
 
@@ -252,7 +284,7 @@ def month_in(data: dict[str, Any], key: str, info: ValidationInfo, *, near: date
             data[key] = None
         return
     found = dates.month(words, _said(info), near=near)
-    _note(info, words, f"{found:%B %Y}", _month_span(found))
+    _note(info, words, f"{found:%B %Y}", (found, found), None)
     data[key] = found
 
 
@@ -278,7 +310,7 @@ class InPeriod(BaseModel):
         said = _said(info)
         words = _words(data.get("period"))
         if words is not None:
-            start, end = dates.period(words, said)
+            start, end = dates.open_period(words, said)
             _note(info, words, _span(start, end), (start, end))
             data["start_date"], data["end_date"] = start, end
             return data
@@ -293,13 +325,9 @@ class InPeriod(BaseModel):
         return data
 
 
-def _month_span(first: date) -> tuple[date, date]:
-    """A month as a stretch. A month in progress ends today when it is
-    looked up, so only its first day is compared."""
-    return first, first
-
-
-def _span(start: date, end: date) -> str:
+def _span(start: date | None, end: date) -> str:
+    if start is None:
+        return f"everything up to {dates.spoken(end)}"
     if start == end:
         return dates.spoken(start)
     return f"{dates.spoken(start)} to {dates.spoken(end)}"

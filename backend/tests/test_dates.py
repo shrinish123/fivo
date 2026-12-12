@@ -276,6 +276,14 @@ def test_a_spread_starts_in_the_month_nearest_its_purchase(
         ("monday till now", D(2026, 12, 7), D(2026, 12, 12)),
         ("april till date", D(2026, 4, 1), D(2026, 12, 12)),
         ("year to date", D(2026, 1, 1), D(2026, 12, 12)),
+        # A bare first day with an end measured from today.
+        ("1st till date", D(2026, 12, 1), D(2026, 12, 12)),
+        ("5 to yesterday", D(2026, 12, 5), D(2026, 12, 11)),
+        ("the 1st to last friday", D(2026, 12, 1), D(2026, 12, 11)),
+        # Two bare days across a month end run forward.
+        ("25th to the 5th", D(2026, 11, 25), D(2026, 12, 5)),
+        ("1st nov to 15th", D(2026, 11, 1), D(2026, 11, 15)),
+        ("previous day", D(2026, 12, 11), D(2026, 12, 11)),
         ("month to date", D(2026, 12, 1), D(2026, 12, 12)),
         ("last month to today", D(2026, 11, 1), D(2026, 12, 12)),
         ("since 3 nov", D(2026, 11, 3), D(2026, 12, 12)),
@@ -367,7 +375,14 @@ def at(year: int, month: int, day: int, hour: int, minute: int = 0) -> datetime:
         # A time alone that hasn't come yet today was yesterday's.
         ("at noon", at(2026, 12, 11, 12)),
         ("11pm", at(2026, 12, 11, 23)),
-        ("evening", at(2026, 12, 11, 19)),
+        # A part of the day still to come, with no hour, is now.
+        ("evening", NOW),
+        ("tonight", NOW),
+        # Two time words: the part of the day only settles am or pm.
+        ("last night 11pm", at(2026, 12, 11, 23)),
+        ("8am this morning", at(2026, 12, 12, 8)),
+        ("yesterday evening 7pm", at(2026, 12, 11, 19)),
+        ("yesterday evening 7:30", at(2026, 12, 11, 19, 30)),
         ("today 11pm", at(2026, 12, 12, 23)),
         # An hour with a part of the day is an hour, not a day of the month.
         ("7 this morning", at(2026, 12, 12, 7)),
@@ -400,6 +415,45 @@ def test_a_moment_with_an_offset_keeps_its_instant() -> None:
         dates.moment("2026-06-11T25:00:00", TRUSTED)
     with pytest.raises(DateError, match="is a month"):
         dates.moment("in june", SAID)
+
+
+def test_a_part_of_the_day_is_never_put_on_yesterday() -> None:
+    """ "Coffee this morning", said at 8:30, was dated the day before."""
+    early = Said(datetime(2026, 12, 12, 8, 30, tzinfo=INDIA), frozenset())
+    assert dates.moment("this morning", early) == early.now
+    six = Said(datetime(2026, 12, 12, 18, 0, tzinfo=INDIA), frozenset())
+    assert dates.moment("this afternoon", six) == at(2026, 12, 12, 15)
+    assert dates.moment("this evening", six) == six.now
+    assert dates.moment("tonight", six) == six.now
+
+
+def test_a_range_does_not_depend_on_the_day_it_is_asked() -> None:
+    for asked_on in (on(2026, 12, 12), on(2026, 12, 20)):
+        assert dates.period("1st nov to 15th", asked_on) == (D(2026, 11, 1), D(2026, 11, 15))
+
+
+def test_a_period_with_only_an_end() -> None:
+    assert dates.open_period("till 5 nov", SAID) == (None, D(2026, 11, 5))
+    assert dates.open_period("before november", SAID) == (None, D(2026, 10, 31))
+    assert dates.open_period("until last month", SAID) == (None, D(2026, 11, 30))
+    assert dates.open_period("up to yesterday", SAID) == (None, D(2026, 12, 11))
+    assert dates.open_period("this month", SAID) == (D(2026, 12, 1), D(2026, 12, 12))
+    with pytest.raises(DateError):
+        dates.open_period("till whenever", SAID)
+
+
+def test_a_day_standing_for_a_spreads_month_stays_near_the_purchase() -> None:
+    """ "Spread over 6 months from 1 jan", bought in December: the January
+    after it, as "from january" gives."""
+    assert dates.month("1 jan", SAID, near=D(2026, 12, 11)) == D(2027, 1, 1)
+    assert dates.month("jan 1", SAID, near=D(2026, 2, 10)) == D(2026, 1, 1)
+    assert dates.month("15 june", SAID, near=D(2026, 12, 11)) == D(2026, 6, 1)
+
+
+def test_a_year_that_was_not_said_is_its_own_error() -> None:
+    with pytest.raises(dates.YearNotSaidError):
+        dates.day("2026-12-20", SAID, "forward")
+    assert issubclass(dates.YearNotSaidError, DateError)
 
 
 def test_a_day_and_month_typed_with_a_dot_is_not_a_time() -> None:
@@ -458,6 +512,10 @@ def test_last_year_is_a_year_the_user_named() -> None:
             "i bought a laptop for 60000 on 3 march 2025",
             {"3 march 2025": (D(2025, 3, 3), D(2025, 3, 3))},
         ),
+        ("from 5 nov i was away", {"from 5 nov": (D(2026, 11, 5), D(2026, 12, 12))}),
+        # Numbers joined by a range word are amounts, not days.
+        ("haan, 20 and 15 ki do chai", {}),
+        ("yes, got 500 from 5 friends", {}),
         # Ordinary words and amounts are not dates.
         ("may i know what i sat on, and add 2 coffees for 300", {}),
         ("paid 2138 for the bike and 12 for tea", {}),

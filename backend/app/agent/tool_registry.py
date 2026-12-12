@@ -12,6 +12,8 @@ Bolna calls (app/api/voice_agent.py).
 
 from __future__ import annotations
 
+import json
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
@@ -19,6 +21,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.tools import calls, reads, when, writes
@@ -546,6 +549,22 @@ register(
 )
 
 
+async def _years_in_drafts(session: AsyncSession, session_id: uuid.UUID) -> frozenset[int]:
+    """The years of every date in this conversation's drafts."""
+    from app.models.agent_proposal import AgentProposal
+
+    payloads = (
+        await session.execute(
+            select(AgentProposal.payload).where(AgentProposal.session_id == session_id)
+        )
+    ).scalars()
+    return frozenset(
+        int(year)
+        for payload in payloads
+        for year in re.findall(r'"((?:19|20)\d{2})-\d{2}', json.dumps(payload, default=str))
+    )
+
+
 def _why(exc: ValidationError) -> str:
     """One line per bad argument, in words the model can act on."""
     lines = []
@@ -596,7 +615,20 @@ async def dispatch(
     # user's own timezone.
     dates_said = when.context(datetime.now(await local_time.tz_of(session, user_id)), said)
     try:
-        parsed = spec.args_model.model_validate(args, context=dates_said)
+        try:
+            parsed = spec.args_model.model_validate(args, context=dates_said)
+        except ValidationError as exc:
+            if said is None or session_id is None or "year the user didn't say" not in str(exc):
+                raise
+            # A date from a draft made earlier in this conversation was
+            # resolved by code, and the tools print it back ("spread_from:
+            # 2027-01" on a call's read-back). Copying it into a corrected
+            # draft isn't the model picking a year.
+            drafted = await _years_in_drafts(session, session_id)
+            if not drafted:
+                raise
+            dates_said = when.context(dates_said["said"].now, said, drafted)
+            parsed = spec.args_model.model_validate(args, context=dates_said)
     except ValidationError as exc:  # bubble as data
         return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
     except Exception as exc:  # noqa: BLE001
