@@ -13,6 +13,7 @@ context (a test, or code building arguments itself) any date is taken.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
 from typing import Annotated, Any
@@ -68,14 +69,16 @@ _WORDS_OR_NOTHING = WithJsonSchema({"type": ["string", "null"]})
 # ---------------------------------------------------------------------------
 
 
-def context(now: datetime, said: Iterable[str] | None, also: Iterable[int] = ()) -> dict[str, Any]:
+def context(
+    now: datetime, said: Iterable[str] | None, known: Iterable[str] = ()
+) -> dict[str, Any]:
     """The pydantic context for one tool call. ``said`` is every line the
     user wrote in the conversation; None when the caller is code we trust,
     not the model."""
     lines = None if said is None else list(said)
-    # ``also``: years that are safe for another reason (see dispatch).
-    years = None if lines is None else dates.years_in(lines, now.date()) | frozenset(also)
-    return {"said": Said(now, years), "resolved": [], "lines": lines}
+    years = None if lines is None else dates.years_in(lines, now.date())
+    # ``known``: dates code resolved earlier in the conversation (see dispatch).
+    return {"said": Said(now, years, frozenset(known)), "resolved": [], "lines": lines}
 
 
 def resolved(ctx: dict[str, Any]) -> list[dict[str, str]]:
@@ -89,6 +92,8 @@ def _said(info: ValidationInfo) -> Said:
     return found if isinstance(found, Said) else Said(datetime.now(UTC))
 
 
+# How many of the user's last lines are searched for the phrase the model used.
+_RECENT_LINES = 12
 # How a resolved date is compared with the phrase in the user's message.
 _WHOLE, _FIRST_DAY = "whole", "first day"
 
@@ -122,11 +127,15 @@ def _what_the_user_said(
     lines: list[str] | None = ctx.get("lines")
     if not lines:
         return {}
-    mine = " ".join(words.lower().split())
-    if any(mine in " ".join(line.lower().split()) for line in lines):
-        return {}
-    theirs = dates.phrases_in(lines[-1], ctx["said"])
+    said: Said = ctx["said"]
+    theirs = dates.phrases_in(lines[-1], said)
     if not theirs:
+        return {}
+    # The user's own phrase, from this message or a recent one, is theirs
+    # to use. A piece of a longer phrase isn't: "yesterday" out of "day
+    # before yesterday" is another day.
+    recent = [p for line in lines[-_RECENT_LINES:] for p, _ in dates.phrases_in(line, said)]
+    if dates.plain(words) in recent:
         return {}
     if compare == _FIRST_DAY:
         matched = any(named[0] == span[0] for _, named in theirs)
@@ -194,8 +203,15 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     words = _words(value)
     if words is None:
         return None if _blank(value) else value
+    # "By friday", "before the 20th", "tomorrow morning", "within 3 days":
+    # the day is what is kept.
+    day = re.sub(r"^\s*(?:on or before|by|before)\s+", "", words, flags=re.IGNORECASE)
+    day = re.sub(r"^\s*within\s+", "in ", day, flags=re.IGNORECASE)
+    day = re.sub(
+        r"\b(?:early|late|morning|afternoon|evening|night)\b", " ", day, flags=re.IGNORECASE
+    )
     try:
-        found = dates.day(words, _said(info), "forward")
+        found = dates.day(day, _said(info), "forward")
     except dates.YearNotSaidError:
         raise  # a date the model worked out: it must pass the caller's words
     except dates.DateError:

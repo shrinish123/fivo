@@ -100,6 +100,17 @@ async def test_a_reworded_phrase_is_pointed_out_in_the_result(auth_client) -> No
         user, "list_transactions", {"period": "last month"}, ["and last month?", *asked]
     )
     assert "but_the_user_said" not in earlier["dates"][0]
+    # A piece of the user's longer phrase is another day.
+    piece = await _tool(
+        user,
+        "list_transactions",
+        {"period": "yesterday"},
+        ["what did i spend day before yesterday"],
+    )
+    two_ago = today - timedelta(days=2)
+    assert piece["dates"][0]["but_the_user_said"] == (
+        f"'day before yesterday' = {dates.spoken(two_ago)}"
+    )
     # No date in the message: any period is the model's to choose.
     free = await _tool(user, "category_breakdown", {"period": "this month"}, ["where does it go"])
     assert "but_the_user_said" not in free["dates"][0]
@@ -162,9 +173,15 @@ async def test_a_date_from_an_earlier_draft_can_be_passed_back(auth_client) -> N
         again = await draft(printed, amount=65000)
         assert again["ok"] is True, again
         assert again["proposals"][0]["payload"]["distribution"]["start_month"][:7] == printed
-        # A year from nowhere is still refused.
-        other = await draft("2019-01")
-        assert other["ok"] is False and "year the user didn't say" in other["error"]
+        # Only that exact month: another one in the same year is the
+        # model's own choice, as is a year from nowhere.
+        year, month = int(printed[:4]), int(printed[5:7])
+        elsewhere = next(
+            m for m in range(1, 13) if m != month and (year, m) != (_today().year, _today().month)
+        )
+        for worked_out in (f"{year}-{elsewhere:02d}", f"{year}-{elsewhere:02d}-01", "2019-01"):
+            other = await draft(worked_out)
+            assert other["ok"] is False and "year the user didn't say" in other["error"]
         await db.commit()
 
 
@@ -322,6 +339,10 @@ async def test_a_breakdown_needs_a_period(auth_client) -> None:
     _, user = auth_client
     refused = await _tool(user, "category_breakdown", {}, ["where did my money go"])
     assert refused == {"ok": False, "error": "Pass a period, like 'this month' or 'last 7 days'."}
+    open_ended = await _tool(
+        user, "category_breakdown", {"period": "till yesterday"}, ["breakdown till yesterday"]
+    )
+    assert open_ended["ok"] is False and "needs a period with a start" in open_ended["error"]
 
 
 @pytest.mark.asyncio
@@ -406,6 +427,18 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
         assert parsed.pay_by == day
     blank = calls.RecordPromiseArgs.model_validate({"which": 1, "intent": "cannot", "pay_by": " "})
     assert blank.pay_by is None
+    # A word around the day doesn't lose it.
+    for words, day in (
+        ("by friday", "2026-12-18"),
+        ("tomorrow morning", "2026-12-13"),
+        ("before the 20th", "2026-12-20"),
+        ("within 3 days", "2026-12-15"),
+        ("Friday evening", "2026-12-18"),
+    ):
+        kept = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        assert kept.pay_by == day, words
     # Not a single day: the promise is still recorded, without one.
     for words in ("next week", "after salary", "soon"):
         loose = calls.RecordPromiseArgs.model_validate(

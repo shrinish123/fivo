@@ -440,8 +440,16 @@ async def category_breakdown(
     session: AsyncSession,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    if args.start_date is None or args.end_date is None:
+    if args.end_date is None:
         return {"ok": False, "error": "Pass a period, like 'this month' or 'last 7 days'."}
+    if args.start_date is None:
+        return {
+            "ok": False,
+            "error": (
+                "A breakdown needs a period with a start, like 'this month' or "
+                "'1 nov to 5 nov'. Ask the user where it should start."
+            ),
+        }
     if args.end_date < args.start_date:
         return {
             "ok": False,

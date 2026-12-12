@@ -12,7 +12,6 @@ Bolna calls (app/api/voice_agent.py).
 
 from __future__ import annotations
 
-import json
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -549,8 +548,30 @@ register(
 )
 
 
-async def _years_in_drafts(session: AsyncSession, session_id: uuid.UUID) -> frozenset[int]:
-    """The years of every date in this conversation's drafts."""
+# The dates a draft is about, which a call's read-back prints and a
+# corrected draft copies. Not its schedule: the months a spread runs
+# through are not starts anyone chose.
+_DRAFT_DATES = ("occurred_at", "start_month", "start_date")
+
+
+def _draft_dates(payload: Any, found: set[str]) -> None:
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if key in _DRAFT_DATES and (
+                day := re.match(r"(?:19|20)\d{2}-\d{2}-\d{2}", str(value))
+            ):
+                found.update((day[0], day[0][:7]))
+            elif key != "schedule":
+                _draft_dates(value, found)
+    elif isinstance(payload, list):
+        for item in payload:
+            _draft_dates(item, found)
+
+
+async def _dates_in_drafts(session: AsyncSession, session_id: uuid.UUID) -> frozenset[str]:
+    """The dates this conversation's drafts are about, as the ISO day and
+    the ISO month the tools print. Only these exact dates, not their
+    years: a year alone would let the model pick any day in it."""
     from app.models.agent_proposal import AgentProposal
 
     payloads = (
@@ -558,11 +579,10 @@ async def _years_in_drafts(session: AsyncSession, session_id: uuid.UUID) -> froz
             select(AgentProposal.payload).where(AgentProposal.session_id == session_id)
         )
     ).scalars()
-    return frozenset(
-        int(year)
-        for payload in payloads
-        for year in re.findall(r'"((?:19|20)\d{2})-\d{2}', json.dumps(payload, default=str))
-    )
+    found: set[str] = set()
+    for payload in payloads:
+        _draft_dates(payload, found)
+    return frozenset(found)
 
 
 def _why(exc: ValidationError) -> str:
@@ -624,7 +644,7 @@ async def dispatch(
             # resolved by code, and the tools print it back ("spread_from:
             # 2027-01" on a call's read-back). Copying it into a corrected
             # draft isn't the model picking a year.
-            drafted = await _years_in_drafts(session, session_id)
+            drafted = await _dates_in_drafts(session, session_id)
             if not drafted:
                 raise
             dates_said = when.context(dates_said["said"].now, said, drafted)

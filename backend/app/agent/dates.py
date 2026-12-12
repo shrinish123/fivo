@@ -53,6 +53,9 @@ class Said:
     # Years the user said in this conversation. None: the caller is code we
     # trust (not the model), so any year is taken.
     years: frozenset[int] | None = None
+    # Dates and months, as ISO text, that code itself resolved earlier in
+    # the conversation (its drafts). Passing one back isn't picking a year.
+    known: frozenset[str] = frozenset()
 
     @property
     def today(self) -> date:
@@ -106,6 +109,11 @@ _AFTER = "next|coming"
 # Words that carry no meaning here: "on the 5th of june" is "5 june". "In"
 # stays only where it counts forward ("in 3 days").
 _FILLER = re.compile(rf"\b(?:the|on|of|during|for|in(?! (?:{_COUNT}) (?:day|week|month|year)))\b")
+
+
+def plain(text: str) -> str:
+    """Words as the resolver compares them: lower case, no fillers."""
+    return _clean(text)
 
 
 def _clean(text: str) -> str:
@@ -269,7 +277,7 @@ def _day_of_month(today: date, day: int, direction: Direction, text: str) -> dat
 def _day_and_month(today: date, day: int, month: int, direction: Direction, text: str) -> date:
     """The nearest such date, today included, in the direction (29 Feb
     looks as far as the nearest leap year)."""
-    if day > calendar.monthrange(2000, month)[1]:  # 2000 is a leap year
+    if not 1 <= day <= calendar.monthrange(2000, month)[1]:  # 2000 is a leap year
         raise DateError(f"'{text}' isn't a real date. Ask the user which date they meant.")
     step = -1 if direction == "back" else 1
     for offset in range(9):
@@ -301,7 +309,7 @@ def _try_day(text: str, said: Said, direction: Direction, starts: Starts = None)
     if m := _ISO_DAY.fullmatch(text):
         year, month, day = (int(g) for g in m.groups())
         found = _real(year, month, day, text)
-        if found not in (today, today - timedelta(days=1)):
+        if found not in (today, today - timedelta(days=1)) and text not in said.known:
             _year_said(said, year, text)
         return found
     if text in ("today", "now", "just now"):
@@ -413,7 +421,7 @@ def _try_month(
     if m := _ISO_MONTH.fullmatch(text):
         year, month = int(m[1]), int(m[2])
         found = _real(year, month, 1, text)
-        if found != this:
+        if found != this and text not in said.known:
             _year_said(said, year, text)
         return found
     if text in ("this month", "current month", "month"):
@@ -473,9 +481,10 @@ def month(
     cleaned = _clean(text)
     found = _try_month(cleaned, said, direction, near)
     if found is None:
-        if near is not None:
+        if near is not None and (_names_its_month(cleaned) or _DAY_ONLY.fullmatch(cleaned)):
             # "From 1 jan" on a December purchase: the January after it,
-            # not the one eleven months before.
+            # not the one eleven months before. (Words measured from
+            # today, like "tomorrow", stay measured from today.)
             around = Said(_at(said, near), said.years)
             either = [_try_day(cleaned, around, way) for way in ("back", "forward")]
             days = [d for d in either if d is not None]
@@ -584,7 +593,12 @@ def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | N
             end = _whole(tail, said)
         if end is None:
             return None
-        return _real(end[0].year, end[0].month, int(head), text), end[1]
+        # In the end's month when that comes before the end ("1 to 15
+        # nov"); otherwise the latest such day before it ("25th to today").
+        first = _day_of_month(_month_end(end[0]), int(head), "back", text)
+        if first > end[1]:
+            first = _day_of_month(end[1], int(head), "back", text)
+        return first, end[1]
     start = _whole(head, said)
     if start is None:
         return None
@@ -626,7 +640,7 @@ def period(text: str, said: Said) -> tuple[date, date]:
         return since[0], said.today
     if (m := _RANGE.fullmatch(cleaned)) and (ends := _range(m[1], m[2], said, text)) is not None:
         if ends[0] > ends[1]:
-            return ends[1], ends[0]
+            raise DateError(f"'{text}' ends before it starts. Ask the user which days they mean.")
         return ends
     raise DateError(
         f"Can't read '{text}' as a period. Pass the user's words, like {_PERIOD_FORMS}."
@@ -640,8 +654,14 @@ def open_period(text: str, said: Said) -> tuple[date | None, date]:
     """A period that may have no start: "till 5 nov" and "before
     november" are everything up to then. Otherwise as :func:`period`."""
     cleaned = _clean(text)
-    if (m := _UP_TO.fullmatch(cleaned)) and (upto := _whole(m[2], said)) is not None:
-        return None, upto[0] - timedelta(days=1) if m[1] == "before" else upto[1]
+    if m := _UP_TO.fullmatch(cleaned):
+        # A date fixed on the calendar in a month that has begun is this
+        # year's, even when the day is still to come ("till 31 dec").
+        fixed = _names_its_month(m[2]) or _DAY_ONLY.fullmatch(m[2])
+        as_of = Said(_at(said, _month_end(said.today)), said.years, said.known) if fixed else said
+        upto = _whole(m[2], as_of)
+        if upto is not None:
+            return None, upto[0] - timedelta(days=1) if m[1] == "before" else upto[1]
     return period(text, said)
 
 
@@ -666,7 +686,7 @@ _ALONE = frozenset(
 _JOINING = frozenset(["to", "till", "until", "through", "and", "-", "from", "since", "between"])
 
 
-def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date, date]]]:
+def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date | None, date]]]:
     """The date phrases in one line the user wrote, each with the stretch
     it names. The longest reading wins: "day before yesterday" is one
     phrase, not "yesterday"."""
@@ -675,24 +695,37 @@ def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date, date]]]:
     plain = re.sub(r"[?!;()\"“”]|[.:](?=\s|$)", " ", line.lower())
     words = _clean(_UP_TO_NOW.sub(" to today", plain)).split()
     mine = Said(said.now, years_in([line], said.today))
-    found: list[tuple[str, tuple[date, date]]] = []
-    at = 0
-    while at < len(words):
-        for size in range(min(6, len(words) - at), 0, -1):
-            phrase = " ".join(words[at : at + size])
-            if size == 1 and phrase not in _ALONE:
+
+    def longest(start: int) -> tuple[int, tuple[date | None, date]] | None:
+        for size in range(min(6, len(words) - start), 0, -1):
+            piece = words[start : start + size]
+            if size == 1 and piece[0] not in _ALONE:
                 continue
             # "20 and 15 ki chai", "500 from 5 friends": numbers joined by
             # a range word are amounts unless a date word is with them.
-            if all(w.isdigit() or w in _JOINING for w in words[at : at + size]):
+            if all(w.isdigit() or w in _JOINING for w in piece):
                 continue
             try:
-                found.append((phrase, period(phrase, mine)))
-            except DateError:
+                return size, open_period(" ".join(piece), mine)
+            except ValueError:  # DateError, or a number no calendar has
                 continue
-            at += size - 1
-            break
-        at += 1
+        return None
+
+    found: list[tuple[str, tuple[date | None, date]]] = []
+    at = 0
+    while at < len(words):
+        here = longest(at)
+        if here is not None and words[at].isdigit():
+            # "chai 20 day before yesterday": the 20 is the price. A phrase
+            # from the next word that reaches further is the date.
+            after = longest(at + 1)
+            if after is not None and at + 1 + after[0] > at + here[0]:
+                here = None
+        if here is None:
+            at += 1
+            continue
+        found.append((" ".join(words[at : at + here[0]]), here[1]))
+        at += here[0]
     return found
 
 
@@ -745,6 +778,29 @@ def _iso_moment(raw: str, said: Said) -> datetime | None:
     return local
 
 
+_PARTS = "|".join(_PART_OF_DAY)
+
+
+def _not_ahead(found: datetime, rest: str, hourless: bool, said: Said) -> datetime:
+    """Something that happened can't be still to come. "This evening",
+    said at six, is now. A clock time with no day ("the cab was at 11pm",
+    said in the morning) was yesterday's, and a bare weekday or day of the
+    month that is today ("sunday 8pm", said on Sunday afternoon) was the
+    one before. A day said outright ("today 11pm") is taken as said."""
+    if found <= said.now:
+        return found
+    if hourless and found.date() == said.today:
+        return said.now
+    if not rest:
+        return found - timedelta(days=1)
+    if (m := _WEEKDAY_DAY.fullmatch(rest)) and m[1] is None:
+        return found - timedelta(days=7)
+    if _DAY_ONLY.fullmatch(rest):
+        before = _day_of_month(found.date() - timedelta(days=1), int(rest), "back", rest)
+        return datetime.combine(before, found.timetz())
+    return found
+
+
 def moment(text: str, said: Said) -> datetime:
     """When something happened, from the user's words, in their timezone.
 
@@ -754,8 +810,12 @@ def moment(text: str, said: Said) -> datetime:
     raw = text.strip().lower()
     if (exact := _iso_moment(raw, said)) is not None:
         return exact
-    cleaned = _clean(re.sub(r"\b(?:at|this)\b(?= )", " ", raw.replace("tonight", "today night")))
-    cleaned = cleaned.replace("last night", "yesterday night")
+    # "Tonight" and "this evening" are today's; "last evening" yesterday's.
+    raw = re.sub(
+        rf"\blast (?=(?:{_PARTS})\b)", "yesterday ", raw.replace("tonight", "today night")
+    )
+    raw = re.sub(rf"\bthis (?=(?:{_PARTS})\b)|\b(?:at|late|early)\b", " ", raw)
+    cleaned = _clean(raw)
     if cleaned in ("now", "just now", "today"):
         return said.now
     if m := _TIME_AGO.fullmatch(cleaned):
@@ -763,55 +823,47 @@ def moment(text: str, said: Said) -> datetime:
         return said.now - (
             timedelta(hours=count) if m[2] in ("hour", "hr") else timedelta(minutes=count)
         )
-    # "yesterday 8:30 pm", "8pm last friday", "20:30", "yesterday evening":
-    # peel a time off either end; what is left is the day.
     words = cleaned.split()
-    # A clock time first, wherever it is; only then a part of the day by
-    # itself ("8am this morning" is eight, not "morning" on a day "8am").
-    for loose in (False, True):
-        for size in (2, 1):
-            for at_end in (True, False):
-                if len(words) < size:
-                    continue
-                piece = " ".join(words[-size:] if at_end else words[:size])
-                at = _clock(piece)
-                if at is None or (piece in _PART_OF_DAY) != loose:
-                    continue
-                left = words[:-size] if at_end else words[size:]
-                rest = " ".join(left)
-                hourless = loose  # "evening": no hour was said
-                if loose and (hour := re.fullmatch(r"\d{1,2}", rest)):
-                    # "8 in the evening" is eight o'clock, not the 8th.
-                    if not 1 <= int(hour[0]) <= 12:
-                        continue
-                    late = piece != "morning" and not (piece == "night" and int(hour[0]) == 12)
-                    at, rest, hourless = time(int(hour[0]) % 12 + (12 if late else 0)), "", False
-                elif not loose and (parts := [w for w in left if w in _PART_OF_DAY]):
-                    # "Last night 11pm": the part of the day only settles
-                    # which half of the clock a bare hour is in.
-                    if (
-                        at.hour < 12
-                        and parts[0] != "morning"
-                        and not re.search(r"[ap]\.?m", piece)
-                    ):
-                        at = at.replace(hour=at.hour + 12)
-                    rest = " ".join(w for w in left if w not in _PART_OF_DAY)
-                on = day(rest, said, "back") if rest else said.today
-                found = datetime.combine(on, at, tzinfo=said.now.tzinfo)
-                if found > said.now:
-                    # Still to come. "This evening", said at six, is now;
-                    # a clock time with no day ("the cab was at 11pm",
-                    # said in the morning) was yesterday's. A day and a
-                    # time both said are taken as said.
-                    if hourless and on == said.today:
-                        return said.now
-                    if not rest:
-                        found -= timedelta(days=1)
-                return found
+    zone = said.now.tzinfo
+    # A clock time, at either end: "yesterday 8:30 pm", "8pm last friday".
+    # A part of the day beside it only settles which half of the clock a
+    # bare hour is in ("last night 11:30").
+    for size in (2, 1):
+        for at_end in (True, False):
+            if len(words) < size:
+                continue
+            piece = " ".join(words[-size:] if at_end else words[:size])
+            at = _clock(piece)
+            if at is None or piece in _PART_OF_DAY:
+                continue
+            left = words[:-size] if at_end else words[size:]
+            part = next((w for w in left if w in _PART_OF_DAY), None)
+            if part and part != "morning" and at.hour < 12 and not re.search(r"[ap]\.?m", piece):
+                at = at.replace(hour=at.hour + 12)
+            rest = " ".join(w for w in left if w not in _PART_OF_DAY)
+            on = day(rest, said, "back") if rest else said.today
+            return _not_ahead(datetime.combine(on, at, tzinfo=zone), rest, False, said)
+    # A part of the day, anywhere, with or without a bare hour beside it:
+    # "yesterday evening", "8 in the evening", "last friday evening 7".
+    where = next((i for i, w in enumerate(words) if w in _PART_OF_DAY), None)
+    if where is not None:
+        part, left = words[where], words[:where] + words[where + 1 :]
+        at, hourless = _PART_OF_DAY[part], True
+        for beside in (where - 1, where):  # the word before it, then the one after
+            if 0 <= beside < len(left) and re.fullmatch(r"\d{1,2}", left[beside]):
+                hour = int(left[beside])
+                if 1 <= hour <= 12:
+                    late = part != "morning" and not (part == "night" and hour == 12)
+                    at, hourless = time(hour % 12 + (12 if late else 0)), False
+                    left = left[:beside] + left[beside + 1 :]
+                    break
+        rest = " ".join(left)
+        on = day(rest, said, "back") if rest else said.today
+        return _not_ahead(datetime.combine(on, at, tzinfo=zone), rest, hourless, said)
     on = day(text, said, "back")
     if on == said.today:
         return said.now
-    return datetime.combine(on, _MIDDAY, tzinfo=said.now.tzinfo)
+    return datetime.combine(on, _MIDDAY, tzinfo=zone)
 
 
 # ---------------------------------------------------------------------------

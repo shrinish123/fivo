@@ -126,7 +126,9 @@ def test_years_the_user_said() -> None:
     assert dates.years_in([]) == frozenset()
 
 
-@pytest.mark.parametrize("words", ["31 feb", "30 february", "31 nov", "2026-13-01", "32", "0"])
+@pytest.mark.parametrize(
+    "words", ["31 feb", "30 february", "31 nov", "2026-13-01", "32", "0", "0 december", "dec 0"]
+)
 def test_a_date_that_does_not_exist_is_refused(words: str) -> None:
     with pytest.raises(DateError):
         dates.day(words, TRUSTED, "back")
@@ -265,7 +267,12 @@ def test_a_spread_starts_in_the_month_nearest_its_purchase(
         ("10 dec to 20 dec", D(2026, 12, 10), D(2026, 12, 20)),
         ("1 to 20 december", D(2026, 12, 1), D(2026, 12, 20)),
         ("between 5 and 10", D(2026, 12, 5), D(2026, 12, 10)),
-        ("15 to 5 november", D(2026, 11, 5), D(2026, 11, 15)),
+        ("15 to 5 november", D(2026, 10, 15), D(2026, 11, 5)),
+        # A bare first day is the latest such day before the end.
+        ("25th to today", D(2026, 11, 25), D(2026, 12, 12)),
+        ("from the 25th till date", D(2026, 11, 25), D(2026, 12, 12)),
+        ("20th to yesterday", D(2026, 11, 20), D(2026, 12, 11)),
+        ("28 to 3 jan", D(2025, 12, 28), D(2026, 1, 3)),
         # Words measured from today keep meaning that inside a range.
         ("day before yesterday and yesterday", D(2026, 12, 10), D(2026, 12, 11)),
         ("3 days ago to yesterday", D(2026, 12, 9), D(2026, 12, 11)),
@@ -383,6 +390,14 @@ def at(year: int, month: int, day: int, hour: int, minute: int = 0) -> datetime:
         ("8am this morning", at(2026, 12, 12, 8)),
         ("yesterday evening 7pm", at(2026, 12, 11, 19)),
         ("yesterday evening 7:30", at(2026, 12, 11, 19, 30)),
+        # A day, a bare hour and a part of the day, in any order.
+        ("yesterday at 8 in the evening", at(2026, 12, 11, 20)),
+        ("last night at 11", at(2026, 12, 11, 23)),
+        ("yesterday 10 in the morning", at(2026, 12, 11, 10)),
+        ("last friday evening 7", at(2026, 12, 11, 19)),
+        ("last evening", at(2026, 12, 11, 19)),
+        ("yesterday late night", at(2026, 12, 11, 21)),
+        ("the 5th of this month at 8pm", at(2026, 12, 5, 20)),
         ("today 11pm", at(2026, 12, 12, 23)),
         # An hour with a part of the day is an hour, not a day of the month.
         ("7 this morning", at(2026, 12, 12, 7)),
@@ -427,6 +442,25 @@ def test_a_part_of_the_day_is_never_put_on_yesterday() -> None:
     assert dates.moment("tonight", six) == six.now
 
 
+def test_a_bare_day_that_is_today_with_a_time_still_to_come_is_the_one_before() -> None:
+    """ "Dinner 800, sunday 8pm", said on Sunday afternoon, was last Sunday."""
+    sunday = Said(datetime(2026, 12, 13, 15, 0, tzinfo=INDIA), frozenset())
+    assert dates.moment("sunday 8pm", sunday) == at(2026, 12, 6, 20)
+    assert dates.moment("the 13th 8pm", sunday) == at(2026, 11, 13, 20)
+    assert dates.moment("sunday 2pm", sunday) == at(2026, 12, 13, 14)
+    assert dates.moment("today 8pm", sunday) == at(2026, 12, 13, 20)
+
+
+def test_only_the_exact_dates_code_resolved_before_are_taken_back() -> None:
+    """A draft's own date may be passed back; its year alone opens nothing."""
+    drafted = Said(NOW, frozenset(), frozenset({"2027-01-01", "2027-01"}))
+    assert dates.month("2027-01", drafted) == D(2027, 1, 1)
+    assert dates.day("2027-01-01", drafted, "forward") == D(2027, 1, 1)
+    for other in ("2027-02", "2027-01-02", "january 2027"):
+        with pytest.raises(dates.YearNotSaidError):
+            dates.month(other, drafted)
+
+
 def test_a_range_does_not_depend_on_the_day_it_is_asked() -> None:
     for asked_on in (on(2026, 12, 12), on(2026, 12, 20)):
         assert dates.period("1st nov to 15th", asked_on) == (D(2026, 11, 1), D(2026, 11, 15))
@@ -438,6 +472,10 @@ def test_a_period_with_only_an_end() -> None:
     assert dates.open_period("until last month", SAID) == (None, D(2026, 11, 30))
     assert dates.open_period("up to yesterday", SAID) == (None, D(2026, 12, 11))
     assert dates.open_period("this month", SAID) == (D(2026, 12, 1), D(2026, 12, 12))
+    # A date later this month or year is this year's, not last year's.
+    assert dates.open_period("till 31 dec", SAID) == (None, D(2026, 12, 31))
+    assert dates.open_period("until 20 dec", SAID) == (None, D(2026, 12, 20))
+    assert dates.open_period("till the 20th", SAID) == (None, D(2026, 12, 20))
     with pytest.raises(DateError):
         dates.open_period("till whenever", SAID)
 
@@ -448,6 +486,9 @@ def test_a_day_standing_for_a_spreads_month_stays_near_the_purchase() -> None:
     assert dates.month("1 jan", SAID, near=D(2026, 12, 11)) == D(2027, 1, 1)
     assert dates.month("jan 1", SAID, near=D(2026, 2, 10)) == D(2026, 1, 1)
     assert dates.month("15 june", SAID, near=D(2026, 12, 11)) == D(2026, 6, 1)
+    # Words measured from today stay measured from today.
+    assert dates.month("today", SAID, near=D(2026, 11, 5)) == D(2026, 12, 1)
+    assert dates.month("next month", SAID, near=D(2026, 11, 5)) == D(2027, 1, 1)
 
 
 def test_a_year_that_was_not_said_is_its_own_error() -> None:
@@ -513,6 +554,19 @@ def test_last_year_is_a_year_the_user_named() -> None:
             {"3 march 2025": (D(2025, 3, 3), D(2025, 3, 3))},
         ),
         ("from 5 nov i was away", {"from 5 nov": (D(2026, 11, 5), D(2026, 12, 12))}),
+        ("everything till yesterday", {"till yesterday": (None, D(2026, 12, 11))}),
+        # An amount just before the phrase is not part of it; a count is.
+        (
+            "add chai 20 day before yesterday",
+            {"day before yesterday": (D(2026, 12, 10), D(2026, 12, 10))},
+        ),
+        (
+            "lunch 200 day before yesterday",
+            {"day before yesterday": (D(2026, 12, 10), D(2026, 12, 10))},
+        ),
+        ("paid 300 for it 3 days ago", {"3 days ago": (D(2026, 12, 9), D(2026, 12, 9))}),
+        # A number no calendar has is skipped, never an error.
+        ("why does food show 0 in december?", {"december": (D(2026, 12, 1), D(2026, 12, 12))}),
         # Numbers joined by a range word are amounts, not days.
         ("haan, 20 and 15 ki do chai", {}),
         ("yes, got 500 from 5 friends", {}),
