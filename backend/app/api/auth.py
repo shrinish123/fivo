@@ -22,7 +22,7 @@ class GoogleSignInRequest(BaseModel):
     @field_validator("timezone")
     @classmethod
     def _unknown_zone_is_no_zone(cls, v: str | None) -> str | None:
-        return v if v and local_time.is_known(v) else None
+        return local_time.device_zone(v)
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
