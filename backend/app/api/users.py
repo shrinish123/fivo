@@ -40,6 +40,9 @@ async def update_me(
             raise ConflictError("That number is already linked to another Fivo account")
     for field, value in update_data.items():
         setattr(user, field, value)
+    if update_data.get("timezone"):
+        # Chosen by hand: no device changes it after this, UTC included.
+        user.timezone_set = True
     await session.flush()
     # Refresh inside the active greenlet so model_validate doesn't trigger an
     # implicit lazy-load after the session context closes.

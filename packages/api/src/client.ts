@@ -124,6 +124,7 @@ import {
   type StreakResponse,
   type CallStatsResponse,
 } from "./schemas/voice-call";
+import { deviceTimezone } from "./device";
 import { clearTokens, getAccessToken, setTokens } from "./tokens";
 
 // All auth + refresh-on-expiry lives in http.ts — one axios instance with
@@ -172,16 +173,6 @@ function request<S extends z.ZodTypeAny | undefined = undefined>(
 }
 
 // === Auth ===
-
-/** The device's timezone (e.g. "Asia/Kolkata"). A new account counts its
- * days and months in it. */
-function deviceTimezone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export async function signup(input: UserCreate): Promise<TokenResponse> {
   const data = await request("/auth/signup", {
