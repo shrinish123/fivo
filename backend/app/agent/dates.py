@@ -168,6 +168,15 @@ def _real(year: int, month: int, day: int, text: str) -> date:
         ) from None
 
 
+def _within_reach(found: date, said: Said, text: str) -> date:
+    """A counted phrase ("3 weeks ago", "in 2 months") may cross into the
+    year before or after. Further than that it is a way of naming a year
+    ("999 weeks ago"), and that year must be one the user said."""
+    if abs(found.year - said.today.year) > 1:
+        _year_said(said, found.year, text)
+    return found
+
+
 def _year_said(said: Said, year: int, text: str) -> None:
     """A year is taken from the user, never from the model."""
     if said.years is None or year in said.years:
@@ -355,9 +364,9 @@ def _try_day(text: str, said: Said, direction: Direction, starts: Starts = None)
         away = timedelta(days=1 if text == "kal" else 2)
         return today - away if direction == "back" else today + away
     if m := _AGO.fullmatch(text):
-        return _shift(today, -_count(m[1]), m[2])
+        return _within_reach(_shift(today, -_count(m[1]), m[2]), said, text)
     if m := _AHEAD.fullmatch(text):
-        return _shift(today, _count(m[1] or m[3]), m[2] or m[4])
+        return _within_reach(_shift(today, _count(m[1] or m[3]), m[2] or m[4]), said, text)
     if m := _WEEKDAY_OF_WEEK.fullmatch(text):
         monday = today - timedelta(days=today.weekday())
         weeks = -1 if m[2] in ("last", "past", "previous") else 0 if m[2] == "this" else 1
@@ -459,9 +468,9 @@ def _try_month(
     if text in ("next month", "coming month"):
         return _add_months(this, 1)
     if m := _MONTHS_AGO.fullmatch(text):
-        return _add_months(this, -_count(m[1]))
+        return _within_reach(_add_months(this, -_count(m[1])), said, text)
     if m := _MONTHS_AHEAD.fullmatch(text):
-        return _add_months(this, _count(m[1] or m[2]))
+        return _within_reach(_add_months(this, _count(m[1] or m[2])), said, text)
     if m := _MONTH_OF_YEAR.fullmatch(text):
         offset = -1 if m[2] in ("last", "past", "previous") else 0 if m[2] == "this" else 1
         _year_said(said, this.year + offset, text)
@@ -562,7 +571,9 @@ def _whole(text: str, said: Said, direction: Direction = "back") -> tuple[date, 
     monday = today - timedelta(days=today.weekday())
     if text in ("this week", "week"):
         return monday, today
-    if text in ("last week", "previous week", "past week"):
+    if text in ("past week", "past month", "past year"):  # up to today
+        return _shift(today, -1, text.split()[1]) + timedelta(days=1), today
+    if text in ("last week", "previous week"):
         return monday - timedelta(days=7), monday - timedelta(days=1)
     # A weekend is the Saturday and Sunday of a Monday-to-Sunday week.
     # "This weekend", asked before Saturday, is the one just gone: a
@@ -576,14 +587,15 @@ def _whole(text: str, said: Said, direction: Direction = "back") -> tuple[date, 
         return monday - timedelta(days=2), monday - timedelta(days=1)
     if text in ("this year", "year"):
         return date(today.year, 1, 1), today
-    if text in ("last year", "previous year", "past year"):
+    if text in ("last year", "previous year"):
         return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)
     # "Last month" alone is the calendar month, further down; with a count
     # ("last 3 months") it is that long up to today.
     if (m := _ROLLING.fullmatch(text)) and not (m[1] is None and m[2] == "month"):
         if m[1] is None and m[2] == "day":  # "previous day"
             return today - timedelta(days=1), today - timedelta(days=1)
-        return _shift(today, -_count(m[1]), m[2]) + timedelta(days=1), today
+        since = _within_reach(_shift(today, -_count(m[1]), m[2]), said, text)
+        return since + timedelta(days=1), today
     if m := _YEAR_ONLY.fullmatch(text):
         year = int(m[1])
         if year != today.year:
@@ -843,9 +855,7 @@ def _iso_moment(raw: str, said: Said) -> datetime | None:
     _try_day(parsed.date().isoformat(), said, "back")
     _try_day(local.date().isoformat(), said, "back")
     if said.years is not None and local > said.now:
-        raise DateError(
-            f"'{raw}' hasn't happened yet. Pass the user's words for when it happened."
-        )
+        raise DateError(_NOT_YET.format(raw))
     return local
 
 
@@ -871,14 +881,28 @@ def _not_ahead(found: datetime, rest: str, hourless: bool, said: Said) -> dateti
         return found - timedelta(days=1)
     if rest in ("today", "aaj"):
         return found
-    try:
-        yesterday = Said(said.now - timedelta(days=1), said.years, said.known)
-        before = day(rest, yesterday, "back")
-    except DateError:
-        return found
+    if found.date() != said.today:
+        raise DateError(_NOT_YET.format(rest))  # "tomorrow 8pm": a day still to come
+    yesterday = Said(said.now - timedelta(days=1), said.years, said.known)
+    before = day(rest, yesterday, "back")
     if before < found.date():
         return datetime.combine(before, found.timetz())
-    return found
+    # No earlier day by these words ("end of the month 8pm", on its last
+    # day): it is still to come.
+    raise DateError(_NOT_YET.format(rest))
+
+
+_NOT_YET = "'{}' hasn't happened yet. Pass the user's words for when it happened."
+
+
+def hour_in(hour: int, part: str) -> int:
+    """A bare hour on the 24-hour clock, by the part of the day said with it."""
+    return _hour_in(hour, part)
+
+
+def nominal_hour(part: str) -> int:
+    """The hour a part of the day stands for when none is said."""
+    return _PART_OF_DAY[part].hour
 
 
 def _hour_in(hour: int, part: str) -> int:
@@ -971,6 +995,8 @@ def moment(text: str, said: Said) -> datetime:
     on = day(text, said, "back")
     if on == said.today:
         return said.now
+    if on > said.today:
+        raise DateError(_NOT_YET.format(text))
     return datetime.combine(on, _MIDDAY, tzinfo=zone)
 
 

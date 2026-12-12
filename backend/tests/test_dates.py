@@ -491,6 +491,32 @@ def test_periods_that_are_refused_rather_than_guessed(words: str) -> None:
         dates.period(words, SAID)
 
 
+def test_the_past_week_runs_up_to_today() -> None:
+    """ "In the past week" is the last seven days, not last calendar week."""
+    assert dates.period("in the past week", SAID) == (D(2026, 12, 6), D(2026, 12, 12))
+    assert dates.period("past week", SAID) == dates.period("past 1 week", SAID)
+    assert dates.period("past month", SAID) == (D(2026, 11, 13), D(2026, 12, 12))
+    assert dates.period("past year", SAID) == (D(2025, 12, 13), D(2026, 12, 12))
+    assert dates.period("last week", SAID) == (D(2026, 11, 30), D(2026, 12, 6))
+
+
+@pytest.mark.parametrize(
+    "words", ["tomorrow", "tomorrow morning", "tomorrow 8pm", "in 3 days 8pm", "next friday"]
+)
+def test_what_has_not_happened_yet_is_refused_not_moved(words: str) -> None:
+    """ "Tomorrow 8pm" was saved on today."""
+    with pytest.raises(DateError, match="hasn't happened yet"):
+        dates.moment(words, SAID)
+
+
+def test_counting_cannot_name_a_far_year() -> None:
+    for words in ("999 weeks ago", "5 years ago", "36 months ago"):
+        with pytest.raises(dates.YearNotSaidError):
+            dates.day(words, SAID, "back")
+    assert dates.day("400 days ago", SAID, "back") == D(2025, 11, 7)  # the year before: in reach
+    assert dates.day("5 years ago", Said(NOW, frozenset({2021})), "back") == D(2021, 12, 12)
+
+
 def test_a_month_is_a_name_not_a_number() -> None:
     for words in ("11", "6", "06", "1"):
         with pytest.raises(DateError, match="not a month"):

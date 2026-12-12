@@ -235,9 +235,12 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
         r"\bin\s*$|\bin (?=\s|$)", " ", re.sub(r"\bthe\b", " ", day)
     )  # "5 in the [evening]"
     said_a_time = named_a_part or re.search(r"\bat\b", words.lower()) is not None
-    day = " ".join(day.split()) or ("today" if named_a_part else "")
-    if said_a_time and re.fullmatch(r"\d{1,2}", day):
-        day = "today"  # "by 5 in the evening": five o'clock, not the 5th
+    day = " ".join(day.split())
+    if (not day and named_a_part) or (said_a_time and re.fullmatch(r"\d{1,2}", day)):
+        # "By morning", "by 5 in the evening", "at 10": a time, not the
+        # 5th or the 10th. Today, unless that time has gone: a promise
+        # made in the evening for "the morning" is tomorrow's.
+        day = "today" if _still_to_come(words.lower(), day, _said(info).now) else "tomorrow"
     if not day:
         return None
     try:
@@ -250,6 +253,20 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
         return None
     _note(info, words, dates.spoken(found), (found, found), None)
     return found.isoformat()
+
+
+def _still_to_come(words: str, hour: str, now: datetime) -> bool:
+    """Whether the time a pay-by phrase names is still ahead today."""
+    if re.search(r"\btonight\b|\bthis (?:morning|afternoon|evening|night)\b", words):
+        return True  # today, said outright
+    part = re.search(r"\b(morning|afternoon|evening|night)\b", words)
+    if not hour:
+        hours = [dates.nominal_hour(part[1])] if part else []
+    elif part:
+        hours = [dates.hour_in(int(hour), part[1])]
+    else:
+        hours = [int(hour) % 12, int(hour) % 12 + 12]  # "at 10": morning or night
+    return any(h > now.hour for h in hours)
 
 
 def _a_month_to_resolve_later(value: Any, info: ValidationInfo) -> Any:

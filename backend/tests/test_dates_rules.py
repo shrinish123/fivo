@@ -73,6 +73,38 @@ PAST_DAYS = [
     "kal",
     "parso",
 ]
+# Days to come, or today.
+COMING_DAYS = [
+    "today",
+    "tomorrow",
+    "day after tomorrow",
+    "in 3 days",
+    "in 2 weeks",
+    "friday",
+    "sunday",
+    "next friday",
+    "next monday",
+    "this monday",
+    "this friday",
+    "the 1st",
+    "the 5th",
+    "the 13th",
+    "the 31st",
+    "5 dec",
+    "1 jan",
+    "29 feb",
+    "next month",
+    "december",
+    "january",
+    "this january",
+    "this december",
+    "start of next month",
+    "end of the month",
+    "kal",
+    "parso",
+]
+
+
 # Today, said outright: a time later today is then taken as said.
 TODAY = ["today", "tonight", "this morning", "this afternoon", "this evening"]
 TIMES = [
@@ -116,7 +148,10 @@ def _joined(day: str, clock: str) -> list[str]:
 def test_something_that_happened_is_never_still_to_come(now: datetime) -> None:
     said = Said(now, frozenset())
     ahead = []
-    for day, clock in itertools.product(PAST_DAYS, TIMES):
+    # Days to come are refused, never quietly moved: "tomorrow 8pm" is not
+    # an expense, and must not be saved on today.
+    days = PAST_DAYS + [d for d in COMING_DAYS if d != "today"]
+    for day, clock in itertools.product(days, TIMES):
         for words in _joined(day, clock):
             try:
                 found = dates.moment(words, said)
@@ -140,38 +175,6 @@ def test_today_said_outright_stays_today(now: datetime) -> None:
                 continue
             # "Tonight at 1" is after midnight, so the day before or today.
             assert now.date() - timedelta(days=1) <= found.date() <= now.date(), (words, found)
-
-
-# Days to come, or today.
-COMING_DAYS = [
-    "today",
-    "tomorrow",
-    "day after tomorrow",
-    "in 3 days",
-    "in 2 weeks",
-    "friday",
-    "sunday",
-    "next friday",
-    "next monday",
-    "this monday",
-    "this friday",
-    "the 1st",
-    "the 5th",
-    "the 13th",
-    "the 31st",
-    "5 dec",
-    "1 jan",
-    "29 feb",
-    "next month",
-    "december",
-    "january",
-    "this january",
-    "this december",
-    "start of next month",
-    "end of the month",
-    "kal",
-    "parso",
-]
 
 
 @pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
@@ -280,6 +283,68 @@ def test_a_period_runs_forward_and_never_starts_after_today(now: datetime) -> No
         except DateError:
             continue
         assert first is None or first <= last, words
+
+
+COUNTS = [1, 2, 3, 10, 18, 36, 100, 400, 999]
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_counting_cannot_reach_a_year_the_user_did_not_say(now: datetime) -> None:
+    """ "999 weeks ago" names a year as surely as "2007" does. A count may
+    cross into the year before or after, no further."""
+    said = Said(now, frozenset())
+    year = now.year
+    for count, unit in itertools.product(COUNTS, ("day", "week", "month", "year")):
+        for words, read in (
+            (f"{count} {unit}s ago", lambda w: [dates.day(w, said, "back")]),
+            (f"in {count} {unit}s", lambda w: [dates.day(w, said, "forward")]),
+            (f"last {count} {unit}s", lambda w: list(dates.period(w, said))),
+            (f"{count} {unit}s ago 8pm", lambda w: [dates.moment(w, said).date()]),
+            (f"{count} months ago", lambda w: [dates.month(w, said)]),
+            (f"in {count} months", lambda w: [dates.month(w, said, "forward")]),
+        ):
+            try:
+                found = read(words)
+            except DateError:
+                continue
+            assert all(abs(d.year - year) <= 1 for d in found), (words, found)
+
+
+PROMISES = [
+    "today",
+    "tonight",
+    "this evening",
+    "tomorrow",
+    "tomorrow morning",
+    "by morning",
+    "in the morning",
+    "by evening",
+    "by 10 in the morning",
+    "by 5 in the evening",
+    "at 10",
+    "at 5",
+    "by friday",
+    "friday 5pm",
+    "before the 20th",
+    "the 1st",
+    "within 3 days",
+    "this monday",
+    "next week",
+    "after salary",
+    "by 8 at night",
+]
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_a_promise_is_never_for_a_day_already_gone(now: datetime) -> None:
+    from app.agent.tools import calls, when
+
+    for words in PROMISES:
+        args = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        if args.pay_by is not None:
+            assert date.fromisoformat(args.pay_by) >= now.date(), (words, args.pay_by)
 
 
 WORDS = [

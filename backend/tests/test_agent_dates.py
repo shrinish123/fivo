@@ -474,6 +474,20 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
             {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
         )
         assert hour.pay_by == "2026-12-12", words
+    # On an evening call, "by morning" is tomorrow's morning.
+    evening = datetime(2026, 12, 14, 20, 0, tzinfo=UTC)
+    for words, day in (
+        ("by morning", "2026-12-15"),
+        ("by 10 in the morning", "2026-12-15"),
+        ("at 10", "2026-12-14"),  # ten tonight is still to come
+        ("at 7", "2026-12-15"),
+        ("tonight", "2026-12-14"),
+        ("by evening", "2026-12-15"),
+    ):
+        later = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(evening, [])
+        )
+        assert later.pay_by == day, words
     # Not a single day: the promise is still recorded, without one.
     for words in ("next week", "after salary", "soon"):
         loose = calls.RecordPromiseArgs.model_validate(
