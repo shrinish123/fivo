@@ -65,8 +65,7 @@ TARGETS = {
             # Haiku 5.5 rejects non-default sampling parameters.
             no_temperature=True,
             extra={"thinking": {"type": "disabled"}},
-            daily_budget_usd=1.0,
-            note="Free credit ($83.86) ends 10 Dec 2026; after that paid, capped at $1 a day",
+            note="Paid from the plan's monthly API credit; no daily cap of our own",
         ),
         Target(
             "groq/gpt-oss-120b",
