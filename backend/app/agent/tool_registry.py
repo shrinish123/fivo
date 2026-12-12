@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
@@ -554,21 +555,31 @@ register(
 _DRAFT_DATES = ("occurred_at", "start_month", "start_date")
 
 
-def _draft_dates(payload: Any, found: set[str]) -> None:
+def _draft_dates(payload: Any, zone: ZoneInfo, found: set[str]) -> None:
     if isinstance(payload, dict):
         for key, value in payload.items():
-            if key in _DRAFT_DATES and (
-                day := re.match(r"(?:19|20)\d{2}-\d{2}-\d{2}", str(value))
-            ):
-                found.update((day[0], day[0][:7]))
+            if key in _DRAFT_DATES and re.match(r"(?:19|20)\d{2}-\d{2}-\d{2}", str(value)):
+                day = str(value)[:10]
+                if len(str(value)) > 10:
+                    # A moment is stored in UTC; its day is the user's own
+                    # (01:00 in India is the evening before in UTC).
+                    try:
+                        moment = datetime.fromisoformat(str(value))
+                    except ValueError:
+                        continue
+                    if moment.tzinfo is not None:
+                        day = moment.astimezone(zone).date().isoformat()
+                found.update((day, day[:7]))
             elif key != "schedule":
-                _draft_dates(value, found)
+                _draft_dates(value, zone, found)
     elif isinstance(payload, list):
         for item in payload:
-            _draft_dates(item, found)
+            _draft_dates(item, zone, found)
 
 
-async def _dates_in_drafts(session: AsyncSession, session_id: uuid.UUID) -> frozenset[str]:
+async def _dates_in_drafts(
+    session: AsyncSession, session_id: uuid.UUID, zone: ZoneInfo
+) -> frozenset[str]:
     """The dates this conversation's drafts are about, as the ISO day and
     the ISO month the tools print. Only these exact dates, not their
     years: a year alone would let the model pick any day in it."""
@@ -581,7 +592,7 @@ async def _dates_in_drafts(session: AsyncSession, session_id: uuid.UUID) -> froz
     ).scalars()
     found: set[str] = set()
     for payload in payloads:
-        _draft_dates(payload, found)
+        _draft_dates(payload, zone, found)
     return frozenset(found)
 
 
@@ -644,7 +655,9 @@ async def dispatch(
             # resolved by code, and the tools print it back ("spread_from:
             # 2027-01" on a call's read-back). Copying it into a corrected
             # draft isn't the model picking a year.
-            drafted = await _dates_in_drafts(session, session_id)
+            drafted = await _dates_in_drafts(
+                session, session_id, await local_time.tz_of(session, user_id)
+            )
             if not drafted:
                 raise
             dates_said = when.context(dates_said["said"].now, said, drafted)

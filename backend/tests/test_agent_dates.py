@@ -205,6 +205,22 @@ async def test_the_model_cannot_pick_a_year(auth_client) -> None:
         assert "year the user didn't say" in refused["error"]
         assert "items.0" in refused["error"]
 
+    # A year in words is the same thing, and so is flagged or refused.
+    refused = await _tool(
+        user,
+        "propose_create_transaction",
+        {"items": [{**item, "spread_from": "june next year"}]},
+        [asked],
+    )
+    assert refused["ok"] is False and "year the user didn't say" in refused["error"]
+    reworded = await _tool(
+        user,
+        "propose_create_transaction",
+        {"items": [{**item, "spread_from": "next june"}]},
+        [asked],
+    )
+    assert "'from june' = " in reworded["dates"][0]["but_the_user_said"]
+
     # The user's own word: the June nearest the purchase, the same every time.
     drafted = await _tool(
         user, "propose_create_transaction", {"items": [{**item, "spread_from": "june"}]}, [asked]
@@ -439,6 +455,19 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
             {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
         )
         assert kept.pay_by == day, words
+    # A time of day is dropped; a part of the day alone is today.
+    for words, day in (
+        ("tonight", "2026-12-12"),
+        ("this evening", "2026-12-12"),
+        ("by evening", "2026-12-12"),
+        ("friday 5pm", "2026-12-18"),
+        ("tomorrow by 5pm", "2026-12-13"),
+        ("the 20th at 10:30", "2026-12-20"),
+    ):
+        kept = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        assert kept.pay_by == day, words
     # Not a single day: the promise is still recorded, without one.
     for words in ("next week", "after salary", "soon"):
         loose = calls.RecordPromiseArgs.model_validate(
@@ -469,6 +498,38 @@ def test_a_pay_by_date_the_model_worked_out_is_sent_back_not_dropped() -> None:
         {"which": 1, "intent": "will_pay", "pay_by": "tomorrow"}, context=ctx
     )
     assert when.resolved(ctx) == [{"said": "tomorrow", "means": "Sun 13 Dec 2026"}]
+
+
+def test_a_drafts_day_is_the_users_own_day() -> None:
+    """A draft stored at 19:30 UTC is the next day in India; that is the
+    day its card shows and the one that may be passed back."""
+    from zoneinfo import ZoneInfo
+
+    from app.agent.tool_registry import _draft_dates
+
+    found: set[str] = set()
+    payload = {
+        "occurred_at": "2026-11-03T19:30:00+00:00",
+        "distribution": {
+            "start_month": "2027-01-01",
+            "schedule": [{"period_start": "2027-02-01"}, {"period_start": "2027-03-01"}],
+        },
+    }
+    _draft_dates(payload, ZoneInfo("Asia/Kolkata"), found)
+    assert found == {"2026-11-04", "2026-11", "2027-01-01", "2027-01"}
+
+
+@pytest.mark.asyncio
+async def test_an_export_given_the_wrong_kind_of_date_says_so(auth_client) -> None:
+    """Passing a period for a pdf used to be ignored, while the result
+    still said what the period meant."""
+    _, user = auth_client
+    pdf = await _tool(user, "prepare_export", {"format": "pdf", "period": "last month"}, ["pdf"])
+    assert pdf["ok"] is False and "Pass month" in pdf["error"]
+    csv = await _tool(user, "prepare_export", {"format": "csv", "month": "last month"}, ["csv"])
+    assert csv["ok"] is False and "Pass period" in csv["error"]
+    assert (await _tool(user, "prepare_export", {"format": "pdf", "month": "last month"}))["ok"]
+    assert (await _tool(user, "prepare_export", {"format": "csv", "period": "last month"}))["ok"]
 
 
 def test_a_budget_or_rule_from_a_day_this_month_starts_this_month() -> None:

@@ -211,10 +211,10 @@ def years_in(lines: Iterable[str], today: date | None = None) -> frozenset[int]:
 # ---------------------------------------------------------------------------
 
 _ISO_DAY = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
-_AGO = re.compile(rf"({_COUNT})? ?(day|week|month|year)s? (?:ago|back|before|earlier)")
+_AGO = re.compile(rf"({_COUNT})? ?(day|week|month|year)s? (?:ago|back)")
 _AHEAD = re.compile(
     rf"in ({_COUNT}) (day|week|month|year)s?|"
-    rf"({_COUNT}) (day|week|month|year)s? (?:from now|from today|later)"
+    rf"({_COUNT}) (day|week|month|year)s? (?:from now|from today)"
 )
 _WEEKDAY_DAY = re.compile(rf"(?:({_BEFORE}|this|{_AFTER}) )?({_WEEKDAY})")
 _WEEKDAY_OF_WEEK = re.compile(rf"({_WEEKDAY}) ({_BEFORE}|this|{_AFTER}) week")
@@ -351,6 +351,7 @@ def _try_day(text: str, said: Said, direction: Direction, starts: Starts = None)
         return _month_end(today)
     if m := _DAY_MONTH_OF_YEAR.fullmatch(text):
         offset = -1 if m[5] in ("last", "past", "previous") else 0 if m[5] == "this" else 1
+        _year_said(said, today.year + offset, text)
         return _real(today.year + offset, _month_number(m[2] or m[3]), int(m[1] or m[4]), text)
     match = _DAY_MONTH.fullmatch(text)
     swapped = _MONTH_DAY.fullmatch(text)
@@ -406,8 +407,8 @@ def day(
 # ---------------------------------------------------------------------------
 
 _ISO_MONTH = re.compile(r"(\d{4})-(\d{1,2})")
-_MONTHS_AGO = re.compile(rf"({_COUNT})? ?months? (?:ago|back|before|earlier)")
-_MONTHS_AHEAD = re.compile(rf"in ({_COUNT}) months?|({_COUNT}) months? (?:from now|later)")
+_MONTHS_AGO = re.compile(rf"({_COUNT})? ?months? (?:ago|back)")
+_MONTHS_AHEAD = re.compile(rf"in ({_COUNT}) months?|({_COUNT}) months? from now")
 _NAMED_MONTH = re.compile(rf"(?:({_BEFORE}|this|{_AFTER}) )?({_MONTH})(?: (\d{{4}}))?")
 _MONTH_OF_YEAR = re.compile(rf"({_MONTH}) ({_BEFORE}|this|{_AFTER}) year")
 
@@ -436,6 +437,7 @@ def _try_month(
         return _add_months(this, _count(m[1] or m[2]))
     if m := _MONTH_OF_YEAR.fullmatch(text):
         offset = -1 if m[2] in ("last", "past", "previous") else 0 if m[2] == "this" else 1
+        _year_said(said, this.year + offset, text)
         return date(this.year + offset, _month_number(m[1]), 1)
     if m := _NAMED_MONTH.fullmatch(text):
         modifier, named, its_year = m[1], _month_number(m[2]), m[3]
@@ -683,6 +685,7 @@ _ALONE = frozenset(
 )
 
 
+_BREAK = "\u2016"  # a word no phrase contains
 _JOINING = frozenset(["to", "till", "until", "through", "and", "-", "from", "since", "between"])
 
 
@@ -693,6 +696,11 @@ def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date | None, date
     # Punctuation ends a phrase ("...the day before yesterday?"), except
     # inside a time or a date ("8:30", "3/12/25").
     plain = re.sub(r"[?!;()\"“”]|[.:](?=\s|$)", " ", line.lower())
+    # "Paid 15 in october": the 15 is an amount. "In" and "for" end a
+    # phrase here (except "in 3 days"), where elsewhere they are dropped.
+    plain = re.sub(
+        rf"\b(?:for|in(?! (?:{_COUNT}) (?:day|week|month|year)))\b", f" {_BREAK} ", plain
+    )
     words = _clean(_UP_TO_NOW.sub(" to today", plain)).split()
     mine = Said(said.now, years_in([line], said.today))
 
@@ -704,6 +712,10 @@ def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date | None, date
             # "20 and 15 ki chai", "500 from 5 friends": numbers joined by
             # a range word are amounts unless a date word is with them.
             if all(w.isdigit() or w in _JOINING for w in piece):
+                continue
+            # "This month and last month" is two periods, not a range
+            # from one to the other; "between 1 and 15 nov" is a range.
+            if "and" in piece and piece[0] != "between":
                 continue
             try:
                 return size, open_period(" ".join(piece), mine)
@@ -734,7 +746,7 @@ def phrases_in(line: str, said: Said) -> list[tuple[str, tuple[date | None, date
 # ---------------------------------------------------------------------------
 
 _CLOCK = re.compile(r"(\d{1,2})(?:([:.])(\d{2}))? ?(am|pm|a\.m\.|p\.m\.)?")
-_TIME_AGO = re.compile(rf"({_COUNT})? ?(hour|hr|minute|min)s? (?:ago|back|before|earlier)")
+_TIME_AGO = re.compile(rf"({_COUNT})? ?(hour|hr|minute|min)s? (?:ago|back)")
 _MIDDAY = time(12)
 # Nobody says the minute something happened "this morning"; these keep it
 # on the right day and in the right order.
@@ -742,9 +754,9 @@ _PART_OF_DAY = {"morning": time(9), "afternoon": time(15), "evening": time(19), 
 
 
 def _clock(text: str) -> time | None:
-    if text in ("noon", "midday"):
+    if text in ("noon", "midday", "12 noon"):
         return time(12)
-    if text == "midnight":
+    if text in ("midnight", "12 midnight"):
         return time(0)
     if text in _PART_OF_DAY:
         return _PART_OF_DAY[text]
@@ -801,6 +813,25 @@ def _not_ahead(found: datetime, rest: str, hourless: bool, said: Said) -> dateti
     return found
 
 
+def _hour_in(hour: int, part: str) -> int:
+    """A bare hour on the 24-hour clock, by the part of the day said with
+    it. At night, 12 and 1 to 5 are after midnight; 6 to 11 are pm."""
+    if part == "morning":
+        return hour % 12
+    if part == "night":
+        return hour % 12 if hour == 12 or hour < 6 else hour % 12 + 12
+    return hour % 12 + 12
+
+
+def _on_its_day(rest: str, at: time, part: str | None, hourless: bool, said: Said) -> datetime:
+    """The time ``at`` on the day ``rest`` names (today when it names none)."""
+    on = day(rest, said, "back") if rest else said.today
+    if part == "night" and not hourless and at.hour < 6 and rest:
+        # "Last night at 1" is one in the morning after that evening.
+        on += timedelta(days=1)
+    return _not_ahead(datetime.combine(on, at, tzinfo=said.now.tzinfo), rest, hourless, said)
+
+
 def moment(text: str, said: Said) -> datetime:
     """When something happened, from the user's words, in their timezone.
 
@@ -810,6 +841,7 @@ def moment(text: str, said: Said) -> datetime:
     raw = text.strip().lower()
     if (exact := _iso_moment(raw, said)) is not None:
         return exact
+    ordinals = set(re.findall(r"\b(\d{1,2})(?:st|nd|rd|th)\b", raw))
     # "Tonight" and "this evening" are today's; "last evening" yesterday's.
     raw = re.sub(
         rf"\blast (?=(?:{_PARTS})\b)", "yesterday ", raw.replace("tonight", "today night")
@@ -838,11 +870,10 @@ def moment(text: str, said: Said) -> datetime:
                 continue
             left = words[:-size] if at_end else words[size:]
             part = next((w for w in left if w in _PART_OF_DAY), None)
-            if part and part != "morning" and at.hour < 12 and not re.search(r"[ap]\.?m", piece):
-                at = at.replace(hour=at.hour + 12)
+            if part and at.hour <= 12 and not re.search(r"[ap]\.?m|noon|midday", piece):
+                at = at.replace(hour=_hour_in(at.hour, part))
             rest = " ".join(w for w in left if w not in _PART_OF_DAY)
-            on = day(rest, said, "back") if rest else said.today
-            return _not_ahead(datetime.combine(on, at, tzinfo=zone), rest, False, said)
+            return _on_its_day(rest, at, part, False, said)
     # A part of the day, anywhere, with or without a bare hour beside it:
     # "yesterday evening", "8 in the evening", "last friday evening 7".
     where = next((i for i, w in enumerate(words) if w in _PART_OF_DAY), None)
@@ -850,16 +881,18 @@ def moment(text: str, said: Said) -> datetime:
         part, left = words[where], words[:where] + words[where + 1 :]
         at, hourless = _PART_OF_DAY[part], True
         for beside in (where - 1, where):  # the word before it, then the one after
-            if 0 <= beside < len(left) and re.fullmatch(r"\d{1,2}", left[beside]):
-                hour = int(left[beside])
-                if 1 <= hour <= 12:
-                    late = part != "morning" and not (part == "night" and hour == 12)
-                    at, hourless = time(hour % 12 + (12 if late else 0)), False
-                    left = left[:beside] + left[beside + 1 :]
-                    break
-        rest = " ".join(left)
-        on = day(rest, said, "back") if rest else said.today
-        return _not_ahead(datetime.combine(on, at, tzinfo=zone), rest, hourless, said)
+            if not 0 <= beside < len(left) or not re.fullmatch(r"\d{1,2}", left[beside]):
+                continue
+            # "The 5th evening" and "nov 5 evening" are the 5th: a number
+            # said as "5th", or next to a month, is a day, not an hour.
+            around = left[max(beside - 1, 0) : beside] + left[beside + 1 : beside + 2]
+            if left[beside] in ordinals or any(re.fullmatch(_MONTH, w) for w in around):
+                continue
+            if 1 <= int(left[beside]) <= 12:
+                at, hourless = time(_hour_in(int(left[beside]), part)), False
+                left = left[:beside] + left[beside + 1 :]
+                break
+        return _on_its_day(" ".join(left), at, part, hourless, said)
     on = day(text, said, "back")
     if on == said.today:
         return said.now

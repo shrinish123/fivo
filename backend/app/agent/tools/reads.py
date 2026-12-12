@@ -863,6 +863,15 @@ async def prepare_export(
             "error": f"Unsupported export format '{args.format}'; use 'csv' or 'pdf'.",
         }
 
+    # Each format takes one kind of date. Passing the other would be
+    # ignored, while the result still said what it meant.
+    if fmt == "csv" and args.month is not None:
+        return {"ok": False, "error": "A csv export takes a period, not a month. Pass period."}
+    if fmt == "pdf" and (args.start_date is not None or args.end_date is not None):
+        return {
+            "ok": False,
+            "error": "A pdf summary covers one month. Pass month, not a period.",
+        }
     if fmt == "csv":
         if args.start_date and args.end_date and args.end_date < args.start_date:
             return {

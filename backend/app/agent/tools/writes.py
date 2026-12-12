@@ -1138,9 +1138,17 @@ async def propose_set_budget(
         summary = f"Drafted budget: {name} · {amount:.2f} per {unit}"
     else:
         summary = f"Drafted budget change: {name} · {previous:.2f} to {amount:.2f} per {unit}"
-    return {
+    result: dict[str, Any] = {
         "summary": summary,
         "proposal_id": str(proposal.id),
         "kind": "budget",
         "payload": payload,
     }
+    if active is not None and args.start_date is not None and args.start_date != active.start_date:
+        # The result also says what the start date passed meant; without
+        # this the reply would promise a start that isn't applied.
+        result["note"] = (
+            f"This budget already exists and keeps its start ({active.start_date:%-d %b %Y}). "
+            "The start date passed was not used: the new amount applies from now."
+        )
+    return result

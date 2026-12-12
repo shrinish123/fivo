@@ -64,8 +64,6 @@ D = date
         ("this saturday", D(2026, 12, 12), D(2026, 12, 12)),
         ("this monday", D(2026, 12, 7), D(2026, 12, 14)),
         ("this sunday", D(2026, 12, 6), D(2026, 12, 13)),
-        ("5 march last year", D(2025, 3, 5), D(2025, 3, 5)),
-        ("march 5 next year", D(2027, 3, 5), D(2027, 3, 5)),
         ("friday last week", D(2026, 12, 4), D(2026, 12, 4)),
         ("tuesday next week", D(2026, 12, 15), D(2026, 12, 15)),
         # A day of the month alone.
@@ -184,8 +182,6 @@ def test_days_at_the_edges_of_the_calendar() -> None:
         ("next december", D(2027, 12, 1), D(2027, 12, 1)),
         ("next january", D(2027, 1, 1), D(2027, 1, 1)),
         ("this june", D(2026, 6, 1), D(2026, 6, 1)),
-        ("june last year", D(2025, 6, 1), D(2025, 6, 1)),
-        ("march next year", D(2027, 3, 1), D(2027, 3, 1)),
         ("2026-12", D(2026, 12, 1), D(2026, 12, 1)),  # the month the prompt states
         ("15 june", D(2026, 6, 1), D(2027, 6, 1)),  # a day stands for its month
     ],
@@ -520,6 +516,64 @@ def test_something_that_starts_may_count_this_month_from_its_first_day() -> None
     assert dates.day("the 20th", SAID, "forward", starts="all") == D(2026, 12, 20)
 
 
+def test_a_year_named_in_words_is_still_the_users_to_name() -> None:
+    """ "June next year" for the user's "june" is the model picking a year,
+    just as "2027-06" is."""
+    for worked_out in (
+        "june next year",
+        "june last year",
+        "1 june next year",
+        "march 5 last year",
+    ):
+        with pytest.raises(dates.YearNotSaidError):
+            dates.month(worked_out, SAID)
+    theirs = Said(NOW, dates.years_in(["it was last year, and again next year"], NOW.date()))
+    assert dates.month("june last year", theirs) == D(2025, 6, 1)
+    assert dates.month("march next year", theirs) == D(2027, 3, 1)
+    assert dates.day("5 march last year", theirs, "back") == D(2025, 3, 5)
+    assert dates.day("march 5 next year", theirs, "forward") == D(2027, 3, 5)
+
+
+@pytest.mark.parametrize("words", ["the day before", "a day earlier", "two days later"])
+def test_words_measured_from_another_date_are_refused(words: str) -> None:
+    """ "Rent on the 5th and electricity the day before": not yesterday."""
+    with pytest.raises(DateError, match="Can't read"):
+        dates.day(words, SAID, "back")
+    with pytest.raises(DateError, match="Can't read"):
+        dates.period("the week before", SAID)
+
+
+def test_hours_of_the_night() -> None:
+    """At night, 12 and 1 to 5 are after midnight, on the morning after
+    the evening that "last night" names."""
+    then = Said(datetime(2026, 12, 5, 15, 0, tzinfo=INDIA), frozenset())
+    for words, when in (
+        ("last night at 1", at(2026, 12, 5, 1)),
+        ("1 at night", at(2026, 12, 5, 1)),
+        ("last night 12:30", at(2026, 12, 5, 0, 30)),
+        ("last night at midnight", at(2026, 12, 5, 0)),
+        ("last night 1am", at(2026, 12, 5, 1)),
+        ("last night at 11", at(2026, 12, 4, 23)),
+        ("last night 9:15", at(2026, 12, 4, 21, 15)),
+        ("12 noon", at(2026, 12, 5, 12)),
+        ("12 midnight", at(2026, 12, 5, 0)),
+        ("yesterday 12 noon", at(2026, 12, 4, 12)),
+    ):
+        assert dates.moment(words, then) == when, words
+
+
+def test_a_number_said_as_a_day_is_not_an_hour() -> None:
+    for words, when in (
+        ("the 5th evening", at(2026, 12, 5, 19)),
+        ("evening of the 5th", at(2026, 12, 5, 19)),
+        ("on the 2nd in the morning", at(2026, 12, 2, 9)),
+        ("nov 5 evening", at(2026, 11, 5, 19)),
+        ("december 2nd night", at(2026, 12, 2, 21)),
+        ("5 in the evening", at(2026, 12, 11, 17)),  # no "th", no month: an hour
+    ):
+        assert dates.moment(words, SAID) == when, words
+
+
 def test_last_year_is_a_year_the_user_named() -> None:
     assert dates.years_in(["i bought it on 5 March LAST year"], D(2026, 12, 12)) == {2025}
     assert dates.years_in(["this year and next year"], D(2026, 12, 12)) == {2026, 2027}
@@ -555,6 +609,21 @@ def test_last_year_is_a_year_the_user_named() -> None:
         ),
         ("from 5 nov i was away", {"from 5 nov": (D(2026, 11, 5), D(2026, 12, 12))}),
         ("everything till yesterday", {"till yesterday": (None, D(2026, 12, 11))}),
+        # "In" and "for" end a phrase: the number before them is an amount.
+        ("did i pay 15 in october for spotify", {"october": (D(2026, 10, 1), D(2026, 10, 31))}),
+        ("what will i owe in 3 days", {"in 3 days": (D(2026, 12, 15), D(2026, 12, 15))}),
+        # Two periods joined by "and" are two periods.
+        (
+            "compare this month and last month",
+            {
+                "this month": (D(2026, 12, 1), D(2026, 12, 12)),
+                "last month": (D(2026, 11, 1), D(2026, 11, 30)),
+            },
+        ),
+        (
+            "between 1 and 15 november",
+            {"between 1 and 15 november": (D(2026, 11, 1), D(2026, 11, 15))},
+        ),
         # An amount just before the phrase is not part of it; a count is.
         (
             "add chai 20 day before yesterday",

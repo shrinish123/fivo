@@ -134,8 +134,11 @@ def _what_the_user_said(
     # The user's own phrase, from this message or a recent one, is theirs
     # to use. A piece of a longer phrase isn't: "yesterday" out of "day
     # before yesterday" is another day.
-    recent = [p for line in lines[-_RECENT_LINES:] for p, _ in dates.phrases_in(line, said)]
-    if dates.plain(words) in recent:
+    recent = {p for line in lines[-_RECENT_LINES:] for p, _ in dates.phrases_in(line, said)}
+    # "June" out of "from june" is the same word, used for a start.
+    recent |= {re.sub(r"^(?:from|since) ", "", p) for p in recent}
+    # Two of their phrases joined ("yesterday and today") are theirs too.
+    if all(piece.strip() in recent for piece in dates.plain(words).split(" and ")):
         return {}
     if compare == _FIRST_DAY:
         matched = any(named[0] == span[0] for _, named in theirs)
@@ -205,11 +208,19 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
         return None if _blank(value) else value
     # "By friday", "before the 20th", "tomorrow morning", "within 3 days":
     # the day is what is kept.
-    day = re.sub(r"^\s*(?:on or before|by|before)\s+", "", words, flags=re.IGNORECASE)
-    day = re.sub(r"^\s*within\s+", "in ", day, flags=re.IGNORECASE)
+    day = words.lower()
+    # "Tonight", "this evening" and "by evening" are today.
+    part = r"(?:morning|afternoon|evening|night)"
+    day = re.sub(rf"\btonight\b|\bthis {part}\b", "today", day)
+    day = re.sub(r"^\s*within\s+", "in ", day)
     day = re.sub(
-        r"\b(?:early|late|morning|afternoon|evening|night)\b", " ", day, flags=re.IGNORECASE
-    )
+        r"\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?(?=\s|$)|\b\d{1,2}:\d{2}\b", " ", day
+    )  # a clock time
+    named_a_part = re.search(rf"\b{part}\b", day) is not None
+    day = re.sub(rf"\b(?:on or before|by|before|at|early|late|{part})\b", " ", day)
+    day = " ".join(day.split()) or ("today" if named_a_part else "")
+    if not day:
+        return None
     try:
         found = dates.day(day, _said(info), "forward")
     except dates.YearNotSaidError:
@@ -300,7 +311,9 @@ def month_in(data: dict[str, Any], key: str, info: ValidationInfo, *, near: date
             data[key] = None
         return
     found = dates.month(words, _said(info), near=near)
-    _note(info, words, f"{found:%B %Y}", (found, found), None)
+    # "June next year" for the user's "june" is another June: compared on
+    # the month's first day, like a month that is looked up.
+    _note(info, words, f"{found:%B %Y}", (found, found), _FIRST_DAY)
     data[key] = found
 
 
