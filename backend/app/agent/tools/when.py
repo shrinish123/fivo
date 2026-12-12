@@ -151,6 +151,16 @@ def _what_the_user_said(
     }
 
 
+def _only_words(value: Any, info: ValidationInfo) -> None:
+    """From the model, a date argument is words or nothing. A number would
+    skip the resolver and be read as a Unix timestamp."""
+    lines = (info.context or {}).get("lines")
+    if lines is not None and value is not None and not isinstance(value, str):
+        raise ValueError(
+            "Pass the date in the user's words, as text ('yesterday', 'june'), not as a number."
+        )
+
+
 def _words(value: Any) -> str | None:
     """The model's words, or None when there is nothing to resolve: no
     value, a blank, or a date that code already made."""
@@ -172,6 +182,7 @@ def _day(
     direction: Direction, month_ok: bool, starts: dates.Starts = None
 ) -> Callable[[Any, ValidationInfo], Any]:
     def validate(value: Any, info: ValidationInfo) -> Any:
+        _only_words(value, info)
         words = _words(value)
         if words is None:
             return None if _blank(value) else value
@@ -192,6 +203,7 @@ def _day(
 
 def _month(direction: Direction) -> Callable[[Any, ValidationInfo], Any]:
     def validate(value: Any, info: ValidationInfo) -> Any:
+        _only_words(value, info)
         words = _words(value)
         if words is None:
             return None if _blank(value) else value
@@ -203,6 +215,7 @@ def _month(direction: Direction) -> Callable[[Any, ValidationInfo], Any]:
 
 
 def _pay_by(value: Any, info: ValidationInfo) -> Any:
+    _only_words(value, info)
     words = _words(value)
     if words is None:
         return None if _blank(value) else value
@@ -218,7 +231,13 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     )  # a clock time
     named_a_part = re.search(rf"\b{part}\b", day) is not None
     day = re.sub(rf"\b(?:on or before|by|before|at|early|late|{part})\b", " ", day)
+    day = re.sub(
+        r"\bin\s*$|\bin (?=\s|$)", " ", re.sub(r"\bthe\b", " ", day)
+    )  # "5 in the [evening]"
+    said_a_time = named_a_part or re.search(r"\bat\b", words.lower()) is not None
     day = " ".join(day.split()) or ("today" if named_a_part else "")
+    if said_a_time and re.fullmatch(r"\d{1,2}", day):
+        day = "today"  # "by 5 in the evening": five o'clock, not the 5th
     if not day:
         return None
     try:
@@ -236,6 +255,7 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
 def _a_month_to_resolve_later(value: Any, info: ValidationInfo) -> Any:
     """Checked now (a year the user didn't say is refused), resolved by the
     handler: which year a bare month means depends on the transaction."""
+    _only_words(value, info)
     words = _words(value)
     if words is None:
         return None if _blank(value) else value
@@ -287,6 +307,7 @@ def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
     """Resolve ``data[key]`` to the moment it names, in place. Returns the
     user's own date of that moment (today when there is none)."""
     said = _said(info)
+    _only_words(data.get(key), info)
     words = _words(data.get(key))
     if words is None:
         if _blank(data.get(key)):
@@ -305,6 +326,7 @@ def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
 def month_in(data: dict[str, Any], key: str, info: ValidationInfo, *, near: date) -> None:
     """Resolve ``data[key]`` to the first day of the month closest to
     ``near``, in place."""
+    _only_words(data.get(key), info)
     words = _words(data.get(key))
     if words is None:
         if _blank(data.get(key)):
@@ -343,7 +365,16 @@ class InPeriod(BaseModel):
             _note(info, words, _span(start, end), (start, end))
             data["start_date"], data["end_date"] = start, end
             return data
-        # A model that sends the two ends itself gets the same rules.
+        # A model that sends the two ends itself gets the same rules,
+        # and a range that runs forward from its start.
+        for key in ("period", "start_date", "end_date"):
+            _only_words(data.get(key), info)
+        first, last = _words(data.get("start_date")), _words(data.get("end_date"))
+        if first is not None and last is not None:
+            start, end = dates.period(f"{first} to {last}", said)
+            _note(info, f"{first} to {last}", _span(start, end), (start, end))
+            data["start_date"], data["end_date"] = start, end
+            return data
         for key in ("start_date", "end_date"):
             ends = _words(data.get(key))
             if ends is not None:

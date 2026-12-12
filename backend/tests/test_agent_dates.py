@@ -387,7 +387,7 @@ async def test_the_core_hands_the_users_lines_to_the_tools(auth_client) -> None:
     assert (await run([], "show march"))["ok"] is False
     assert (await run([], "show march 2019"))["ok"] is True
     earlier = [
-        {"role": "user", "content": "let's look at 2019"},
+        {"role": "user", "content": "let's look at the year 2019"},
         {"role": "assistant", "content": "Sure. Which month of 2019?"},
     ]
     assert (await run(earlier, "march"))["ok"] is True
@@ -468,6 +468,12 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
             {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
         )
         assert kept.pay_by == day, words
+    # A bare number beside a part of the day is an hour, so the day is today.
+    for words in ("by 5 in the evening", "5 evening", "at 5", "by 8 at night"):
+        hour = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        assert hour.pay_by == "2026-12-12", words
     # Not a single day: the promise is still recorded, without one.
     for words in ("next week", "after salary", "soon"):
         loose = calls.RecordPromiseArgs.model_validate(
@@ -498,6 +504,42 @@ def test_a_pay_by_date_the_model_worked_out_is_sent_back_not_dropped() -> None:
         {"which": 1, "intent": "will_pay", "pay_by": "tomorrow"}, context=ctx
     )
     assert when.resolved(ctx) == [{"said": "tomorrow", "means": "Sun 13 Dec 2026"}]
+
+
+def test_a_date_argument_from_the_model_is_text() -> None:
+    """A number would skip the resolver and be read as a Unix timestamp."""
+    from pydantic import ValidationError
+
+    from app.agent.tools import reads, writes
+
+    now = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+    model = when.context(now, ["add tea 20"])
+    item = {"merchant": "Tea", "amount": 20}
+    for args_model, args in (
+        (writes.TransactionItem, {**item, "occurred_at": 1735689600}),
+        (writes.TransactionItem, {**item, "spread_months": 3, "spread_from": 5}),
+        (reads.ListTransactionsArgs, {"start_date": 1704067200}),
+        (reads.ListTransactionsArgs, {"period": 2025}),
+        (reads.MonthlySummaryArgs, {"month": 11}),
+        (calls.RecordPromiseArgs, {"which": 1, "intent": "will_pay", "pay_by": 20261220}),
+    ):
+        with pytest.raises(ValidationError, match="as text"):
+            args_model.model_validate(args, context=model)
+    # Code we trust still passes real dates.
+    trusted = reads.ListTransactionsArgs.model_validate(
+        {"start_date": date(2019, 1, 1)}, context=when.context(now, None)
+    )
+    assert trusted.start_date == date(2019, 1, 1)
+
+
+def test_two_ends_sent_separately_run_forward_like_a_period() -> None:
+    from app.agent.tools import reads
+
+    now = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
+    args = reads.ListTransactionsArgs.model_validate(
+        {"start_date": "10 dec", "end_date": "20 dec"}, context=when.context(now, ["10 to 20 dec"])
+    )
+    assert (args.start_date, args.end_date) == (date(2026, 12, 10), date(2026, 12, 20))
 
 
 def test_a_drafts_day_is_the_users_own_day() -> None:

@@ -112,15 +112,24 @@ def test_a_year_is_taken_only_from_the_user() -> None:
 
 
 def test_years_the_user_said() -> None:
-    assert dates.years_in(["in 2025 i paid 1999", "on 3/12/24", "dec '23"]) == {
-        2025,
-        1999,
-        2024,
-        2023,
-    }
+    said = ["in 2025 i paid 1999", "on 3/12/24", "dec '23", "5th of march 2022", "2021-03 was bad"]
+    assert dates.years_in(said) == {2025, 2024, 2023, 2022, 2021}
     assert dates.years_in(["on 3 march 2025, spread it", "(2024)", "2023."]) == {2025, 2024, 2023}
-    # An amount isn't a year unless it looks exactly like one.
-    assert dates.years_in(["paid 20,250 and 2138 and 20260 and 2026.50"]) == frozenset()
+    assert dates.years_in(["show 2019 please", "since 2018", "the year 2017"]) == {
+        2019,
+        2018,
+        2017,
+    }
+    # An amount is not a year, even when it looks exactly like one: the
+    # model could then pass any date in that year.
+    for amount in (
+        "paid 2025 for shoes yesterday",
+        "spent 2000 on groceries",
+        "bought shoes for 2000",
+        "a bill of 2024 rupees",
+        "paid 20,250 and 2138 and 20260 and 2026.50",
+    ):
+        assert dates.years_in([amount]) == frozenset(), amount
     assert dates.years_in([]) == frozenset()
 
 
@@ -181,7 +190,10 @@ def test_days_at_the_edges_of_the_calendar() -> None:
         ("last december", D(2025, 12, 1), D(2025, 12, 1)),
         ("next december", D(2027, 12, 1), D(2027, 12, 1)),
         ("next january", D(2027, 1, 1), D(2027, 1, 1)),
-        ("this june", D(2026, 6, 1), D(2026, 6, 1)),
+        # "This june" is this year's, unless that is on the wrong side of
+        # now for the field.
+        ("this june", D(2026, 6, 1), D(2027, 6, 1)),
+        ("this december", D(2026, 12, 1), D(2026, 12, 1)),
         ("2026-12", D(2026, 12, 1), D(2026, 12, 1)),  # the month the prompt states
         ("15 june", D(2026, 6, 1), D(2027, 6, 1)),  # a day stands for its month
     ],
@@ -270,10 +282,11 @@ def test_a_spread_starts_in_the_month_nearest_its_purchase(
         ("20th to yesterday", D(2026, 11, 20), D(2026, 12, 11)),
         ("28 to 3 jan", D(2025, 12, 28), D(2026, 1, 3)),
         # Words measured from today keep meaning that inside a range.
-        ("day before yesterday and yesterday", D(2026, 12, 10), D(2026, 12, 11)),
+        ("day before yesterday to yesterday", D(2026, 12, 10), D(2026, 12, 11)),
         ("3 days ago to yesterday", D(2026, 12, 9), D(2026, 12, 11)),
-        ("today and yesterday", D(2026, 12, 11), D(2026, 12, 12)),
-        ("this month and last month", D(2026, 11, 1), D(2026, 12, 12)),
+        ("today to yesterday", D(2026, 12, 11), D(2026, 12, 12)),
+        ("between last month and this month", D(2026, 11, 1), D(2026, 12, 12)),
+        ("last month to the 15th", D(2026, 11, 1), D(2026, 12, 15)),
         # "Till date" ends a range today.
         ("1 nov till date", D(2026, 11, 1), D(2026, 12, 12)),
         ("monday till now", D(2026, 12, 7), D(2026, 12, 12)),
@@ -455,6 +468,61 @@ def test_only_the_exact_dates_code_resolved_before_are_taken_back() -> None:
     for other in ("2027-02", "2027-01-02", "january 2027"):
         with pytest.raises(dates.YearNotSaidError):
             dates.month(other, drafted)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        # Two days joined by "and" are two days, not the stretch between.
+        "monday and thursday",
+        "today and last friday",
+        "this month and last month",
+        # The 5 is a count, not the 5th.
+        "5 to 10 days ago",
+        "between 5 and 10 days ago",
+        "2 to 3 weeks ago",
+        # A count is said, never assumed.
+        "days ago",
+        "week back",
+    ],
+)
+def test_periods_that_are_refused_rather_than_guessed(words: str) -> None:
+    with pytest.raises(DateError):
+        dates.period(words, SAID)
+
+
+def test_a_month_is_a_name_not_a_number() -> None:
+    for words in ("11", "6", "06", "1"):
+        with pytest.raises(DateError, match="not a month"):
+            dates.month(words, SAID)
+
+
+def test_a_date_and_time_from_the_model_is_checked_as_written() -> None:
+    """An offset must not move a refused date onto an allowed one, and
+    what happened can't be still to come."""
+    now = Said(datetime(2026, 12, 13, 15, 0, tzinfo=INDIA), frozenset())
+    with pytest.raises(dates.YearNotSaidError):
+        dates.moment("2026-12-11T20:00:00Z", now)  # 12 Dec 01:30 in India
+    with pytest.raises(DateError, match="hasn't happened yet"):
+        dates.moment("2026-12-13T23:59:00", now)
+    assert dates.moment("2026-12-13T09:00:00", now) == at(2026, 12, 13, 9)
+    # Code we trust may pass any moment.
+    assert dates.moment("2026-12-13T23:59:00", Said(now.now)) == at(2026, 12, 13, 23, 59)
+
+
+def test_tonight_after_midnight_is_this_morning() -> None:
+    late = Said(datetime(2026, 12, 13, 2, 0, tzinfo=INDIA), frozenset())
+    for words in ("tonight at 1", "1 am tonight", "tonight 12:30"):
+        assert dates.moment(words, late) <= late.now, words
+    assert dates.moment("tonight at 1", late) == at(2026, 12, 13, 1)
+    assert dates.moment("last night at 1", late) == at(2026, 12, 13, 1)
+
+
+def test_the_count_of_days_ago_is_not_an_hour() -> None:
+    then = Said(datetime(2026, 12, 13, 15, 0, tzinfo=INDIA), frozenset())
+    assert dates.moment("evening 2 days ago", then) == at(2026, 12, 11, 19)
+    assert dates.moment("in the evening 2 days ago", then) == at(2026, 12, 11, 19)
+    assert dates.moment("morning 3 days ago", then) == at(2026, 12, 10, 9)
 
 
 def test_a_range_does_not_depend_on_the_day_it_is_asked() -> None:

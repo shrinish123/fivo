@@ -1,0 +1,412 @@
+"""Rules the date resolver keeps for any words, checked over every
+combination of a few hundred phrases at awkward moments (after midnight,
+month ends, New Year, a leap day). Examples find the cases someone thought
+of; these find the ones nobody did.
+
+The rules:
+
+* nothing but a ``DateError`` is ever raised;
+* something that happened is never still to come;
+* something that starts is never already past;
+* a period never ends before it starts, and never starts after today.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import itertools
+import random
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.agent import dates
+from app.agent.dates import DateError, Said
+
+INDIA = ZoneInfo("Asia/Kolkata")
+NOWS = [
+    datetime(2026, 12, 13, 2, 0, tzinfo=INDIA),  # a Sunday, two hours after midnight
+    datetime(2026, 12, 13, 15, 0, tzinfo=INDIA),
+    datetime(2026, 12, 12, 10, 0, tzinfo=INDIA),  # a Saturday
+    datetime(2026, 12, 5, 23, 30, tzinfo=INDIA),
+    datetime(2026, 12, 31, 18, 0, tzinfo=INDIA),
+    datetime(2027, 1, 1, 0, 30, tzinfo=INDIA),  # New Year, just past midnight
+    datetime(2027, 3, 1, 9, 0, tzinfo=INDIA),  # the day after a 28-day February
+    datetime(2028, 2, 29, 12, 0, tzinfo=INDIA),  # a leap day
+    datetime(2026, 11, 30, 7, 45, tzinfo=INDIA),  # a Monday, the last of a 30-day month
+]
+
+# Days that have already come, as people say them.
+PAST_DAYS = [
+    "",
+    "yesterday",
+    "day before yesterday",
+    "last night",
+    "last evening",
+    "2 days ago",
+    "a week ago",
+    "3 weeks ago",
+    "a month ago",
+    "last friday",
+    "last sunday",
+    "friday",
+    "saturday",
+    "sunday",
+    "monday",
+    "this monday",
+    "this sunday",
+    "friday last week",
+    "the 1st",
+    "the 5th",
+    "the 13th",
+    "the 30th",
+    "the 31st",
+    "5 dec",
+    "13 dec",
+    "31 dec",
+    "1 jan",
+    "29 feb",
+    "nov 5",
+    "5th of last month",
+    "end of last month",
+    "kal",
+    "parso",
+]
+# Today, said outright: a time later today is then taken as said.
+TODAY = ["today", "tonight", "this morning", "this afternoon", "this evening"]
+TIMES = [
+    "",
+    "8pm",
+    "8 pm",
+    "8:30 pm",
+    "11:30",
+    "23:10",
+    "1am",
+    "12:30 am",
+    "at 1",
+    "at 5",
+    "at 11",
+    "at 12",
+    "noon",
+    "12 noon",
+    "midnight",
+    "12 midnight",
+    "morning",
+    "afternoon",
+    "evening",
+    "night",
+    "8 in the evening",
+    "5 in the evening",
+    "11 at night",
+    "1 at night",
+    "12 at night",
+    "7 in the morning",
+    "late night",
+]
+
+
+def _joined(day: str, clock: str) -> list[str]:
+    if not day or not clock:
+        return [day or clock] if (day or clock) else []
+    return [f"{day} {clock}", f"{clock} {day}", f"{day} at {clock.removeprefix('at ')}"]
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_something_that_happened_is_never_still_to_come(now: datetime) -> None:
+    said = Said(now, frozenset())
+    ahead = []
+    for day, clock in itertools.product(PAST_DAYS, TIMES):
+        for words in _joined(day, clock):
+            try:
+                found = dates.moment(words, said)
+            except DateError:
+                continue  # refused: the model is told, and nothing is saved
+            assert found.tzinfo is not None, words
+            if found > now:
+                ahead.append((words, f"{found:%a %d %b %Y %H:%M}"))
+            assert found > now - timedelta(days=366 * 9), words
+    assert not ahead, f"{len(ahead)} still to come, e.g. {ahead[:8]}"
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_today_said_outright_stays_today(now: datetime) -> None:
+    said = Said(now, frozenset())
+    for day, clock in itertools.product(TODAY, TIMES):
+        for words in _joined(day, clock):
+            try:
+                found = dates.moment(words, said)
+            except DateError:
+                continue
+            # "Tonight at 1" is after midnight, so the day before or today.
+            assert now.date() - timedelta(days=1) <= found.date() <= now.date(), (words, found)
+
+
+# Days to come, or today.
+COMING_DAYS = [
+    "today",
+    "tomorrow",
+    "day after tomorrow",
+    "in 3 days",
+    "in 2 weeks",
+    "friday",
+    "sunday",
+    "next friday",
+    "next monday",
+    "this monday",
+    "this friday",
+    "the 1st",
+    "the 5th",
+    "the 13th",
+    "the 31st",
+    "5 dec",
+    "1 jan",
+    "29 feb",
+    "next month",
+    "december",
+    "january",
+    "this january",
+    "this december",
+    "start of next month",
+    "end of the month",
+    "kal",
+    "parso",
+]
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_a_day_follows_the_way_its_field_looks(now: datetime) -> None:
+    said = Said(now, frozenset())
+    today, month_start = now.date(), now.date().replace(day=1)
+    for words in PAST_DAYS:
+        if not words or words in ("last night", "last evening"):
+            continue
+        try:
+            assert dates.day(words, said, "back") <= today, words
+        except DateError:
+            continue
+    for words in COMING_DAYS:
+        try:
+            assert dates.day(words, said, "forward", month_ok=True) >= today, words
+            # A budget or a rule may count this month from its first day.
+            for starts in ("named", "all"):
+                found = dates.day(words, said, "forward", month_ok=True, starts=starts)  # type: ignore[arg-type]
+                assert found >= month_start, (words, starts)
+        except DateError:
+            continue
+
+
+WHOLE = [
+    "today",
+    "yesterday",
+    "this week",
+    "last week",
+    "this weekend",
+    "last weekend",
+    "this month",
+    "last month",
+    "this year",
+    "last year",
+    "last 7 days",
+    "last 2 weeks",
+    "last 3 months",
+    "june",
+    "december",
+    "january",
+    "last december",
+    "friday",
+    "last friday",
+    "the 5th",
+    "5 dec",
+    "3 nov",
+    "2 days ago",
+    "a week ago",
+    "1 jan",
+    "previous day",
+]
+ENDS = [
+    "1",
+    "5",
+    "15",
+    "25",
+    "31",
+    "the 15th",
+    "1 nov",
+    "15 nov",
+    "20 dec",
+    "31 dec",
+    "3 jan",
+    "29 feb",
+    "june",
+    "august",
+    "november",
+    "december",
+    "january",
+    "last month",
+    "this month",
+    "last week",
+    "last year",
+    "yesterday",
+    "today",
+    "day before yesterday",
+    "3 days ago",
+    "10 days ago",
+    "last friday",
+    "monday",
+]
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_a_period_runs_forward_and_never_starts_after_today(now: datetime) -> None:
+    said = Said(now, frozenset())
+    today = now.date()
+    phrases = list(WHOLE)
+    for head, tail in itertools.product(ENDS, ENDS):
+        phrases += [f"{head} to {tail}", f"between {head} and {tail}", f"from {head} till {tail}"]
+    phrases += [f"since {end}" for end in ENDS] + [f"{end} till date" for end in ENDS]
+    wrong = []
+    for words in phrases:
+        try:
+            start, end = dates.period(words, said)
+        except DateError:
+            continue
+        if start > end or start > today or (end - start).days > 366 * 3:
+            wrong.append((words, start.isoformat(), end.isoformat()))
+    assert not wrong, f"{len(wrong)} wrong, e.g. {wrong[:8]}"
+    # With only an end, there is still an end.
+    for words in (f"{how} {end}" for how in ("till", "until", "before", "up to") for end in ENDS):
+        try:
+            first, last = dates.open_period(words, said)
+        except DateError:
+            continue
+        assert first is None or first <= last, words
+
+
+WORDS = [
+    "today",
+    "yesterday",
+    "tomorrow",
+    "tonight",
+    "last",
+    "this",
+    "next",
+    "past",
+    "previous",
+    "coming",
+    "the",
+    "of",
+    "on",
+    "in",
+    "at",
+    "by",
+    "to",
+    "till",
+    "until",
+    "from",
+    "since",
+    "between",
+    "and",
+    "before",
+    "after",
+    "ago",
+    "back",
+    "later",
+    "day",
+    "days",
+    "week",
+    "weeks",
+    "month",
+    "months",
+    "year",
+    "years",
+    "weekend",
+    "monday",
+    "friday",
+    "sunday",
+    "sat",
+    "mon",
+    "june",
+    "dec",
+    "december",
+    "may",
+    "march",
+    "nov",
+    "1",
+    "2",
+    "5",
+    "12",
+    "13",
+    "20",
+    "29",
+    "30",
+    "31",
+    "0",
+    "00",
+    "2025",
+    "2026",
+    "2027",
+    "99",
+    "8pm",
+    "8:30",
+    "12:30",
+    "am",
+    "pm",
+    "noon",
+    "midnight",
+    "morning",
+    "evening",
+    "night",
+    "late",
+    "early",
+    "start",
+    "end",
+    "first",
+    "so",
+    "far",
+    "date",
+    "now",
+    "a",
+    "an",
+    "two",
+    "three",
+    "kal",
+    "parso",
+    "aaj",
+    "1st",
+    "2nd",
+    "5th",
+    "31st",
+    "2026-12-05",
+    "2026-12",
+    "2026-13-40",
+    "3/12/25",
+    "-",
+    ",",
+    ".",
+    "?",
+    "5.30",
+    "12.99",
+    "q3",
+]  # noqa: SIM905
+
+
+def test_nothing_but_a_refusal_is_ever_raised() -> None:
+    """Any words at all: a date, or a DateError with a message for the model."""
+    pick = random.Random(20261213)
+    said = Said(NOWS[1], frozenset({2025}))
+    readers = [
+        lambda w: dates.day(w, said, "back"),
+        lambda w: dates.day(w, said, "forward", month_ok=True, starts="all"),
+        lambda w: dates.month(w, said),
+        lambda w: dates.month(w, said, near=date(2026, 2, 3)),
+        lambda w: dates.period(w, said),
+        lambda w: dates.open_period(w, said),
+        lambda w: dates.moment(w, said),
+    ]
+    for _ in range(4000):
+        words = " ".join(pick.choice(WORDS) for _ in range(pick.randint(1, 6)))
+        for read in readers:
+            with contextlib.suppress(DateError):
+                read(words)
+        assert isinstance(dates.phrases_in(words, said), list), words
+        assert isinstance(dates.years_in([words], said.today), frozenset), words
