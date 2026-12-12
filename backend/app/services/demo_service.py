@@ -210,6 +210,7 @@ async def create_demo(session: AsyncSession) -> TokenResponse:
         last_name="Demo",
         preferred_currency="INR",
         timezone=TIMEZONE,
+        timezone_set=True,
         onboarded_at=now,
         is_demo=True,
         # Show the opt-ins a judge would try: budgets by voice, call stats.

@@ -578,6 +578,7 @@ async def _seed_borrower(
         last_name=last,
         preferred_currency="INR",
         timezone="Asia/Kolkata",
+        timezone_set=True,
         onboarded_at=now,
     )
     session.add(user)
@@ -758,6 +759,7 @@ async def create_demo_staff(session: AsyncSession) -> User:
         last_name="Loan officer",
         preferred_currency="INR",
         timezone="Asia/Kolkata",
+        timezone_set=True,
         onboarded_at=datetime.now(UTC),
         is_demo=True,
         lender_id=lender.id,

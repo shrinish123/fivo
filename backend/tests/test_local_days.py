@@ -435,6 +435,21 @@ async def _sign_up(client, zone: str | None = None) -> dict:
     return body
 
 
+async def _signed_in(client, zone: str | None = None) -> tuple[dict, dict]:
+    """A new account: its auth header and its user."""
+    body = {
+        "email": f"tz-{uuid.uuid4().hex[:10]}@example.com",
+        "password": "Sup3rSecret!",
+        "first_name": "Tee",
+        "last_name": "Zed",
+    }
+    if zone is not None:
+        body["timezone"] = zone
+    resp = await client.post("/api/v1/auth/signup", json=body)
+    assert resp.status_code == 201, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}, resp.json()["user"]
+
+
 @pytest.mark.asyncio
 async def test_signing_in_gives_an_account_on_the_default_its_timezone(client) -> None:
     """Accounts made before sign-up recorded a timezone are all on UTC.
@@ -454,6 +469,90 @@ async def test_signing_in_gives_an_account_on_the_default_its_timezone(client) -
     assert await sign_in("Mars/Olympus_Mons") == "UTC"
     assert await sign_in("Asia/Kolkata") == "Asia/Kolkata"
     assert await sign_in("America/Los_Angeles") == "Asia/Kolkata"
+
+
+@pytest.mark.asyncio
+async def test_any_signed_in_request_settles_a_default_timezone(auth_client) -> None:
+    """Someone who stays signed in never signs in again, so the app names
+    the device's timezone on every request and the first one settles it."""
+    client, user = auth_client
+    assert user["timezone"] == "UTC"
+
+    async def me(zone: str | None) -> str:
+        headers = {"X-Timezone": zone} if zone is not None else {}
+        resp = await client.get("/api/v1/users/me", headers=headers)
+        assert resp.status_code == 200, resp.text
+        return resp.json()["timezone"]
+
+    assert await me(None) == "UTC"
+    # Never a reason to refuse the request, and never taken.
+    for nowhere in ("Mars/Olympus_Mons", "Asia", "../../etc/passwd", "x" * 300, "UTC", "Etc/UTC"):
+        assert await me(nowhere) == "UTC"
+    # The request that names it already counts its days in it.
+    assert await me("Asia/Kolkata") == "Asia/Kolkata"
+    # Settled: a laptop taken abroad doesn't move the account's days.
+    assert await me("America/Los_Angeles") == "Asia/Kolkata"
+
+
+@pytest.mark.asyncio
+async def test_a_renamed_timezone_is_stored_under_its_current_name(client) -> None:
+    """Chrome reports India as Asia/Calcutta; Settings lists Asia/Kolkata."""
+    headers, user = await _signed_in(client, "Asia/Calcutta")
+    assert user["timezone"] == "Asia/Kolkata"
+    headers, user = await _signed_in(client)
+    resp = await client.get("/api/v1/users/me", headers={**headers, "X-Timezone": "Asia/Calcutta"})
+    assert resp.json()["timezone"] == "Asia/Kolkata"
+
+
+@pytest.mark.asyncio
+async def test_a_timezone_chosen_in_settings_is_never_replaced(auth_client) -> None:
+    """UTC picked by hand looks like the default, but it is a choice."""
+    client, _ = auth_client
+    chosen = await client.patch("/api/v1/users/me", json={"timezone": "UTC"})
+    assert chosen.status_code == 200, chosen.text
+    resp = await client.get("/api/v1/users/me", headers={"X-Timezone": "Asia/Kolkata"})
+    assert resp.json()["timezone"] == "UTC"
+
+    # Saving another setting doesn't settle a timezone nobody chose.
+    other, _user = await _signed_in(client)
+    saved = await client.patch("/api/v1/users/me", json={"first_name": "Tee"}, headers=other)
+    assert saved.status_code == 200, saved.text
+    resp = await client.get("/api/v1/users/me", headers={**other, "X-Timezone": "Asia/Kolkata"})
+    assert resp.json()["timezone"] == "Asia/Kolkata"
+
+
+@pytest.mark.asyncio
+async def test_a_timezone_from_sign_up_is_settled(client) -> None:
+    for zone, later, expected in (
+        ("Europe/Berlin", "Asia/Kolkata", "Europe/Berlin"),
+        (None, "Asia/Kolkata", "Asia/Kolkata"),
+        ("UTC", "Asia/Kolkata", "Asia/Kolkata"),
+    ):
+        headers, user = await _signed_in(client, zone)
+        assert user["timezone"] == (zone or "UTC")
+        resp = await client.get("/api/v1/users/me", headers={**headers, "X-Timezone": later})
+        assert resp.json()["timezone"] == expected
+
+
+@pytest.mark.asyncio
+async def test_the_agent_sees_today_in_the_settled_timezone(auth_client) -> None:
+    """The turn that first names the timezone already has the right date."""
+    from app.agent import surfaces
+    from app.agent.core import Turn
+    from app.core.database import async_session_factory
+    from app.models.user import User
+
+    client, user = auth_client
+    zone, local_day, utc_day = _zone_on_another_date()
+    resp = await client.get("/api/v1/users/me", headers={"X-Timezone": zone})
+    assert resp.json()["timezone"] == zone
+    async with async_session_factory() as session:
+        row = await session.get(User, uuid.UUID(user["id"]))
+        prompt = await surfaces.CHAT.prompt(
+            session, Turn(user=row, session_id=uuid.uuid4(), text="hi", history=[])
+        )
+    assert f"Today: {local_day.isoformat()}" in prompt
+    assert f"Today: {utc_day.isoformat()}" not in prompt
 
 
 @pytest.mark.asyncio

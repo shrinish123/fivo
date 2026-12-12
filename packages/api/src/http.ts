@@ -20,6 +20,7 @@ import axios, {
 } from "axios";
 import { z } from "zod";
 
+import { deviceTimezone } from "./device";
 import { tokenResponse } from "./schemas/user";
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from "./tokens";
 
@@ -70,11 +71,17 @@ export const http: AxiosInstance = axios.create({
 
 // --- request interceptor: attach token --------------------------------------
 
+const TIMEZONE_HEADER = "X-Timezone";
+
 http.interceptors.request.use((config) => {
   const cfg = config as FivoRequestConfig;
   if (!cfg._skipAuth) {
     const token = getAccessToken();
     if (token) cfg.headers.Authorization = `Bearer ${token}`;
+    // Where the device is, so an account still on the default timezone
+    // counts its days correctly without signing in again.
+    const timezone = deviceTimezone();
+    if (timezone) cfg.headers[TIMEZONE_HEADER] = timezone;
   }
   return cfg;
 });
@@ -203,6 +210,8 @@ export async function authedSSEFetch(
   const token = getAccessToken();
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const timezone = deviceTimezone();
+  if (timezone) headers.set(TIMEZONE_HEADER, timezone);
   const res = await fetch(url, { ...init, headers });
   if (res.status === 401 && !retried) {
     const fresh = await ensureFreshToken();

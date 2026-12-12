@@ -21,21 +21,69 @@ if TYPE_CHECKING:
 
 _UTC = ZoneInfo("UTC")
 
+# What a user's timezone is until a device says otherwise (the column's default).
+DEFAULT_TIMEZONE = "UTC"
+
 
 def zone(name: str | None) -> ZoneInfo:
     """The named timezone, or UTC for a missing or unknown name."""
     try:
         return ZoneInfo(name or "UTC")
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):
         return _UTC
 
 
 def is_known(name: str) -> bool:
     try:
         ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):
         return False
     return True
+
+
+# Chrome still reports these zones by the names they had before they were
+# renamed. Both names count the same days; the current one is what
+# Settings lists.
+_RENAMED = {
+    "Asia/Calcutta": "Asia/Kolkata",
+    "Asia/Katmandu": "Asia/Kathmandu",
+    "Asia/Rangoon": "Asia/Yangon",
+    "Asia/Saigon": "Asia/Ho_Chi_Minh",
+    "Europe/Kiev": "Europe/Kyiv",
+    "Atlantic/Faeroe": "Atlantic/Faroe",
+    "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+}
+
+
+def current_name(name: str | None) -> str | None:
+    """A device's timezone under the name it goes by today."""
+    return _RENAMED.get(name, name) if name else None
+
+
+# How a device with no real location spells UTC.
+_NOWHERE = frozenset({DEFAULT_TIMEZONE, "Etc/UTC", "GMT", "Etc/GMT"})
+
+
+def settles(name: str | None) -> bool:
+    """Whether a device's timezone settles an account's. UTC doesn't: it
+    is what servers and headless browsers report, so it says nothing
+    about where the person is."""
+    return name is not None and name not in _NOWHERE and is_known(name)
+
+
+async def take_device_timezone(session: AsyncSession, user: User, name: str | None) -> None:
+    """An account whose timezone isn't settled counts its days in UTC,
+    so "today" is wrong for most of the world. The first device that
+    says where it is settles it; the app says so on every request, so
+    someone who stays signed in for months is covered too. A timezone
+    chosen in Settings (UTC included) is left alone."""
+    name = current_name(name)
+    if user.timezone_set or name is None or not settles(name):
+        return
+    user.timezone = name
+    user.timezone_set = True
+    await session.flush()
+    await session.refresh(user)  # updated_at is set by the database
 
 
 def user_tz(user: User) -> ZoneInfo:

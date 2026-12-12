@@ -18,6 +18,12 @@ class User(TimestampMixin, Base):
     tier: Mapped[str] = mapped_column(String(30), nullable=False, default="free")
     preferred_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     timezone: Mapped[str] = mapped_column(String(50), nullable=False, default="UTC")
+    # Whether `timezone` is settled: a device reported it, or the user
+    # picked it in Settings. Until then the account is on the default and
+    # takes the timezone of the next device that names one.
+    timezone_set: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
