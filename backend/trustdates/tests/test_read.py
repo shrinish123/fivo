@@ -175,6 +175,12 @@ def test_every_template_phrase_reads_as_its_structure(lang: str, said: str, node
             ir.Range(ir.Edge("end", "month", "last", shift=-6), ir.Edge("end", "month", "last")),
         ),
         ("mangal ko dawai 450 li", "mangal", ir.Weekday(1)),
+        # From the second review of the reader.
+        ("rent paid on the 5th. november budget 3000", "on the 5th", ir.Date(5)),
+        ("what did I spend on dec 12 night", "dec 12", ir.Date(12, 12)),
+        ("came back yesterday, cab 300", "yesterday", ir.Offset(1, "day")),
+        ("paid this yesterday, 400", "yesterday", ir.Offset(1, "day")),
+        ("spends next to next week", "next to next week", ir.Calendar("week", "next", 2)),
     ],
 )
 def test_a_phrase_reads_as_the_user_meant(message: str, said: str, want: ir.Node) -> None:
@@ -215,6 +221,7 @@ def test_words_that_are_not_one_whole_date_are_refused(message: str, said: str, 
 
 def test_a_refusal_says_whether_the_words_were_the_users() -> None:
     assert refused("last friday", "auto 100").theirs is False  # made up: may be dropped
+    assert refused("dec", "decided to add 300 lunch").theirs is False  # not a word of theirs
     assert refused("pichle mahine", "pichle mahine ke aakhri hafte").theirs is True
 
 
@@ -257,6 +264,7 @@ def test_the_latest_line_with_the_words_is_read() -> None:
         ("spent 300 on the 15th", "the 15th", None),
         ("spent on 15th nov", "15th nov", None),
         ("1 to 15 nov ka kharcha", "1 to 15 nov", None),
+        ("spent 15 nov on a pizza", "15 nov", "15"),  # "a" is no amount
     ],
 )
 def test_a_plain_number_with_no_other_amount_is_flagged(
@@ -281,6 +289,8 @@ def test_a_plain_number_with_no_other_amount_is_flagged(
         ("start a monthly sip of 5000", [], []),
         ("sun pharma 300", [], []),
         ("I may have spent 200 on chai", [], []),
+        ("got 5000 from 2 clients, add it as income", [], []),
+        ("कालिंदीपासून 500 घेतले", [], []),
         ("sat sau ka petrol bharwaya", [], []),  # "saat sau": 700
         ("auto 100 today", [], []),  # a draft is dated today anyway
     ],
@@ -306,6 +316,13 @@ def test_till_a_day_looks_up_its_month_up_to_it() -> None:
     )
     before = ir.Until(ir.Month(11), before=True)
     assert resolve.resolve(before, T, resolve.LOOKUP) == resolve.Span(None, date(2026, 10, 31))
+
+
+def test_a_start_this_week_or_year_is_from_today() -> None:
+    wednesday = date(2026, 12, 2)
+    for unit in ("week", "year", "quarter"):
+        node = ir.Calendar(unit, "this")
+        assert resolve.resolve(node, wednesday, resolve.COMING) == resolve.Day(wednesday), unit
 
 
 def test_a_range_into_a_stretch_in_progress_stops_at_today() -> None:

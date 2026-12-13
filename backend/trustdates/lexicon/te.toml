@@ -7,6 +7,8 @@ fillers = ["న", "లో", "కి", "తేదీ", "తేదీన", "వ", 
 daymark = ["తేదీ", "తేదీన", "వ", "వది"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["ప్రతి"]
+# A number right before these is an hour ("9 baje"), not a day.
+hourmark = ["గంటలకు", "గంటకు"]
 clock = ["గంటలకు", "గంటకు", "ఉదయం", "సాయంత్రం", "రాత్రి", "మధ్యాహ్నం"]
 
 [number]

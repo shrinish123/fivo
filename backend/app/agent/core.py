@@ -700,7 +700,13 @@ def _lines(turn: Turn) -> list[str | Line]:
     not read as today's. On a call, the call's offered words come first,
     so they are used only when the user said no date of their own."""
     dated = [line for line in turn.said or () if not line.past]
-    offered: list[str | Line] = [line for line in turn.said or () if line.past]
+    spoken = next(
+        (m["content"].lower() for m in reversed(turn.history) if m["role"] == "assistant"), ""
+    )
+    # The call's offer of yesterday stands once the agent has put it.
+    offered: list[str | Line] = [
+        line for line in turn.said or () if line.past and line.text.lower() in spoken
+    ]
     if dated:
         return [*offered, *dated]
     return [*offered, *(m["content"] for m in turn.history if m["role"] == "user"), turn.text]

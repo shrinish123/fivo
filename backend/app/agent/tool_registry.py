@@ -670,7 +670,7 @@ async def dispatch(
         parsed = spec.args_model.model_validate(args, context=dates_said)
     except ValidationError as exc:  # bubble as data
         if carried is not None:
-            carried.update(dates_said["saids"])
+            carried.update(dates_said.get("accepted", []))
         if takes_dates and refused is not None and dates_said["refused_saids"]:
             refused.setdefault(name, set()).update(
                 _refused_items(exc, args, dates_said["refused_saids"])
@@ -679,7 +679,7 @@ async def dispatch(
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}
     if carried is not None:
-        carried.update(dates_said["saids"])
+        carried.update(dates_said.get("accepted", []))
     if takes_dates and refused is not None and _dropped(args, refused.get(name, set())):
         return {
             "ok": False,
@@ -690,7 +690,7 @@ async def dispatch(
         }
     if takes_dates and lines:
         latest = lines[-1].text if isinstance(lines[-1], Line) else lines[-1]
-        passed = [*dates_said["saids"], *(carried or ())]
+        passed = [*dates_said.get("accepted", []), *(carried or ())]
         if left := read.left_out(latest, passed):
             # A draft with no date is dated today, and a rule with no start
             # starts today: a day in the user's message can't just be left out.
@@ -698,9 +698,9 @@ async def dispatch(
                 "ok": False,
                 "error": (
                     f"The user's message says {', '.join(repr(d) for d in left)}, but no date "
-                    "argument this turn carries it. Pass their words for it in the field it "
-                    "belongs to, in this draft or the tool call it is for, or ask the user "
-                    "which day they mean."
+                    "argument this turn carries it. If it dates this draft, pass their words "
+                    "for it in its field; if it belongs to another request in the message, make "
+                    "that call first; if neither, ask the user which day this one is."
                 ),
             }
 

@@ -151,7 +151,7 @@ def _lexicon() -> _Lexicon:
         )
         fillers.update(normalise(w) for w in data.get("fillers", []))
         clocks.update(normalise(w) for w in data.get("clock", []))
-        for key in ("ordinary", "back", "during", "dayon"):
+        for key in ("ordinary", "back", "during", "dayon", "hourmark"):
             lists.setdefault(key, set()).update(normalise(w) for w in data.get(key, []))
         for say in data.get("daymark", []):
             add(say, {"daymark": True}, stem, endings)
@@ -330,7 +330,14 @@ def _one(word: str, start: int, end: int, lex: _Lexicon) -> list[Token]:
         if not word.startswith(stem):
             continue
         tail = word[len(stem) :]
-        link = next(((w, r) for w, r in lex.after_links if tail.endswith(w)), None)
+        link = next(
+            (
+                (w, r)
+                for w, r in lex.after_links
+                if tail.endswith(w) and (tail[: -len(w)] == "" or tail[: -len(w)] in entry.endings)
+            ),
+            None,
+        )  # "जानेवारीपासून", never "कालिंदीपासून" (Kalindi)
         if tail not in entry.endings and link is None:
             continue
         if link is None:
@@ -353,6 +360,7 @@ def _clocks(out: list[Token]) -> list[Token]:
     for i in range(1, len(out)):
         if (
             out[i].kind == "clock"
+            and (out[i].text in listed("hourmark") or re.fullmatch(r"\d+(am|pm)", out[i].text))
             and out[i - 1].kind == "date"
             and all({k for k, _ in r} <= {"number", "year"} for r in out[i - 1].readings)
         ):

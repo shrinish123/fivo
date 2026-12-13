@@ -3743,3 +3743,86 @@ def test_a_deadline_before_a_stretch_is_the_day_before_it_starts() -> None:
     ctx = dated.context(datetime(2026, 12, 14, 12), ["paisa next month se pehle dunga"])
     got = TypeAdapter(dated.PayBy).validate_python("next month se pehle", context=ctx)
     assert got == date(2026, 12, 31).isoformat()
+
+
+@pytest.mark.asyncio
+async def test_a_date_given_as_a_reply_is_not_mistaken_for_the_amount(auth_client) -> None:
+    item = {"merchant": "Groceries", "amount": 500, "category": "Food & Dining"}
+    result = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "occurred_at": "15 nov"}]},
+        ["add 500 for groceries", "15 nov"],
+    )
+    assert result.get("ok") is not False, result
+
+
+@pytest.mark.asyncio
+async def test_a_month_field_takes_next_month(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client, "list_budgets", {"month": "next month"}, ["my budgets for next month?"]
+    )
+    assert result.get("ok") is not False, result
+
+
+@pytest.mark.asyncio
+async def test_a_date_refused_after_reading_cannot_be_dropped(auth_client) -> None:
+    refused: dict[str, set[tuple[str, str]]] = {}
+    item = {"merchant": "Rent", "amount": 15000, "category": "Housing"}
+    lines = ["paid rent 15000 last month"]
+    first = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "occurred_at": "last month"}]},
+        lines,
+        refused,
+    )
+    assert first["ok"] is False  # a whole month is not a day
+    again = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [item]}, lines, refused
+    )
+    assert "refused earlier" in again["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_date_is_not_counted_as_carried(auth_client) -> None:
+    carried: set[str] = set()
+    await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {
+            "items": [
+                {
+                    "merchant": "Rent",
+                    "amount": 15000,
+                    "category": "Housing",
+                    "occurred_at": "last month",
+                }
+            ]
+        },
+        ["paid rent 15000 last month"],
+        None,
+        carried,
+    )
+    assert "last month" not in carried
+
+
+def test_a_calls_offered_yesterday_stands_only_once_offered() -> None:
+    from app.agent import core
+    from trustdates.read import Line
+
+    def lines(spoken: str) -> list:
+        turn = core.Turn(
+            user=None,  # type: ignore[arg-type]
+            text="auto 100",
+            history=[
+                {"role": "assistant", "content": spoken},
+                {"role": "user", "content": "auto 100"},
+            ],
+            session_id=uuid.uuid4(),
+            said=[Line("yesterday", past=True)],
+        )
+        return [x.text if isinstance(x, Line) else x for x in core._lines(turn)]
+
+    assert "yesterday" not in lines("How was today?")
+    assert "yesterday" in lines("Yesterday has nothing logged. Anything from yesterday?")
