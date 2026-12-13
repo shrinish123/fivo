@@ -27,7 +27,7 @@ from app.agent.tools import calls, dated, reads, writes
 from app.agent.tools.errors import ToolError
 from app.core import local_time
 from app.models.user import User
-from trustdates import read
+from trustdates import lex, read
 from trustdates.read import Line
 
 if TYPE_CHECKING:
@@ -557,9 +557,19 @@ def _takes_dates(model: type[BaseModel]) -> bool:
     return dated.MARK in json.dumps(model.model_json_schema())
 
 
-# A refused date: the path to its draft item, the field, and what the
-# item holds apart from that field and its description.
-Refusal = tuple[tuple[str | int, ...], str, str]
+# Drafts that fall back to today with no date: a day in the user's message
+# can't just be left out of them. Other drafts (a budget, a spread of a
+# saved purchase) take no day of that kind.
+_TODAY_BY_DEFAULT = frozenset({"propose_create_transaction", "propose_create_recurring"})
+
+# A refused date: the field, what its draft item holds apart from that
+# field and its description, and the refused words.
+Refusal = tuple[str, str, tuple[str, ...]]
+
+
+def _words(value: Any) -> tuple[str, ...]:
+    parts = value if isinstance(value, list) else [value]
+    return tuple(w for p in parts if isinstance(p, str) for w in lex.words(p))
 
 
 def _rest(item: dict[str, Any], field: str) -> str:
@@ -589,31 +599,46 @@ def _items(
 
 
 def _refusals(exc: ValidationError, args: dict[str, Any], refused: list[Any]) -> set[Refusal]:
-    """Each refused date argument: where it sat, and its item. A field's
-    own error points at the field; a model validator's error points at the
-    item, whose fields are searched for the refused value."""
+    """Each refused date argument, with its item. A field's own error
+    points at the field; a model validator's error points at the item,
+    whose fields are searched for the refused value."""
     out: set[Refusal] = set()
     for error in exc.errors():
         value, loc = error.get("input"), tuple(error["loc"])
         if isinstance(value, dict):
             for k, v in value.items():
                 if v is not None and v in refused:
-                    out.add((loc, str(k), _rest(value, str(k))))
+                    out.add((str(k), _rest(value, str(k)), _words(v)))
         elif loc and value is not None and value in refused:
             item = _at(args, loc[:-1])
             if isinstance(item, dict):
-                out.add((loc[:-1], str(loc[-1]), _rest(item, str(loc[-1]))))
+                out.add((str(loc[-1]), _rest(item, str(loc[-1])), _words(value)))
     return out
 
 
-def _dropped(args: dict[str, Any], refused: set[Refusal]) -> bool:
-    """Whether a draft item whose date was refused is back without that
-    date: at the same place, or the same item at another place."""
-    return any(
-        not item.get(field) and (path == where or _rest(item, field) == rest)
-        for path, item in _items(args)
-        for where, field, rest in refused
-    )
+def _dropped(args: dict[str, Any], refused: set[Refusal], lines: list[str]) -> Refusal | None:
+    """A refusal whose draft item is back without its date. Let go only
+    when the date was made up: its words are in none of the user's lines,
+    and their latest line has no date words at all."""
+    for _, item in _items(args):
+        for refusal in refused:
+            field, rest, words = refusal
+            if item.get(field) or _rest(item, field) != rest:
+                continue
+            theirs = any(set(words) <= set(lex.words(line)) for line in lines)
+            if theirs or not lines or read.has_dates(lines[-1]):
+                return refusal
+    return None
+
+
+def _settle(args: dict[str, Any], refused: set[Refusal]) -> None:
+    """Drop the refusals a successful call has settled: the same item, now
+    with its date."""
+    for _, item in _items(args):
+        for refusal in list(refused):
+            field, rest, _ = refusal
+            if item.get(field) and _rest(item, field) == rest:
+                refused.discard(refusal)
 
 
 def _why(exc: ValidationError) -> str:
@@ -653,11 +678,12 @@ async def dispatch(
     ``session_id`` is the conversation a draft belongs to; ``call`` is the
     call's row, handed to the tools that run only on a call.
 
-    ``refused`` is kept for one turn: for each draft tool, where a date was
-    refused (the draft item, by its place, and the field). The same item
-    tried again without that date is refused too, or the draft would fall
-    back to today; the model asks instead. Only a message with no date
-    words at all lets a refused date go.
+    ``refused`` is kept for one turn: for each draft tool, the dates
+    refused, with their draft items. The same item tried again without that
+    date is refused too, or the draft would fall back to today; the model
+    asks instead. A made-up date (words the user never wrote, with no date
+    words in their latest line) may be dropped. A call that succeeds with
+    the date settles its refusal.
     ``carried`` is every date accepted this turn, in a call that succeeded:
     a day in the user's message must be carried by one of them.
     """
@@ -684,15 +710,9 @@ async def dispatch(
         return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}
-    latest = None
-    if lines:
-        latest = lines[-1].text if isinstance(lines[-1], Line) else lines[-1]
-    if (
-        takes_dates
-        and refused is not None
-        and _dropped(args, refused.get(name, set()))
-        and (not lines or any(read.has_dates(x.text if isinstance(x, Line) else x) for x in lines))
-    ):
+    texts = [x.text if isinstance(x, Line) else x for x in lines or ()]
+    latest = texts[-1] if texts else None
+    if takes_dates and refused is not None and _dropped(args, refused.get(name, set()), texts):
         return {
             "ok": False,
             "error": (
@@ -700,7 +720,7 @@ async def dispatch(
                 "their words for it, or ask them which day they mean; don't leave it out."
             ),
         }
-    if takes_dates and latest is not None:
+    if takes_dates and name in _TODAY_BY_DEFAULT and latest is not None:
         passed = [*dates_said.get("accepted", []), *(carried or ())]
         if left := read.left_out(latest, passed):
             # A draft with no date is dated today, and a rule with no start
@@ -745,6 +765,8 @@ async def dispatch(
     result = {"ok": True, **result}
     if carried is not None:
         carried.update(dates_said.get("accepted", []))
+    if refused is not None and name in refused:
+        _settle(args, refused[name])
     if used := dated.resolved(dates_said):
         # What each date argument meant, weekday included: the reply is
         # written from these, never from a date the model worked out.
