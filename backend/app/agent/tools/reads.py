@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.tools import dated
 from app.agent.tools.resolvers import resolve_category
 from app.core import local_time
 from app.models.transaction import Transaction
@@ -38,15 +39,7 @@ _MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 # ---------------------------------------------------------------------------
 
 
-class ListTransactionsArgs(BaseModel):
-    start_date: date | None = Field(
-        default=None,
-        description="Inclusive lower bound on transaction date. ISO format.",
-    )
-    end_date: date | None = Field(
-        default=None,
-        description="Inclusive upper bound on transaction date. ISO format.",
-    )
+class ListTransactionsArgs(dated.InPeriod):
     merchant: str | None = Field(
         default=None, description="Case-insensitive substring of merchant name."
     )
@@ -235,11 +228,15 @@ async def list_recurring(
 
 
 class ListBudgetsArgs(BaseModel):
-    month: str | None = Field(
+    month: dated.LookupMonth = Field(
         default=None,
         pattern=_MONTH_PATTERN,
+        json_schema_extra=dated.described(
+            "A month. Omit for the live current-period overview; pass one to see "
+            "how budgets landed in it."
+        ),
         description=(
-            "Month as YYYY-MM. Omit for the live current-period overview. "
+            "A month, as {said, as}. Omit for the live current-period overview. "
             "Pass a month to see how budgets landed in that specific month "
             "(including past months)."
         ),
@@ -420,9 +417,7 @@ async def list_accounts(
 # ---------------------------------------------------------------------------
 
 
-class CategoryBreakdownArgs(BaseModel):
-    start_date: date
-    end_date: date
+class CategoryBreakdownArgs(dated.InPeriod):
     transaction_type: str = Field(
         default="expense",
         description="'expense' (default) or 'income'.",
@@ -433,8 +428,8 @@ class CategoryBreakdownArgs(BaseModel):
         description=(
             "When true, also runs the window to compare with and attaches "
             "previous_amount / delta / delta_pct per category plus "
-            "previous_total. For 'vs last month', pass this month from the "
-            "1st to today: it compares with the same days of last month and "
+            "previous_total. For 'vs last month', pass this month as the "
+            "period: it compares with the same days of last month and "
             "adds last month's full total as previous_month_total. A whole "
             "past month compares with the month before it; any other range "
             "(e.g. a week) with the same number of days just before it. Use "
@@ -450,6 +445,8 @@ async def category_breakdown(
     session: AsyncSession,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
+    if args.start_date is None or args.end_date is None:
+        return {"ok": False, "error": "Pass the period to break down, as {said, as}."}
     if args.end_date < args.start_date:
         return {
             "ok": False,
@@ -653,10 +650,8 @@ async def search_merchants(
 
 
 class MonthlySummaryArgs(BaseModel):
-    month: str = Field(
-        ...,
-        pattern=_MONTH_PATTERN,
-        description="Month as YYYY-MM, e.g. '2026-06'.",
+    month: dated.RequiredMonth = Field(
+        ..., pattern=_MONTH_PATTERN, json_schema_extra=dated.described("The month.")
     )
 
 
@@ -688,10 +683,8 @@ async def monthly_summary(
 
 
 class BudgetContributionsArgs(BaseModel):
-    month: str = Field(
-        ...,
-        pattern=_MONTH_PATTERN,
-        description="Month as YYYY-MM.",
+    month: dated.RequiredMonth = Field(
+        ..., pattern=_MONTH_PATTERN, json_schema_extra=dated.described("The month.")
     )
     category: str | None = Field(
         default=None,
@@ -838,17 +831,17 @@ async def list_insights(
 # ---------------------------------------------------------------------------
 
 
-class PrepareExportArgs(BaseModel):
+class PrepareExportArgs(dated.InPeriod):
     format: str = Field(
         ...,
         description=("'csv' for a transaction export, or 'pdf' for a monthly summary report."),
     )
-    start_date: date | None = Field(default=None, description="csv only — inclusive lower bound.")
-    end_date: date | None = Field(default=None, description="csv only — inclusive upper bound.")
-    month: str | None = Field(
+    month: dated.LookupMonth = Field(
         default=None,
         pattern=_MONTH_PATTERN,
-        description="pdf only — month as YYYY-MM. Defaults to this month.",
+        json_schema_extra=dated.described(
+            "pdf only: the month (defaults to this month). csv takes period."
+        ),
     )
 
 

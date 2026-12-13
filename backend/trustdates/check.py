@@ -23,6 +23,7 @@ the user; a wrong acceptance costs a wrong answer.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -181,8 +182,10 @@ def check(said: str, node: ir.Node, messages: Sequence[str], *, start: bool = Fa
     end = at + len(span)
     for side, start_i, step in (("before", at - 1, -1), ("after", end, 1)):
         edge = span[0] if step < 0 else span[-1]
-        if start and _opens(edge):
-            continue  # "from 5th jan", "agle hafte se": what is beyond isn't the date
+        if start and (
+            _opens(edge) or (step > 0 and any(("connector", "since") in r for r in edge.readings))
+        ):
+            continue  # "from 5th jan", "agle hafte se", "जानेवारीपासून": what is beyond isn't the date
         n = _neighbour(toks, start_i, step)
         if n is None:
             continue
@@ -224,24 +227,51 @@ def uncovered(message: str, spans: Sequence[str]) -> list[str]:
             if span and have[i : i + len(span)] == span:
                 for j in range(i, i + len(span)):
                     covered[j] = True
+
+    def bare(t: lex.Token) -> bool:  # a number alone, which may be an amount ("5th" is a day)
+        return (
+            bool(t.readings)
+            and all({k for k, _ in r} <= {"number", "year"} for r in t.readings)
+            and not re.fullmatch(r"\d+(st|nd|rd|th)", t.text)
+        )
+
+    def keys(t: lex.Token) -> set[str]:
+        return {k for r in t.readings for k, _ in r}
+
+    def named(run: list[lex.Token]) -> bool:
+        """A date, not a duration: a month, weekday, edge, a word like
+        "yesterday", a day said as "5th", or a unit with "last", "ago" and
+        the like. "12 months" alone is how long, not when."""
+        for t in run:
+            if keys(t) & {"month", "weekday", "edge"} or re.fullmatch(r"\d+(st|nd|rd|th)", t.text):
+                return True
+            # "Today" left out is harmless: a draft is dated today anyway.
+            if any({"dir", "number"} <= {k for k, _ in r} for r in t.readings):
+                return True
+        has = set().union(*(keys(t) for t in run)) if run else set()
+        return "unit" in has and bool(has & {"rel", "dir", "back"})
+
     out: list[str] = []
     i = 0
     while i < len(toks):
-        if toks[i].kind != "date" or covered[i]:
+        if toks[i].kind != "date" or covered[i] or toks[i].optional:
             i += 1
             continue
         j = i
         run: list[lex.Token] = []
-        while j < len(toks) and toks[j].kind in ("date", "filler") and not covered[j]:
+        while (
+            j < len(toks)
+            and not covered[j]
+            and (toks[j].kind == "filler" or (toks[j].kind == "date" and not toks[j].optional))
+        ):
             if toks[j].kind == "date":
                 run.append(toks[j])
             j += 1
-        named = [
-            t
-            for t in run
-            if t.complete and not all({k for k, _ in r} == {"year"} for r in t.readings)
-        ]
-        if named:
+        while run and bare(run[-1]):
+            run.pop()
+        while run and bare(run[0]):
+            run.pop(0)
+        if named(run):
             out.append(" ".join(t.text for t in run))
-        i = j
+        i = max(j, i + 1)
     return out

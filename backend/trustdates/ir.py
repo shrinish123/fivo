@@ -175,7 +175,9 @@ def parse(data: Any) -> Node:
         if f.name in ("start", "end"):
             value = parse(value)
             if not isinstance(value, _POINTS):
-                raise InvalidStructureError(f"'{kind}.{f.name}' must be a single point, not {value}.")
+                raise InvalidStructureError(
+                    f"'{kind}.{f.name}' must be a single point, not {value}."
+                )
         elif f.name == "day" and cls is Weekday and isinstance(value, str):
             if value[:3].lower() not in WEEKDAYS:
                 raise InvalidStructureError(f"Unknown weekday {value!r}.")
