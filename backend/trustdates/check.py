@@ -111,10 +111,12 @@ def _opens(token: lex.Token) -> bool:
 
 
 def _amount(token: lex.Token, beside: lex.Token) -> bool:
-    """A bare number next to the span that is an amount, not part of the
-    date: too big to be a day of the month, or next to a word that is a
-    whole day by itself ("paid 20 yesterday"). Next to a month, weekday or
-    unit ("15 nov", "3 days") it may be the date's own number."""
+    """A bare number next to the span that is not part of the date: too
+    big to be a day of the month, or next to a word a number doesn't go
+    with ("paid 20 yesterday", "baant do agle mahine"). Next to a month,
+    weekday or unit ("15 nov", "3 days") it may be the date's own number."""
+    if re.fullmatch(r"\d+(st|nd|rd|th)", token.text):
+        return False  # "the 5th" is a day, never an amount
     if not token.readings or not all(
         {k for k, _ in r} <= {"number", "year"} for r in token.readings
     ):
@@ -122,9 +124,13 @@ def _amount(token: lex.Token, beside: lex.Token) -> bool:
     numbers = [v for r in token.readings for k, v in r if k == "number"]
     if numbers and all(isinstance(n, int) and n > 31 for n in numbers):
         return True
-    return beside.kind == "clock" or any(
-        {"dir", "number"} <= {k for k, _ in r} or ("number", 0) in r for r in beside.readings
-    )
+    takes_a_number = {"unit", "month", "weekday"}
+    return not any({k for k, _ in r} & takes_a_number for r in beside.readings)
+
+
+# Structures that are a whole stretch or a named day: "from" before them
+# means "during" ("orders from last week", "the order from 3 days ago").
+_STRETCH = (ir.Calendar, ir.Month, ir.Year, ir.Offset, ir.Rolling)
 
 
 def check(said: str, node: ir.Node, messages: Sequence[str], *, start: bool = False) -> Verdict:
@@ -159,9 +165,12 @@ def check(said: str, node: ir.Node, messages: Sequence[str], *, start: bool = Fa
     if start and not isinstance(node, (ir.Range, ir.Until)):
         required |= {("connector", "since")}
     provided: set[tuple[str, object]] = set()
+    during = lex.during_words()
     for t in span:
         if t.kind != "date":
             continue
+        if t.text in during and isinstance(node, _STRETCH):
+            continue  # "from last week": during it
         fits = [r for r in t.readings if r <= required]
         if not fits:
             meanings = " or ".join(_show(r) for r in t.readings)
@@ -195,6 +204,8 @@ def check(said: str, node: ir.Node, messages: Sequence[str], *, start: bool = Fa
             continue  # "paid 500 yesterday": the 500 is the amount
         if start and _opens(near):
             continue  # "starting this sunday": the start of the thing, said apart
+        if near.text in lex.during_words() and isinstance(node, _STRETCH):
+            continue  # "orders from last week": during it
         if near.binary_connector:
             other = _beyond(toks, n + step, step)
             if _complete(span) and _complete(other):

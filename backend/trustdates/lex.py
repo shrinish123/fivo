@@ -33,7 +33,8 @@ _DIGITS = {
 }
 _WORD = re.compile(
     r"\d{4}-\d{1,2}-\d{1,2}"  # 2026-12-05
-    r"|\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?(?![\d:])"  # 12/11, 12/11/2025, 3.11
+    r"|\d{1,2}/\d{1,2}(?:/\d{2,4})?(?![\d:])"  # 12/11, 12/11/2025
+    r"|\d{1,2}\.\d{1,2}\.\d{2,4}(?![\d:])"  # 12.11.2025 ("1.2 lakh" is an amount)
     r"|\d{1,2}:\d{2}"  # 8:30
     r"|\d+(?:st|nd|rd|th)?"  # 15, 28th
     r"|[^\s\d.,!?;:()\"'“”‘’/\-–—]+"  # a word, in any script
@@ -76,10 +77,23 @@ class _Entry:
     stem: bool = False  # may match the start of a longer word ("महिन्यात" by "महिन")
 
 
+# Chat shorthand that the word splitter would cut in two ("2day" is not
+# "2 day").
+_SHORTHAND = [
+    (re.compile(r"\b2day\b"), "today"),
+    (re.compile(r"\b2(?:moro|morow|morrow|mrw)\b"), "tomorrow"),
+    (re.compile(r"\b2nite\b"), "tonight"),
+]
+
+
 def normalise(text: str) -> str:
-    """Lower case, one form per character, digits in ASCII."""
+    """Lower case, one form per character, digits in ASCII, shorthand
+    written out."""
     text = unicodedata.normalize("NFC", text).lower()
-    return "".join(_DIGITS.get(ch, ch) for ch in text)
+    text = "".join(_DIGITS.get(ch, ch) for ch in text)
+    for pattern, full in _SHORTHAND:
+        text = pattern.sub(full, text)
+    return text
 
 
 def _split(text: str) -> list[tuple[str, int, int]]:
@@ -131,6 +145,17 @@ def _lexicon() -> tuple[
     stems = [e for e in phrases.values() if e.stem]
     stems.sort(key=lambda e: -len(e.words[0]))
     return phrases, stems, frozenset(fillers), frozenset(clocks)
+
+
+@cache
+def during_words() -> frozenset[str]:
+    """Words that, before a whole stretch or a named day, mean "during"
+    ("orders from last week")."""
+    words: set[str] = set()
+    for path in sorted(_DIR.glob("*.toml")):
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        words.update(normalise(w) for w in data.get("during", []))
+    return frozenset(words)
 
 
 def _number(word: str) -> tuple[Reading, ...] | None:
@@ -208,7 +233,18 @@ def _one(
     for entry in stems:  # longest stem first
         if word.startswith(entry.words[0]):
             readings = tuple(entry.readings)
-            rest = phrases.get((word[len(entry.words[0]) :],))
+            tail = word[len(entry.words[0]) :]
+            rest = phrases.get((tail,)) or next(
+                (
+                    e
+                    for k, e in phrases.items()
+                    if len(k) == 1
+                    and len(k[0]) >= 4
+                    and tail.endswith(k[0])
+                    and any(("connector", "since") in r for r in e.readings)
+                ),
+                None,
+            )
             if rest is not None and any(("connector", "since") in r for r in rest.readings):
                 # "जानेवारीपासून": the month and "from" in one word.
                 readings = tuple(r | c for r in readings for c in rest.readings)

@@ -109,6 +109,9 @@ def _calendar(today: date, unit: str, rel: ir.Rel | None, back: int = 1) -> tupl
         q_first = date(today.year, 3 * ((today.month - 1) // 3) + 1, 1)
         first = _add_months(q_first, 3 * k)
         return first, _month_end(_add_months(first, 2))
+    if unit == "fy":  # the Indian financial year, April to March
+        first_year = (today.year if today.month >= 4 else today.year - 1) + k
+        return date(first_year, 4, 1), date(first_year + 1, 3, 31)
     year = today.year + k
     return date(year, 1, 1), date(year, 12, 31)
 
@@ -331,6 +334,8 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
         if isinstance(node, (ir.Month, ir.Date)):
             return MonthOf(_month_start(_point(node, today, "near", anchor)[0]))
         if isinstance(node, (ir.Calendar, ir.Edge)) and getattr(node, "unit", None) == "month":
+            return MonthOf(_month_start(_point(node, today, "back", anchor)[0]))
+        if isinstance(node, ir.Offset):  # "starting now", "from next week"
             return MonthOf(_month_start(_point(node, today, "back", anchor)[0]))
         raise _UnclearError("a spread starts in a month: ask which month.")
 
