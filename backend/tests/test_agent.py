@@ -3469,3 +3469,111 @@ async def test_agent_sees_a_saved_draft_as_it_was_saved_edits_included(
     history = (await client.get(f"/api/v1/agent/sessions/{session_id}/messages")).json()
     saved = history["messages"][1]["proposals"][0]
     assert (saved["status"], saved["payload"]["amount"]) == ("committed", "300.00")
+
+
+# --- checked dates: first review ----------------------------------------------
+
+
+async def _dispatch_as(
+    auth_client, name: str, args: dict, lines: list[str], pending: list[str] | None = None
+):
+    from app.agent.tool_registry import dispatch
+    from app.core.database import async_session_factory
+    from app.models.chat import ChatSession
+
+    client, user_dict = auth_client
+    await _make_account(client)
+    user_id = uuid.UUID(user_dict["id"])
+    async with async_session_factory() as db:
+        chat = ChatSession(user_id=user_id)
+        db.add(chat)
+        await db.flush()
+        return await dispatch(
+            name,
+            args,
+            session=db,
+            user_id=user_id,
+            session_id=chat.id,
+            said=lines,
+            pending=pending,
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_delete_is_not_refused_for_naming_a_day(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client,
+        "propose_delete_transaction",
+        {"transaction_id": str(uuid.uuid4())},
+        ["delete yesterday's chai"],
+    )
+    assert "no date argument" not in result.get("error", "")
+
+
+@pytest.mark.asyncio
+async def test_a_date_said_before_a_follow_up_is_not_dropped(auth_client) -> None:
+    lines = ["add 300 dinner yesterday", "food"]
+    result = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{"merchant": "Dinner", "amount": 300, "category": "Food & Dining"}]},
+        lines,
+        pending=lines,
+    )
+    assert result["ok"] is False
+    assert "yesterday" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_breakdown_and_summary_default_to_this_month(auth_client) -> None:
+    breakdown = await _dispatch_as(auth_client, "category_breakdown", {}, ["top categories?"])
+    assert breakdown["ok"] is not False
+    assert breakdown["start_date"].endswith("-01")
+    summary = await _dispatch_as(auth_client, "monthly_summary", {}, ["how am I doing?"])
+    assert summary.get("ok") is not False
+
+
+@pytest.mark.asyncio
+async def test_a_budget_from_this_month_starts_on_its_first_day(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client,
+        "propose_set_budget",
+        {
+            "category": "Food & Dining",
+            "amount": 5000,
+            "start_date": {
+                "said": "from this month",
+                "as": {"type": "calendar", "unit": "month", "rel": "this"},
+            },
+        },
+        ["set food budget 5000 from this month"],
+    )
+    assert result.get("ok") is not False, result
+    assert " 1 " in f" {result['dates']} ", result["dates"]  # the 1st, not today
+
+
+def test_call_prompt_has_no_written_out_dates() -> None:
+    from pathlib import Path
+
+    for name in ("base_en.md", "base_hi.md"):
+        text = (Path("app/agent/call_prompts") / name).read_text()
+        assert "_iso}" not in text
+
+
+def test_a_call_that_offers_yesterday_lets_the_agent_date_it_yesterday() -> None:
+    from types import SimpleNamespace
+
+    from app.agent import call_briefs
+
+    call = SimpleNamespace(id=uuid.uuid4())
+    assert call_briefs.offered_dates(call) == []  # type: ignore[arg-type]
+    call_briefs._known[call.id] = call_briefs._Known(
+        fingerprint="x",
+        today_context="Yesterday has nothing logged. Once today's spends are saved, offer once...",
+        call_state="",
+        at=0.0,
+    )
+    try:
+        assert call_briefs.offered_dates(call) == ["yesterday"]  # type: ignore[arg-type]
+    finally:
+        del call_briefs._known[call.id]

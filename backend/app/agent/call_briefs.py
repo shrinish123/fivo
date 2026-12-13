@@ -25,7 +25,6 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -236,6 +235,16 @@ async def _work_out(
     return known
 
 
+def offered_dates(call: VoiceCall) -> list[str]:
+    """Date words the call's own brief puts to the user, written by code:
+    when it offers to add yesterday's spends, the user's "haan, auto 100"
+    is about yesterday although they never said the word."""
+    known = _known.get(call.id)
+    if known is not None and "Yesterday has nothing logged" in known.today_context:
+        return ["yesterday"]
+    return []
+
+
 async def remember(session: AsyncSession, call: VoiceCall, user: User, summary: str) -> None:
     """Keep what the call knows, given its context summary. Called when the
     call is set up, so its first turn doesn't wait for it."""
@@ -253,8 +262,6 @@ async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
     values = {
         "user_name": user.first_name,
         "today": now.strftime("%A, %d %B %Y"),
-        "today_iso": now.date().isoformat(),
-        "yesterday_iso": (now.date() - timedelta(days=1)).isoformat(),
         "call_brief": brief(call.kind, call.language),
         "today_context": summary,
         "call_state": call_state,

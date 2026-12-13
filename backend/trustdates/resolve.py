@@ -21,10 +21,12 @@ from typing import Any, Literal, cast
 
 from trustdates import ir
 
-Policy = Literal["lookup", "past", "coming", "spread"]
+Policy = Literal["lookup", "past", "coming", "period", "spread"]
 LOOKUP: Policy = "lookup"
 PAST: Policy = "past"
 COMING: Policy = "coming"
+# Where a stretch starts (a budget): "from this month" is its first day.
+PERIOD: Policy = "period"
 SPREAD: Policy = "spread"
 
 # A lookup may not run this far past today: "january to december", asked on
@@ -90,16 +92,19 @@ def _shift(today: date, rel: ir.Rel | None, back: int = 1) -> int:
     return {"last": -back, "this": 0, "next": 1, None: 0}[rel]
 
 
-def _calendar(today: date, unit: str, rel: ir.Rel | None, back: int = 1) -> tuple[date, date]:
+def _calendar(
+    today: date, unit: str, rel: ir.Rel | None, back: int = 1, *, lookback: bool = True
+) -> tuple[date, date]:
     k = _shift(today, rel, back)
     if unit in ("week", "weekend"):
         monday = today - timedelta(days=today.weekday()) + timedelta(weeks=k)
         if unit == "week":
             return monday, monday + timedelta(days=6)
         saturday = monday + timedelta(days=5)
-        if rel == "this" and saturday > today:
+        if rel == "this" and saturday > today and lookback:
             # Asked before Saturday, "this weekend" is the one just gone:
-            # a lookup has nothing to find in the one to come.
+            # a lookup has nothing to find in the one to come. Something
+            # that starts "this weekend" starts on the one to come.
             saturday -= timedelta(days=7)
         return saturday, saturday + timedelta(days=1)
     if unit == "month":
@@ -168,11 +173,11 @@ def _point(p: ir.Point, today: date, way: Way, anchor: date) -> tuple[date, date
     if isinstance(p, ir.Date):
         return (d := _date(p, today, way, anchor)), d
     if isinstance(p, ir.Edge):
-        start, end = _calendar(today, p.unit, p.rel)
+        start, end = _calendar(today, p.unit, p.rel, lookback=way != "forward")
         d = start if p.edge == "start" else end
         return d, d
     if isinstance(p, ir.Calendar):
-        return _calendar(today, p.unit, p.rel, p.back)
+        return _calendar(today, p.unit, p.rel, p.back, lookback=way != "forward")
     if isinstance(p, ir.Month):
         first = _month(p, today, way, anchor)
         return first, _month_end(first)
@@ -339,15 +344,32 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             return MonthOf(_month_start(_point(node, today, "back", anchor)[0]))
         raise _UnclearError("a spread starts in a month: ask which month.")
 
+    if policy in (COMING, PERIOD) and isinstance(node, ir.Since):
+        # "Since the 1st": a start already behind, said as such.
+        start = _point(node.start, today, "back", anchor)[0]
+        if start < _add_months(_month_start(today), -1):
+            raise _UnclearError(
+                "that start is long past, and every occurrence since would be added: "
+                "confirm the start with the user."
+            )
+        return Day(min(start, today))
     if not isinstance(node, (ir.Offset, ir.Weekday, ir.Date, ir.Edge, ir.Calendar, ir.Month)):
         raise _UnclearError("this needs one day: ask which day.")
+    if policy == PERIOD and (
+        isinstance(node, (ir.Calendar, ir.Month))
+        or (isinstance(node, ir.Edge) and node.edge == "start")
+    ):
+        first, last = _point(node, today, "forward", anchor)
+        if last < today:
+            raise _UnclearError("that has already gone.")
+        return Day(first)  # "from this month": from its first day
     way: Way = "back" if policy == PAST else "forward"
     if policy == PAST and isinstance(node, (ir.Calendar, ir.Month)):
         raise _UnclearError("this needs one day, not a whole stretch: ask which day.")
     start, _ = _point(node, today, way, anchor)
     if policy == PAST and start > today:
         raise _UnclearError("that hasn't happened yet.")
-    if policy == COMING and start < today:
+    if policy in (COMING, PERIOD) and start < today:
         if isinstance(node, (ir.Calendar, ir.Month)) and _month_start(today) <= start:
             start = today  # "from this month": from now
         else:

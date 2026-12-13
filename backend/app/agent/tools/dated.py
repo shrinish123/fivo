@@ -16,12 +16,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, time
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo, model_validator
 from pydantic.json_schema import SkipJsonSchema, WithJsonSchema
 
-from trustdates import check, ir, resolve
+from trustdates import check, ir, lex, resolve
 
 PHRASE = (
     "A date in the user's words: {said: their words for it, copied exactly from their "
@@ -121,16 +121,24 @@ def _resolved(
     return result
 
 
+def _points_back(said: str) -> bool:
+    return any(t.text in lex.listed("back") for t in lex.tokens(said))
+
+
 # ---------------------------------------------------------------------------
 # Field types
 # ---------------------------------------------------------------------------
 
 
 def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
+    starts = policy in (resolve.COMING, resolve.PERIOD)
+
     def validate(value: Any, info: ValidationInfo) -> Any:
         if value is None or not _from_model(info):
             return value
-        said, node = _checked(value, info, start=policy == resolve.COMING)
+        said, node = _checked(value, info, start=starts)
+        if starts and not isinstance(node, ir.Since) and _points_back(said):
+            node = ir.Since(start=cast(ir.Point, node))  # "since the 1st": a start already behind
         result = _resolved(said, node, info, policy)
         assert isinstance(result, resolve.Day)
         _note(info, said, spoken(result.day))
@@ -197,6 +205,8 @@ def described(text: str) -> Any:
 PastDay = Annotated[date | None, BeforeValidator(_day(resolve.PAST)), _AS_PHRASE]
 # Something that starts: a day, never before today.
 ComingDay = Annotated[date | None, BeforeValidator(_day(resolve.COMING)), _AS_PHRASE]
+# Where a stretch starts (a budget): "from this month" is its first day.
+PeriodStart = Annotated[date | None, BeforeValidator(_day(resolve.PERIOD)), _AS_PHRASE]
 # A promise to pay by a day, as an ISO date.
 PayBy = Annotated[str | None, BeforeValidator(_pay_by), _AS_PHRASE]
 # A month to look up, as "YYYY-MM".

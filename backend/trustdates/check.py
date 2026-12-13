@@ -121,6 +121,10 @@ def _amount(token: lex.Token, beside: lex.Token) -> bool:
         {k for k, _ in r} <= {"number", "year"} for r in token.readings
     ):
         return False
+    if any(k == "year" for r in token.readings for k, _ in r) and any(
+        "month" in {k for k, _ in r} for r in beside.readings
+    ):
+        return False  # "november 2019": the date's own year
     numbers = [v for r in token.readings for k, v in r if k == "number"]
     if numbers and all(isinstance(n, int) and n > 31 for n in numbers):
         return True
@@ -232,10 +236,12 @@ def uncovered(message: str, spans: Sequence[str]) -> list[str]:
     toks = lex.tokens(message)
     covered = [False] * len(toks)
     for said in spans:
-        span = _surfaces(lex.tokens(said))
-        have = _surfaces(toks)
-        for i in range(len(have) - len(span) + 1):
-            if span and have[i : i + len(span)] == span:
+        span = lex.tokens(said)
+        for i in range(len(toks) - len(span) + 1):
+            # Matched the way ``check`` finds a span ("nov" for "november").
+            if span and all(
+                _same(s, m) for s, m in zip(span, toks[i : i + len(span)], strict=True)
+            ):
                 for j in range(i, i + len(span)):
                     covered[j] = True
 
@@ -249,17 +255,42 @@ def uncovered(message: str, spans: Sequence[str]) -> list[str]:
     def keys(t: lex.Token) -> set[str]:
         return {k for r in t.readings for k, _ in r}
 
-    def named(run: list[lex.Token]) -> bool:
-        """A date, not a duration: a month, weekday, edge, a word like
-        "yesterday", a day said as "5th", or a unit with "last", "ago" and
-        the like. "12 months" alone is how long, not when."""
+    ambiguous = lex.listed("ambiguous")
+
+    def named(run: list[lex.Token], before: lex.Token | None, after: lex.Token | None) -> bool:
+        """A date, not a duration or an ordinary word: a month, weekday, a
+        word like "yesterday", a day said as "5th", an edge of a stretch, or
+        a unit with "last", "ago" and the like. Not "12 months" or "next 6
+        months" (how long), "this month's rent" (which rent), or "may" and
+        "sun" standing alone ("I may have", "Sun Pharma")."""
+        if not run:
+            return False
+        has = set().union(*(keys(t) for t in run))
+        if (
+            after is not None
+            and after.text == "s"
+            and "unit" in has
+            and not has & {"number", "dir"}
+        ):
+            return False  # "this month's rent"
+        if {"unit", "number"} <= has and any(
+            ("rel", "next") in r for t in run for r in t.readings
+        ):
+            return False  # "over the next 6 months"
+        if (
+            len(run) == 1
+            and run[0].text in ambiguous
+            and (before is None or before.kind not in ("date", "filler"))
+        ):
+            return False
         for t in run:
-            if keys(t) & {"month", "weekday", "edge"} or re.fullmatch(r"\d+(st|nd|rd|th)", t.text):
+            if keys(t) & {"month", "weekday"} or re.fullmatch(r"\d+(st|nd|rd|th)", t.text):
+                return True
+            if "edge" in keys(t) and has & {"unit", "month"}:
                 return True
             # "Today" left out is harmless: a draft is dated today anyway.
             if any({"dir", "number"} <= {k for k, _ in r} for r in t.readings):
                 return True
-        has = set().union(*(keys(t) for t in run)) if run else set()
         return "unit" in has and bool(has & {"rel", "dir", "back"})
 
     out: list[str] = []
@@ -282,7 +313,7 @@ def uncovered(message: str, spans: Sequence[str]) -> list[str]:
             run.pop()
         while run and bare(run[0]):
             run.pop(0)
-        if named(run):
+        if named(run, toks[i - 1] if i > 0 else None, toks[j] if j < len(toks) else None):
             out.append(" ".join(t.text for t in run))
         i = max(j, i + 1)
     return out
