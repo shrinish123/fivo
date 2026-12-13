@@ -5,15 +5,11 @@ stems = false
 fillers = ["the", "of", "on", "at", "onward", "date"]
 during = ["from"]
 back = ["since"]
-# Next to a span, these join it only from the side they belong on: "after
-# work" is not part of "yesterday", "went back" is not part of "last week".
-leads = ["from", "since", "till", "until", "upto", "up to", "to", "after", "starting", "through", "thru", "and"]
-trails = ["ago", "back", "onwards", "later", "hence"]
-# Words that are date words in another language's list and ordinary here
-# ("is" is Hinglish for "this"): they never join a span from outside it.
-ordinary = ["is", "do", "me", "a"]
-ambiguous = ["may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec", "start", "end"]
-clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "tonight", "o'clock"]
+daymark = ["date"]
+# Ordinary words that are also date words: left out of a date when they
+# can't join it ("I may", "ye kal wala").
+ordinary = ["is", "do", "me", "a", "may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec"]
+clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "o'clock"]
 
 [number]
 0 = ["zero"]
@@ -87,14 +83,23 @@ future = ["later", "hence"]
 start = ["start", "beginning", "begin", "first day"]
 end = ["end", "last day"]
 
-[connector]
-range = ["to", "and", "-", "through", "thru", "from", "till", "until", "upto", "up to"]
-since = ["since", "from", "onwards", "after", "starting", "beginning from"]
-until = ["till", "until", "upto", "up to"]
+[link]
+# Where each word sits: "to" joins two ends; "open" comes before the first
+# end ("from 1 to 5", "between 1 and 5"); "and" joins two ends only after
+# "between". since, until and before come before their point; since_after
+# comes after it ("the 10th onwards"); sofar closes a stretch or a start
+# ("1 nov till date").
+to = ["to", "-", "through", "thru", "till", "until", "upto", "up to", "til"]
+and = ["and"]
+open = ["from", "between"]
+since = ["since", "from", "after", "starting", "starting from", "start from", "beginning from", "w.e.f", "wef", "effective"]
+since_after = ["onwards", "onward"]
+until = ["till", "until", "upto", "up to", "til", "by"]
 before = ["before"]
+sofar = ["till date", "till now", "to date", "until now", "up to now", "so far"]
 
 [[phrase]]
-say = ["today", "now", "tday", "tdy", "todays"]
+say = ["today", "now", "tday", "tdy", "todays", "tonight", "this morning", "this afternoon", "this evening", "today morning", "today evening"]
 mean = [{number = 0, unit = "day"}]
 
 [[phrase]]
@@ -124,18 +129,8 @@ say = ["fortnight"]
 mean = [{number = 2, unit = "week"}]
 
 [[phrase]]
-say = ["last to last", "the one before last", "before last"]
+say = ["last to last", "the one before last", "before last", "last-to-last"]
 mean = [{rel = "last", back = 2}]
-
-[[phrase]]
-say = ["past"]
-mean = [{rel = "last"}, {rel = "last", number = 1}]
-
-# "So far": a stretch in progress already stops at today, so these may add
-# nothing ("this year so far"), or close a range ("1 nov till date").
-[[phrase]]
-say = ["till date", "till now", "to date", "until now", "up to now", "so far"]
-mean = [{connector = "since"}, {}]
 
 [[phrase]]
 say = ["last night"]
@@ -145,6 +140,10 @@ mean = [{number = 1, unit = "day", dir = "past"}]
 [[phrase]]
 say = ["every day", "every week", "every month", "every year", "daily", "weekly", "monthly", "yearly", "every"]
 mean = [{}]
+
+[[phrase]]
+say = ["this coming"]
+mean = [{rel = "next"}]
 
 [[phrase]]
 say = ["month end"]

@@ -1,12 +1,12 @@
-"""Tool arguments that are dates, as checked phrases.
+"""Tool arguments that are dates, as the user's own words.
 
-From the model, a date argument is a phrase: the user's own words copied
-(``said``) and the structure it read from them (``as``, see
-``trustdates.ir``). Validation checks the structure against the user's
-messages (``trustdates.check``) and resolves it by the field's policy
-(``trustdates.resolve``), so a handler only ever sees a real date. A phrase
-that fails the check comes back to the model as the tool's error, saying
-what is wrong; the model fixes it or asks the user.
+From the model, a date argument is the user's words for it, copied from
+their message. Validation finds those words in the user's messages and
+reads them (``trustdates.read``), then resolves what they say by the
+field's policy (``trustdates.resolve``), so a handler only ever sees a real
+date. Words that aren't the user's, aren't a whole date phrase, can't be
+read, or allow two answers come back to the model as the tool's error,
+saying why; the model passes the right words or asks the user.
 
 Code that builds tool arguments itself (calls, tests) is trusted: with no
 user lines in the validation context, a plain date is taken as is.
@@ -15,27 +15,21 @@ user lines in the validation context, a plain date is taken as is.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import UTC, date, datetime, time
-from typing import Annotated, Any, cast
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo, model_validator
 from pydantic.json_schema import SkipJsonSchema, WithJsonSchema
 
-from trustdates import check, ir, lex, resolve
+from trustdates import ir, lex, read, resolve
 
+# Marks a date argument in a tool's schema.
+MARK = "copied exactly from their message"
 PHRASE = (
-    "A date in the user's words: {said: their words for it, copied exactly from their "
-    "message, in their language and script; as: its structure (see DATES)}."
+    "A date as the user's own words, copied exactly from their message in their language "
+    'and script ("last friday", "pichle mahine", "5 to 10 nov"); never a date you '
+    "worked out."
 )
-
-
-class Phrase(BaseModel):
-    """What the model passes for a date."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    said: str = Field(description="The user's words for the date, copied exactly.")
-    as_: dict[str, Any] = Field(alias="as", description="Its structure (see DATES).")
 
 
 # ---------------------------------------------------------------------------
@@ -43,11 +37,18 @@ class Phrase(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def context(now: datetime, said: Iterable[str] | None) -> dict[str, Any]:
+def context(now: datetime, said: Iterable[str | read.Line] | None) -> dict[str, Any]:
     """The pydantic context for one tool call. ``now`` is in the user's
-    timezone; ``said`` is every line the user wrote in the conversation,
-    or None when the caller is code we trust, not the model."""
-    return {"now": now, "lines": None if said is None else list(said), "resolved": []}
+    timezone; ``said`` is every line the user wrote in the conversation
+    (with the day each was written), or None when the caller is code we
+    trust, not the model."""
+    return {
+        "now": now,
+        "lines": None if said is None else list(said),
+        "resolved": [],
+        "saids": [],  # the user's words passed for each date argument
+        "refused": 0,  # of those, the user's own words that were refused
+    }
 
 
 def resolved(ctx: dict[str, Any]) -> list[dict[str, str]]:
@@ -87,42 +88,86 @@ def _span(start: date | None, end: date) -> str:
     return spoken(start) if start == end else f"{spoken(start)} to {spoken(end)}"
 
 
-class _Refused(ValueError):
-    pass
+def _describe(result: resolve.Result) -> str:
+    if isinstance(result, resolve.Day):
+        return spoken(result.day)
+    if isinstance(result, resolve.Span):
+        return _span(result.start, result.end)
+    if isinstance(result, resolve.MonthOf):
+        return f"{result.first:%B %Y}"
+    return result.reason
 
 
-def _checked(value: Any, info: ValidationInfo, *, start: bool = False) -> tuple[str, ir.Node]:
-    """The phrase's words and structure, once the check passes."""
-    if not isinstance(value, dict):
-        raise ValueError(f"Pass the date as {{said, as}}, not {type(value).__name__}. {PHRASE}")
-    phrase = Phrase.model_validate(value)
-    try:
-        node = ir.parse(phrase.as_)
-    except ir.InvalidStructureError as exc:
-        raise ValueError(f"'as' for '{phrase.said}': {exc}") from None
-    verdict = check.check(phrase.said, node, _ctx(info)["lines"], start=start)
-    if not verdict:
+def _checked(
+    value: Any, info: ValidationInfo, *, draft: bool = False
+) -> tuple[str, tuple[ir.Node, ...]]:
+    """The user's words for a date and what they read as. ``draft``: the
+    field dates something with an amount, so a number that may be the
+    amount instead is asked about, not taken as the day."""
+    ctx = _ctx(info)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Pass the date as the user's words. {PHRASE}")
+    ctx.setdefault("saids", []).append(value)
+    found = read.find(value, ctx["lines"], _today(info))
+    if isinstance(found, read.Refused):
+        if found.theirs:
+            ctx["refused"] = ctx.get("refused", 0) + 1
+        raise ValueError(found.reason)
+    if not found.nodes:
+        raise ValueError(f"'{value}': ask the user which day they mean.")
+    if draft and found.amount is not None:
+        ctx["refused"] = ctx.get("refused", 0) + 1
         raise ValueError(
-            " ".join(verdict.reasons) + " If the words really say something else, ask the user."
+            f"In '{value}', {found.amount} may be the date or the amount, and the message has no "
+            "other number. Ask the user which they mean."
         )
-    return phrase.said, node
+    return value, found.nodes
 
 
 def _resolved(
     said: str,
-    node: ir.Node,
+    nodes: Iterable[ir.Node],
     info: ValidationInfo,
     policy: resolve.Policy,
     anchor: date | None = None,
 ) -> resolve.Result:
-    result = resolve.resolve(node, _today(info), policy, anchor)
-    if isinstance(result, resolve.Ask):
-        raise ValueError(f"'{said}': {result.reason} Ask the user which date they mean.")
-    return result
+    """The one answer the words allow under ``policy``. Words that read two
+    ways ("kal": yesterday or tomorrow) are settled by the policy when only
+    one way fits it; when both fit, or neither, the model asks."""
+    results: list[resolve.Result] = []
+    asks: list[resolve.Ask] = []
+    for node in nodes:
+        result = resolve.resolve(node, _today(info), policy, anchor)
+        if isinstance(result, resolve.Ask):
+            asks.append(result)
+        elif result not in results:
+            results.append(result)
+    if len(results) == 1:
+        return results[0]
+    if results:
+        options = " or ".join(_describe(r) for r in results)
+        raise ValueError(f"'{said}' could mean {options}. Ask the user which they mean.")
+    raise ValueError(f"'{said}': {asks[0].reason} Ask the user which date they mean.")
 
 
 def _points_back(said: str) -> bool:
     return any(t.text in lex.listed("back") for t in lex.tokens(said))
+
+
+def _spread_start(node: ir.Node) -> ir.Node:
+    """A spread starts in the month said: "agle mahine se", "from march"."""
+    return node.start if isinstance(node, ir.Since) else node
+
+
+def _as_start(said: str, node: ir.Node) -> ir.Node:
+    """For a field where something starts, only "since" points back ("since
+    the 1st"); "from the 20th" or "starting next month" looks forward."""
+    if isinstance(node, ir.Since) != _points_back(said):
+        if isinstance(node, ir.Since):
+            return node.start
+        if isinstance(node, ir._POINTS):
+            return ir.Since(node)
+    return node
 
 
 # ---------------------------------------------------------------------------
@@ -136,14 +181,10 @@ def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
     def validate(value: Any, info: ValidationInfo) -> Any:
         if value is None or not _from_model(info):
             return value
-        said, node = _checked(value, info, start=starts)
-        if starts and isinstance(node, ir.Since) != _points_back(said):
-            # Only "since" points a start back ("since the 1st"); "from the
-            # 20th" or "starting next month" looks forward.
-            node = (
-                node.start if isinstance(node, ir.Since) else ir.Since(start=cast(ir.Point, node))
-            )
-        result = _resolved(said, node, info, policy)
+        said, nodes = _checked(value, info, draft=True)
+        if starts:
+            nodes = tuple(_as_start(said, n) for n in nodes)
+        result = _resolved(said, nodes, info, policy)
         assert isinstance(result, resolve.Day)
         _note(info, said, spoken(result.day))
         return result.day
@@ -154,22 +195,45 @@ def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
 def _pay_by(value: Any, info: ValidationInfo) -> Any:
     if value is None or not _from_model(info):
         return value
-    said, node = _checked(value, info, start=True)
-    if isinstance(node, ir.Since):
-        node = node.start  # "pay by": a deadline, never behind
-    result = _resolved(said, node, info, resolve.DUE)
-    assert isinstance(result, resolve.Day)
-    _note(info, said, spoken(result.day))
-    return result.day.isoformat()
+    said, nodes = _checked(value, info, draft=True)
+    days: list[date] = []
+    asks: list[str] = []
+    for node in nodes:
+        before = isinstance(node, ir.Until) and node.before
+        if isinstance(node, ir.Since):
+            node = node.start  # "pay by": a deadline, never behind
+        elif isinstance(node, ir.Until):
+            node = node.end  # "15 tak", "till friday": by then
+        result = resolve.resolve(node, _today(info), resolve.DUE)
+        if isinstance(result, resolve.Ask):
+            asks.append(result.reason)
+            continue
+        assert isinstance(result, resolve.Day)
+        day = result.day - timedelta(days=1) if before else result.day  # "before the 15th"
+        if day < _today(info):
+            asks.append("that has already gone.")
+        elif day not in days:
+            days.append(day)
+    if len(days) != 1:
+        if days:
+            options = " or ".join(spoken(d) for d in days)
+            raise ValueError(f"'{said}' could mean {options}. Ask the user which they mean.")
+        raise ValueError(f"'{said}': {asks[0]} Ask the user which date they mean.")
+    _note(info, said, spoken(days[0]))
+    return days[0].isoformat()
 
 
 def _month(value: Any, info: ValidationInfo) -> Any:
     """A month to look up, as "YYYY-MM"."""
     if value is None or not _from_model(info):
         return value
-    said, node = _checked(value, info)
-    result = _resolved(said, node, info, resolve.LOOKUP)
-    assert isinstance(result, resolve.Span) and result.start is not None
+    said, nodes = _checked(value, info)
+    result = _resolved(said, nodes, info, resolve.LOOKUP)
+    assert isinstance(result, resolve.Span)
+    if result.start is None:
+        raise ValueError(
+            f"'{said}' is not one month ({_span(result.start, result.end)}). Pass a month."
+        )
     if (result.start.year, result.start.month) != (
         result.end.year,
         result.end.month,
@@ -181,18 +245,7 @@ def _month(value: Any, info: ValidationInfo) -> Any:
     return f"{result.start:%Y-%m}"
 
 
-_PHRASE_OBJECT = {
-    "type": "object",
-    "properties": {
-        "said": {
-            "type": "string",
-            "description": "The user's words for the date, copied exactly.",
-        },
-        "as": {"type": "object", "description": "Its structure (see DATES)."},
-    },
-    "required": ["said", "as"],
-}
-_PHRASE_SCHEMA = {"anyOf": [_PHRASE_OBJECT, {"type": "null"}]}
+_PHRASE_SCHEMA = {"anyOf": [{"type": "string"}, {"type": "null"}], "description": PHRASE}
 _AS_PHRASE = WithJsonSchema(_PHRASE_SCHEMA)
 
 
@@ -249,8 +302,8 @@ def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
                 else parsed.date()
             )
         return today
-    said, node = _checked(value, info)
-    result = _resolved(said, node, info, resolve.PAST)
+    said, nodes = _checked(value, info, draft=True)
+    result = _resolved(said, nodes, info, resolve.PAST)
     assert isinstance(result, resolve.Day)
     now = _ctx(info)["now"]
     when = (
@@ -267,8 +320,9 @@ def month_near(data: dict[str, Any], key: str, info: ValidationInfo, near: date)
     value = data.get(key)
     if value is None or not _from_model(info):
         return
-    said, node = _checked(value, info, start=True)
-    result = _resolved(said, node, info, resolve.SPREAD, near)
+    said, nodes = _checked(value, info, draft=True)
+    nodes = tuple(_spread_start(n) for n in nodes)
+    result = _resolved(said, nodes, info, resolve.SPREAD, near)
     assert isinstance(result, resolve.MonthOf)
     data[key] = result.first
     _note(info, said, f"{result.first:%B %Y}")
@@ -279,8 +333,9 @@ def checked_phrase(value: Any, info: ValidationInfo) -> Any:
     something only it has (a transaction's date)."""
     if value is None or not _from_model(info):
         return value
-    said, node = _checked(value, info, start=True)
-    return {"said": said, "as": ir.dump(node), "today": _today(info).isoformat()}
+    said, nodes = _checked(value, info, draft=True)
+    nodes = tuple(_spread_start(n) for n in nodes)
+    return {"said": said, "as": [ir.dump(n) for n in nodes], "today": _today(info).isoformat()}
 
 
 def spread_start(value: Any, near: date) -> date:
@@ -290,12 +345,17 @@ def spread_start(value: Any, near: date) -> date:
         return value.replace(day=1)
     if isinstance(value, str):
         return date.fromisoformat(value[:10]).replace(day=1)
-    result = resolve.resolve(
-        ir.parse(value["as"]), date.fromisoformat(value["today"]), resolve.SPREAD, near
-    )
-    if not isinstance(result, resolve.MonthOf):
+    today = date.fromisoformat(value["today"])
+    firsts = {
+        result.first
+        for data in value["as"]
+        if isinstance(
+            result := resolve.resolve(ir.parse(data), today, resolve.SPREAD, near), resolve.MonthOf
+        )
+    }
+    if len(firsts) != 1:
         raise ValueError(f"'{value['said']}': ask the user which month.")
-    return result.first
+    return firsts.pop()
 
 
 # ---------------------------------------------------------------------------
@@ -331,8 +391,8 @@ class InPeriod(BaseModel):
             raise ValueError(f"Pass the stretch as period. {PHRASE}")
         if value is None:
             return data
-        said, node = _checked(value, info)
-        result = _resolved(said, node, info, resolve.LOOKUP)
+        said, nodes = _checked(value, info)
+        result = _resolved(said, nodes, info, resolve.LOOKUP)
         assert isinstance(result, resolve.Span)
         data["start_date"], data["end_date"] = result.start, result.end
         _note(info, said, _span(result.start, result.end))

@@ -1,0 +1,235 @@
+"""The reader: date phrases in a message, read by code."""
+
+from __future__ import annotations
+
+import time
+from datetime import date
+
+import pytest
+
+from trustdates import gen, ir, lex, read, resolve
+
+T = date(2026, 12, 13)  # a Sunday
+
+
+def nodes(said: str, message: str, today: date = T) -> list[ir.Node]:
+    found = read.find(said, [message], today)
+    assert isinstance(found, read.Found), found.reason
+    return list(found.nodes)
+
+
+def refused(said: str, message: str, today: date = T) -> read.Refused:
+    found = read.find(said, [message], today)
+    assert isinstance(found, read.Refused), found
+    return found
+
+
+# --- the grammar covers every template ----------------------------------------
+
+
+@pytest.mark.parametrize("lang,said,node", list(gen.phrases()))
+def test_every_template_phrase_reads_as_its_structure(lang: str, said: str, node: ir.Node) -> None:
+    got = nodes(said, f"spent on {said} please")
+    want = resolve.resolve(node, T, resolve.LOOKUP)
+    assert want in [resolve.resolve(n, T, resolve.LOOKUP) for n in got], [ir.dump(n) for n in got]
+
+
+# --- what a phrase reads as ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message,said,want",
+    [
+        ("show spending from the 10th onwards", "from the 10th onwards", ir.Since(ir.Date(10))),
+        ("spends from 1 to 15 nov", "1 to 15 nov", ir.Range(ir.Date(1), ir.Date(15, 11))),
+        (
+            "1 nov to 15 dec ka kharcha",
+            "1 nov to 15 dec",
+            ir.Range(ir.Date(1, 11), ir.Date(15, 12)),  # each number with its own month
+        ),
+        ("navambar ki 15 ko 500 diye", "navambar ki 15", ir.Date(15, 11)),
+        ("15 of november", "15 of november", ir.Date(15, 11)),
+        ("do navambar ko 300", "do navambar", ir.Date(2, 11)),
+        ("baant do agle mahine se", "agle mahine se", ir.Since(ir.Calendar("month", "next"))),
+        ("pichle 15 din ka kharcha", "pichle 15 din", ir.Rolling(15, "day")),
+        ("गेल्या ३० दिवसांचा खर्च दाखव", "गेल्या ३० दिवसांचा", ir.Rolling(30, "day")),
+        ("log 900 dinner on 12/11", "12/11", ir.Date(12, 11)),
+        ("15 tak bhar dunga", "15 tak", ir.Until(ir.Date(15))),
+        ("till friday", "till friday", ir.Until(ir.Weekday(4))),
+        ("before the 15th", "before the 15th", ir.Until(ir.Date(15), before=True)),
+        ("15 tareekh se pehle", "15 tareekh se pehle", ir.Until(ir.Date(15), before=True)),
+        ("1 nov se aaj tak", "1 nov se aaj tak", ir.Since(ir.Date(1, 11))),
+        ("15 se 20 tak ka kharcha", "15 se 20 tak", ir.Range(ir.Date(15), ir.Date(20))),
+        ("जानेवारीपासून दर महिन्याला 500", "जानेवारीपासून", ir.Since(ir.Month(1))),
+        ("this year so far", "this year so far", ir.Calendar("year", "this")),
+        ("end of november bill", "end of november", ir.Edge("end", "month", month=11)),
+        ("in june", "june", ir.Month(6)),
+        ("spent 500 in may", "in may", ir.Month(5)),
+        ("spent on sat 300", "sat", ir.Weekday(5)),
+        ("orders from last week", "from last week", ir.Calendar("week", "last")),
+        ("since monday", "since monday", ir.Since(ir.Weekday(0))),
+        ("pichle mahine ki 5 tareekh", "pichle mahine ki 5 tareekh", ir.Date(5, month_rel="last")),
+        ("between 1 and 5 dec", "between 1 and 5 dec", ir.Range(ir.Date(1), ir.Date(5, 12))),
+        ("this coming friday dinner", "this coming friday", ir.Weekday(4, rel="next")),
+        ("show november 2019", "november 2019", ir.Month(11, year=2019)),
+        ("electricity bill for november 1200", "november", ir.Month(11)),
+        ("electricity bill 5 nov 2000", "5 nov", ir.Date(5, 11)),  # 2000: an amount
+        ("chai 20 yesterday", "yesterday", ir.Offset(1, "day")),
+        ("kal 20 ka samosa", "kal", ir.Offset(1, "day")),
+        ("spent 300 yesterday after work", "yesterday", ir.Offset(1, "day")),
+        ("what is last month's total", "last month", ir.Calendar("month", "last")),
+        ("mai kal auto ke 100 diye", "kal", ir.Offset(1, "day")),
+        ("कल बादाम 500", "कल", ir.Offset(1, "day")),
+        ("compare this month to last month", "this month", ir.Calendar("month", "this")),
+        ("compare this month to last month", "last month", ir.Calendar("month", "last")),
+        ("2 din pehle 450 ka zomato order", "2 din pehle", ir.Offset(2, "day")),  # not 450 days
+        ("add 60 for parking this morning", "this morning", ir.Offset(0, "day")),
+        (
+            "पुढच्या महिन्याच्या ५ तारखेपासून दर महिन्याला ८००",
+            "पुढच्या महिन्याच्या ५ तारखेपासून",
+            ir.Since(ir.Date(5, month_rel="next")),
+        ),
+        ("paid 300 friday last week", "friday last week", ir.Weekday(4, week="last")),
+    ],
+)
+def test_a_phrase_reads_as_the_user_meant(message: str, said: str, want: ir.Node) -> None:
+    got = nodes(said, message)
+    assert want in got, [ir.dump(n) for n in got]
+
+
+def test_a_word_with_two_meanings_keeps_both_for_the_field_to_settle() -> None:
+    got = nodes("kal", "kal auto 100")
+    assert ir.Offset(1, "day") in got and ir.Offset(1, "day", "future") in got
+
+
+# --- what is refused ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message,said,why",
+    [
+        ("spent 200 the day before yesterday", "yesterday", "longer phrase"),
+        ("show spending from the 10th onwards", "the 10th", "part of"),
+        ("how much did i spend last to last week", "last week", "longer phrase"),
+        ("spends from 1 to 15 nov", "15 nov", "part of"),
+        ("1 nov to 15 nov", "1 nov", "part of"),
+        ("navambar ki 15 ko 500 diye", "navambar", "part of"),
+        ("pichle 15 din ka kharcha", "last two weeks", "isn't in the user's messages"),
+        ("paid 650 for a cab on 20 dec", "2025-12-20", "isn't in the user's messages"),
+        ("pichle mahine ke aakhri hafte", "pichle mahine", "next to"),
+        ("aaj kal sab mehenga", "aaj", "next to"),
+        ("I may have spent 200 on chai", "may", "isn't a date"),
+        ("paid 500 yesterday", "500 yesterday", "more than the date"),
+        ("auto yesterday please", "auto yesterday", "aren't part of a date"),
+    ],
+)
+def test_words_that_are_not_one_whole_date_are_refused(message: str, said: str, why: str) -> None:
+    assert why in refused(said, message).reason
+
+
+def test_a_refusal_says_whether_the_words_were_the_users() -> None:
+    assert refused("last friday", "auto 100").theirs is False  # made up: may be dropped
+    assert refused("pichle mahine", "pichle mahine ke aakhri hafte").theirs is True
+
+
+def test_a_relative_date_from_an_earlier_day_is_asked_about() -> None:
+    old = read.Line("kal auto 100", day=date(2026, 12, 10))
+    found = read.find("kal", [old, "and the receipt?"], T)
+    assert isinstance(found, read.Refused) and "Thu 10 Dec" in found.reason
+    fixed = read.Line("auto 100 on 5 dec", day=date(2026, 12, 10))
+    assert isinstance(read.find("5 dec", [fixed], T), read.Found)
+
+
+def test_a_line_written_by_code_about_the_past_never_means_tomorrow() -> None:
+    found = read.find("kal", [read.Line("kal", past=True), "haan auto 100"], T)
+    assert isinstance(found, read.Found) and found.nodes == (ir.Offset(1, "day"),)
+
+
+def test_the_latest_line_with_the_words_is_read() -> None:
+    lines = [read.Line("kal 100 auto", day=date(2026, 12, 10)), "kal 200 chai"]
+    assert isinstance(read.find("kal", lines, T), read.Found)
+
+
+# --- a number that may be the amount ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message,said,amount",
+    [
+        ("spent 15 nov", "15 nov", "15"),
+        ("paid 500 on 15 nov", "15 nov", None),
+        ("15 tareekh ko auto", "15 tareekh", None),
+        ("spent 300 on the 15th", "the 15th", None),
+        ("spent on 15th nov", "15th nov", None),
+        ("1 to 15 nov ka kharcha", "1 to 15 nov", None),
+    ],
+)
+def test_a_plain_number_with_no_other_amount_is_flagged(
+    message: str, said: str, amount: str | None
+) -> None:
+    found = read.find(said, [message], T)
+    assert isinstance(found, read.Found)
+    assert found.amount == amount
+
+
+# --- dates left out of a draft ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message,saids,left",
+    [
+        ("kal 500 ka petrol aur parso 200 ka khana", ["kal"], ["parso"]),
+        ("auto 100 yesterday", [], ["yesterday"]),
+        ("laptop 60000 bought on 5 november", ["5 nov"], []),
+        ("chai 20, and how much last week?", [], []),  # a stretch dates nothing
+        ("electricity bill for november 1200", [], []),
+        ("start a monthly sip of 5000", [], []),
+        ("sun pharma 300", [], []),
+        ("auto 100 today", [], []),  # a draft is dated today anyway
+    ],
+)
+def test_a_day_left_out_of_a_draft_is_found(
+    message: str, saids: list[str], left: list[str]
+) -> None:
+    assert read.left_out(message, saids) == left
+
+
+# --- resolving ----------------------------------------------------------------
+
+
+def test_this_friday_for_something_coming_is_the_one_to_come() -> None:
+    result = resolve.resolve(ir.Weekday(4, rel="this"), T, resolve.COMING)  # said on a Sunday
+    assert result == resolve.Day(date(2026, 12, 18))
+
+
+def test_a_range_into_a_stretch_in_progress_stops_at_today() -> None:
+    node = ir.Range(ir.Calendar("month", "last"), ir.Calendar("month", "this"))
+    assert resolve.resolve(node, T, resolve.LOOKUP) == resolve.Span(date(2026, 11, 1), T)
+
+
+def test_the_edge_of_a_named_month() -> None:
+    end = resolve.resolve(ir.Edge("end", "month", month=11), T, resolve.PAST)
+    assert end == resolve.Day(date(2026, 11, 30))
+    spread = resolve.resolve(ir.Since(ir.Edge("start", "month", month=6)), T, resolve.SPREAD)
+    assert isinstance(spread, resolve.Ask)  # a spread starts in a month, not "since"
+    start = resolve.resolve(ir.Edge("start", "month", month=6), T, resolve.SPREAD, T)
+    assert start == resolve.MonthOf(date(2026, 6, 1))
+
+
+# --- speed --------------------------------------------------------------------
+
+
+def test_reading_costs_time_in_the_message_not_the_word_lists() -> None:
+    message = (
+        "kal 500 ka petrol aur parso 200 ka khana, pichle hafte ka total, and from 1 to 15 nov "
+        "the swiggy orders, since monday 300 auto, गेल्या ३० दिवसांचा खर्च"
+    )
+    read.read.cache_clear()
+    lex.tokens.cache_clear()
+    start = time.perf_counter()
+    for i in range(200):
+        read.read(f"{message} {i}")  # a new text each time: nothing cached
+    per = (time.perf_counter() - start) / 200
+    assert per < 0.01, f"{per * 1000:.2f} ms per message"
+    # Stem lookups go by first letters, not through every stem.
+    assert max(len(g) for g in lex._lexicon().stems.values()) < 40

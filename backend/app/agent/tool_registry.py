@@ -27,6 +27,8 @@ from app.agent.tools import calls, dated, reads, writes
 from app.agent.tools.errors import ToolError
 from app.core import local_time
 from app.models.user import User
+from trustdates import read
+from trustdates.read import Line
 
 if TYPE_CHECKING:
     from app.models.voice_call import VoiceCall
@@ -548,28 +550,11 @@ register(
 )
 
 
-def _spans(value: Any) -> list[str]:
-    """Every ``said`` in a tool's arguments."""
-    if isinstance(value, dict):
-        own = [value["said"]] if isinstance(value.get("said"), str) and "as" in value else []
-        return own + [s for v in value.values() for s in _spans(v)]
-    if isinstance(value, list):
-        return [s for v in value for s in _spans(v)]
-    return []
-
-
 @cache
 def _takes_dates(model: type[BaseModel]) -> bool:
     """Whether a tool has any date argument: only then can a date the user
     said be carried, or left out."""
-    return '"said"' in json.dumps(model.model_json_schema())
-
-
-def _dates_left_out(args: dict[str, Any], messages: Iterable[str]) -> list[str]:
-    from trustdates import check
-
-    spans = _spans(args)
-    return [d for m in messages for d in check.uncovered(m, spans)]
+    return dated.MARK in json.dumps(model.model_json_schema())
 
 
 def _why(exc: ValidationError) -> str:
@@ -591,15 +576,15 @@ async def dispatch(
     session_id: uuid.UUID | None = None,
     surface: str = CHAT,
     call: VoiceCall | None = None,
-    said: Iterable[str] | None = None,
+    said: Iterable[str | Line] | None = None,
     refused: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Validate args + run the handler. Returns ``{"ok": bool, ...}``.
 
     ``said`` is every line the user wrote in the conversation, when a model
-    filled ``args``. Date arguments are then phrases, checked against those
-    lines and resolved by code (``app.agent.tools.dated``). Code that builds
-    the arguments itself leaves it out, and plain dates are taken.
+    filled ``args``. Date arguments are then the user's words, read from
+    those lines and resolved by code (``app.agent.tools.dated``). Code that
+    builds the arguments itself leaves it out, and plain dates are taken.
 
     Errors are returned as ``{"ok": False, "error": "..."}`` so the
     planner can see them in the next round and self-correct.
@@ -608,10 +593,11 @@ async def dispatch(
     ``session_id`` is the conversation a draft belongs to; ``call`` is the
     call's row, handed to the tools that run only on a call.
 
-    ``refused`` is kept for one turn: the draft tools whose dates were
-    refused in it, with how many dates they carried. Trying the draft again
-    with fewer is refused too, or a refused date could be dropped and the
-    draft fall back to today.
+    ``refused`` is kept for one turn: the draft tools for which a date in
+    the user's own words was refused, with how many dates they carried.
+    Trying the draft again with fewer is refused too, or a date the user
+    said could be dropped and the draft fall back to today. (A date the
+    user never said may be dropped: that is the fix.)
     """
     spec = REGISTRY.get(name)
     if spec is None or surface not in spec.surfaces:
@@ -628,33 +614,35 @@ async def dispatch(
     lines = None if said is None else list(said)
     dates_said = dated.context(now, lines)
     takes_dates = spec.returns_proposal and _takes_dates(spec.args_model)
-    if takes_dates and refused is not None and len(_spans(args)) < refused.get(name, 0):
-        return {
-            "ok": False,
-            "error": (
-                "A date for this draft was refused earlier in this turn. Pass the date the user "
-                "said, corrected, or ask them which day they mean; don't leave it out."
-            ),
-        }
-    if takes_dates and lines and (left := _dates_left_out(args, lines[-1:])):
-        # A draft with no date is dated today, and a rule with no start
-        # starts today: a date in the user's message can't just be left out.
-        return {
-            "ok": False,
-            "error": (
-                f"The user's message says {', '.join(repr(d) for d in left)}, but no date argument "
-                "carries it. Pass it as a date {said, as} for the field it belongs to, or ask the "
-                "user which day they mean."
-            ),
-        }
     try:
         parsed = spec.args_model.model_validate(args, context=dates_said)
     except ValidationError as exc:  # bubble as data
-        if takes_dates and refused is not None and (spans := len(_spans(args))):
-            refused[name] = max(refused.get(name, 0), spans)
+        if takes_dates and refused is not None and dates_said["refused"]:
+            refused[name] = max(refused.get(name, 0), len(dates_said["saids"]))
         return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}
+    if takes_dates and refused is not None and len(dates_said["saids"]) < refused.get(name, 0):
+        return {
+            "ok": False,
+            "error": (
+                "A date the user said for this draft was refused earlier in this turn. Pass "
+                "their words for it, or ask them which day they mean; don't leave it out."
+            ),
+        }
+    if takes_dates and lines:
+        latest = lines[-1].text if isinstance(lines[-1], Line) else lines[-1]
+        if left := read.left_out(latest, dates_said["saids"]):
+            # A draft with no date is dated today, and a rule with no start
+            # starts today: a day in the user's message can't just be left out.
+            return {
+                "ok": False,
+                "error": (
+                    f"The user's message says {', '.join(repr(d) for d in left)}, but no date "
+                    "argument carries it. Pass their words for it in the field it belongs to, "
+                    "or ask the user which day they mean."
+                ),
+            }
 
     if surface == VOICE_CALL and spec.for_call is not None:
         parsed = spec.for_call(parsed)

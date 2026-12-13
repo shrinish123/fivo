@@ -1,13 +1,19 @@
 """Words to typed tokens, from one word list per language.
 
 A token is a run of the user's words with what it can mean, as a list of
-readings. Each reading is a small set of facts, the same facts a structure
-claims (see ``ir.facts``): "kal" reads as one day past or one day future;
-"to" reads as a range connector; "15" reads as the number 15.
+readings. Each reading is a small set of facts: "kal" reads as one day past
+or one day future; "pichle" as ``rel=last``; "15" as the number 15. Words
+that join or bound a date carry a ``link`` fact saying where they sit:
+``to`` between two ends, ``since`` before its point, ``since_after`` after
+it ("somvar se"), and so on (see ``read``).
 
 Languages are data: ``lexicon/<lang>.toml``. Adding a language means adding
 a file, not code. All files are loaded together, so mixed speech ("pichle
 week ka total") works.
+
+Lookups stay flat as the lists grow: phrases are found by their words in a
+dict, stems by their first letters, so the cost of a word does not depend
+on how many words the lists hold.
 """
 
 from __future__ import annotations
@@ -16,7 +22,7 @@ import re
 import tomllib
 import unicodedata
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -37,10 +43,14 @@ _WORD = re.compile(
     r"|\d{1,2}\.\d{1,2}\.\d{2,4}(?![\d:])"  # 12.11.2025 ("1.2 lakh" is an amount)
     r"|\d{1,2}:\d{2}"  # 8:30
     r"|\d+(?:st|nd|rd|th)?"  # 15, 28th
+    r"|w\.e\.f"  # "with effect from"
     r"|[^\s\d.,!?;:()\"'“”‘’/\-–—]+"  # a word, in any script
     r"|[-–—]"  # a dash, which joins a range
 )
 _MAX_PHRASE = 5
+# Links that may be written fused to the end of the word before them
+# ("जानेवारीपासून": January + from).
+_AFTER_LINKS = ("since_after", "until_after")
 
 
 @dataclass(frozen=True)
@@ -51,23 +61,14 @@ class Token:
     kind: Literal["date", "filler", "clock", "unknown"]
     readings: tuple[Reading, ...] = ()
 
-    @property
-    def complete(self) -> bool:
-        """Whether this token can name a time by itself, or with a number:
-        a unit, month, weekday, edge, year, or a word like "yesterday"."""
-        return any(
-            {k for k, _ in r} & {"unit", "month", "weekday", "edge", "year"} for r in self.readings
-        )
+    def links(self) -> frozenset[str]:
+        """Where this word can sit as a link ("to", "since", ...)."""
+        return frozenset(v for r in self.readings for k, v in r if k == "link")
 
     @property
     def optional(self) -> bool:
         """A word that may carry no meaning at all ("in" in "in june")."""
         return any(not r for r in self.readings)
-
-    @property
-    def binary_connector(self) -> bool:
-        """A word that only ever joins two ends ("to", "and")."""
-        return bool(self.readings) and all(r == {("connector", "range")} for r in self.readings)
 
 
 @dataclass
@@ -76,6 +77,16 @@ class _Entry:
     readings: list[Reading] = field(default_factory=list)
     stem: bool = False  # may match the start of a longer word ("महिन्यात" by "महिन")
     endings: set[str] = field(default_factory=set)  # what may follow it in one word
+
+
+@dataclass(frozen=True)
+class _Lexicon:
+    phrases: dict[tuple[str, ...], _Entry]
+    stems: dict[str, list[_Entry]]  # by their first two letters, longest first
+    after_links: tuple[tuple[str, Reading], ...]  # fused links, longest first
+    fillers: frozenset[str]
+    clocks: frozenset[str]
+    lists: dict[str, frozenset[str]]
 
 
 # Chat shorthand that the word splitter would cut in two ("2day" is not
@@ -102,14 +113,11 @@ def _split(text: str) -> list[tuple[str, int, int]]:
 
 
 @cache
-def _lexicon() -> tuple[
-    dict[tuple[str, ...], _Entry], list[_Entry], frozenset[str], frozenset[str]
-]:
-    """(phrases by their words, entries that may match a word's start,
-    filler words, clock words) from every lexicon file."""
+def _lexicon() -> _Lexicon:
     phrases: dict[tuple[str, ...], _Entry] = {}
     fillers: set[str] = set()
     clocks: set[str] = set()
+    lists: dict[str, set[str]] = {}
 
     def add(
         say: str, reading: dict[str, Any], stem: bool, endings: frozenset[str] = frozenset()
@@ -135,6 +143,10 @@ def _lexicon() -> tuple[
         )
         fillers.update(normalise(w) for w in data.get("fillers", []))
         clocks.update(normalise(w) for w in data.get("clock", []))
+        for key in ("ordinary", "back", "during"):
+            lists.setdefault(key, set()).update(normalise(w) for w in data.get(key, []))
+        for say in data.get("daymark", []):
+            add(say, {"daymark": True}, stem, endings)
         for category, key_type in (
             ("number", int),
             ("weekday", int),
@@ -143,7 +155,7 @@ def _lexicon() -> tuple[
             ("rel", str),
             ("dir", str),
             ("edge", str),
-            ("connector", str),
+            ("link", str),
         ):
             for value, words in data.get(category, {}).items():
                 for say in words:
@@ -152,58 +164,73 @@ def _lexicon() -> tuple[
             for say in item["say"]:
                 for reading in item["mean"]:
                     add(say, reading, stem, endings)
-    stems = [e for e in phrases.values() if e.stem]
-    stems.sort(key=lambda e: -len(e.words[0]))
-    return phrases, stems, frozenset(fillers), frozenset(clocks)
+
+    stems: dict[str, list[_Entry]] = {}
+    for entry in phrases.values():
+        if entry.stem:
+            stems.setdefault(entry.words[0][:2], []).append(entry)
+    for group in stems.values():
+        group.sort(key=lambda e: -len(e.words[0]))
+    after = sorted(
+        (
+            (k[0], r)
+            for k, e in phrases.items()
+            if len(k) == 1 and len(k[0]) >= 2
+            for r in e.readings
+            if any(("link", kind) in r for kind in _AFTER_LINKS)
+        ),
+        key=lambda x: -len(x[0]),
+    )
+    return _Lexicon(
+        phrases,
+        stems,
+        tuple(after),
+        frozenset(fillers),
+        frozenset(clocks),
+        {k: frozenset(v) for k, v in lists.items()},
+    )
 
 
-@cache
 def listed(key: str) -> frozenset[str]:
-    """A top-level word list, across languages: ``during`` (before a whole
-    stretch or a named day, "during": "orders from last week"), ``back``
-    (a start that points back: "since the 1st"), ``ambiguous`` (a date word
-    that is also an ordinary word: "may", "sun")."""
-    words: set[str] = set()
-    for path in sorted(_DIR.glob("*.toml")):
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-        words.update(normalise(w) for w in data.get(key, []))
-    return frozenset(words)
-
-
-def during_words() -> frozenset[str]:
-    return listed("during")
+    """A top-level word list, across languages: ``ordinary`` (a date word
+    that is often an ordinary word: "may", "ye"), ``back`` (a start that
+    points back: "since"), ``during`` (before a stretch, meaning in it:
+    "orders from last week")."""
+    return _lexicon().lists.get(key, frozenset())
 
 
 def _number(word: str) -> tuple[Reading, ...] | None:
     """Readings of a word written in digits."""
     if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", word):
         y, mo, d = (int(g) for g in m.groups())
-        return (frozenset({("year", y), ("month", mo), ("number", d)}),)
+        return (frozenset({("year", y), ("month", mo), ("number", d), ("ordinal", True)}),)
     if m := re.fullmatch(r"(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?", word):
         # Day first, as written in India. "12/11" is 12 November; the other
-        # reading is not offered, so a model that read it the American way
-        # is caught.
+        # reading is not offered.
         d, mo = int(m[1]), int(m[2])
         if not (1 <= d <= 31 and 1 <= mo <= 12):
             return None
-        reading = {("number", d), ("month", mo)}
+        reading = {("number", d), ("month", mo), ("ordinal", True)}
         if m[3]:
             y = int(m[3])
             reading.add(("year", y + 2000 if y < 100 else y))
         return (frozenset(reading),)
     if m := re.fullmatch(r"(\d+)(st|nd|rd|th)?", word):
         n = int(m[1])
-        if m[2] is None and 1900 <= n <= 2100:
+        if m[2] is not None:
+            return (frozenset({("number", n), ("ordinal", True)}),)  # "the 5th": a day
+        if 1900 <= n <= 2100:
             return (frozenset({("year", n)}), frozenset({("number", n)}))
         return (frozenset({("number", n)}),)
     return None
 
 
-def tokens(text: str) -> list[Token]:
+@lru_cache(maxsize=4096)
+def tokens(text: str) -> tuple[Token, ...]:
     """The tokens of a text, longest phrase first."""
     norm = normalise(text)
     words = _split(norm)
-    phrases, stems, fillers, clocks = _lexicon()
+    lex = _lexicon()
     out: list[Token] = []
     i = 0
     while i < len(words):
@@ -211,77 +238,62 @@ def tokens(text: str) -> list[Token]:
         # The longest phrase from the lexicon that starts here.
         for size in range(min(_MAX_PHRASE, len(words) - i), 1, -1):
             key = tuple(w for w, _, _ in words[i : i + size])
-            if key in phrases:
+            if key in lex.phrases:
                 out.append(
                     Token(
                         " ".join(key),
                         start,
                         words[i + size - 1][2],
                         "date",
-                        tuple(phrases[key].readings),
+                        tuple(lex.phrases[key].readings),
                     )
                 )
                 i += size
                 break
         else:
-            out.append(_one(word, start, end, phrases, stems, fillers, clocks))
+            out.extend(_one(word, start, end, lex))
             i += 1
-    return _clocks(out)
+    return tuple(_clocks(out))
 
 
-def _one(
-    word: str,
-    start: int,
-    end: int,
-    phrases: dict[tuple[str, ...], _Entry],
-    stems: list[_Entry],
-    fillers: frozenset[str],
-    clocks: frozenset[str],
-) -> Token:
-    if re.fullmatch(r"\d{1,2}:\d{2}", word) or word in clocks:
-        return Token(word, start, end, "clock")
-    if (entry := phrases.get((word,))) is not None:
-        return Token(word, start, end, "date", tuple(entry.readings))
+def _one(word: str, start: int, end: int, lex: _Lexicon) -> list[Token]:
+    if re.fullmatch(r"\d{1,2}:\d{2}", word) or word in lex.clocks:
+        return [Token(word, start, end, "clock")]
+    if (entry := lex.phrases.get((word,))) is not None:
+        return [Token(word, start, end, "date", tuple(entry.readings))]
     if (readings := _number(word)) is not None:
-        return Token(word, start, end, "date", readings)
-    if word in fillers:
-        return Token(word, start, end, "filler")
-    for entry in stems:  # longest stem first
-        if word.startswith(entry.words[0]):
-            readings = tuple(entry.readings)
-            tail = word[len(entry.words[0]) :]
-            fused = any(
-                tail.endswith(k[0]) and any(("connector", "since") in r for r in e.readings)
-                for k, e in phrases.items()
-                if len(k) == 1 and len(k[0]) >= 4
-            )
-            if tail not in entry.endings and not fused:
-                continue
-            rest = phrases.get((tail,)) or next(
-                (
-                    e
-                    for k, e in phrases.items()
-                    if len(k) == 1
-                    and len(k[0]) >= 4
-                    and tail.endswith(k[0])
-                    and any(("connector", "since") in r for r in e.readings)
-                ),
-                None,
-            )
-            if rest is not None and any(("connector", "since") in r for r in rest.readings):
-                # "जानेवारीपासून": the month and "from" in one word.
-                readings = tuple(r | c for r in readings for c in rest.readings)
-            return Token(word, start, end, "date", readings)
+        return [Token(word, start, end, "date", readings)]
+    if word in lex.fillers:
+        return [Token(word, start, end, "filler")]
+    for entry in lex.stems.get(word[:2], ()):  # longest stem first
+        stem = entry.words[0]
+        if not word.startswith(stem):
+            continue
+        tail = word[len(stem) :]
+        link = next(((w, r) for w, r in lex.after_links if tail.endswith(w)), None)
+        if tail not in entry.endings and link is None:
+            continue
+        if link is None:
+            return [Token(word, start, end, "date", tuple(entry.readings))]
+        # "जानेवारीपासून": the month, then "from", as two tokens.
+        cut = end - len(link[0])
+        return [
+            Token(word[: cut - start], start, cut, "date", tuple(entry.readings)),
+            Token(link[0], cut, end, "date", (link[1],)),
+        ]
     if re.fullmatch(r"\d+(am|pm)", word):
-        return Token(word, start, end, "clock")
-    return Token(word, start, end, "unknown")
+        return [Token(word, start, end, "clock")]
+    return [Token(word, start, end, "unknown")]
 
 
 def _clocks(out: list[Token]) -> list[Token]:
     """A number just before "pm" or "baje" is an hour, not a date."""
     for i in range(1, len(out)):
-        if out[i].kind == "clock" and out[i - 1].kind == "date":
-            if all({k for k, _ in r} <= {"number", "year"} for r in out[i - 1].readings):
-                prev = out[i - 1]
-                out[i - 1] = Token(prev.text, prev.start, prev.end, "clock")
+        if (
+            out[i].kind == "clock"
+            and out[i - 1].kind == "date"
+            and all({k for k, _ in r} <= {"number", "year"} for r in out[i - 1].readings)
+        ):
+            prev = out[i - 1]
+            out[i - 1] = Token(prev.text, prev.start, prev.end, "clock")
     return out

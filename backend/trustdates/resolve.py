@@ -162,6 +162,10 @@ def _point(p: ir.Point, today: date, way: Way, anchor: date) -> tuple[date, date
         monday = today - timedelta(days=today.weekday())
         if p.week is not None:
             d = monday + timedelta(weeks=_shift(today, p.week), days=p.day)
+        elif p.rel == "this" and way == "forward":
+            # Something that starts or falls due "this friday": the one to
+            # come, even said on a Sunday, when this week's has gone.
+            d = today + timedelta(days=(p.day - today.weekday()) % 7)
         elif p.rel == "this":
             d = monday + timedelta(days=p.day)
         elif p.rel == "last":
@@ -174,6 +178,10 @@ def _point(p: ir.Point, today: date, way: Way, anchor: date) -> tuple[date, date
         return d, d
     if isinstance(p, ir.Date):
         return (d := _date(p, today, way, anchor)), d
+    if isinstance(p, ir.Edge) and p.month is not None:
+        first = _month(ir.Month(p.month), today, way, anchor)  # "end of november"
+        d = first if p.edge == "start" else _month_end(first)
+        return d, d
     if isinstance(p, ir.Edge):
         start, end = _calendar(today, p.unit, p.rel, lookback=way != "forward")
         d = start if p.edge == "start" else end
@@ -323,6 +331,7 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             return Span(start, today)
         if isinstance(node, ir.Range):
             start, end = _range(node, today)
+            end = min(end, today) if start <= today else end  # "last month to this month"
         elif isinstance(node, ir.Since):
             start, end = _point(node.start, today, "back", today)[0], today
         elif isinstance(node, ir.Until):
@@ -341,6 +350,8 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
 
     if policy == SPREAD:
         if isinstance(node, (ir.Month, ir.Date)):
+            return MonthOf(_month_start(_point(node, today, "near", anchor)[0]))
+        if isinstance(node, ir.Edge) and node.month is not None:  # "from the start of june"
             return MonthOf(_month_start(_point(node, today, "near", anchor)[0]))
         if isinstance(node, (ir.Calendar, ir.Edge)) and getattr(node, "unit", None) == "month":
             return MonthOf(_month_start(_point(node, today, "back", anchor)[0]))
