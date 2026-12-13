@@ -13,15 +13,17 @@ Bolna calls (app/api/voice_agent.py).
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.tools import calls, reads, writes
+from app.agent.tools import calls, dated, reads, writes
 from app.agent.tools.errors import ToolError
+from app.core import local_time
 from app.models.user import User
 
 if TYPE_CHECKING:
@@ -544,6 +546,32 @@ register(
 )
 
 
+def _spans(value: Any) -> list[str]:
+    """Every ``said`` in a tool's arguments."""
+    if isinstance(value, dict):
+        own = [value["said"]] if isinstance(value.get("said"), str) and "as" in value else []
+        return own + [s for v in value.values() for s in _spans(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _spans(v)]
+    return []
+
+
+def _dates_left_out(args: dict[str, Any], message: str) -> list[str]:
+    from trustdates import check
+
+    return check.uncovered(message, _spans(args))
+
+
+def _why(exc: ValidationError) -> str:
+    """One line per bad argument, in words the model can act on."""
+    lines = []
+    for error in exc.errors():
+        where = ".".join(str(part) for part in error["loc"])
+        what = error["msg"].removeprefix("Value error, ")
+        lines.append(f"{where}: {what}" if where else what)
+    return "; ".join(lines)
+
+
 async def dispatch(
     name: str,
     args: dict[str, Any],
@@ -553,8 +581,14 @@ async def dispatch(
     session_id: uuid.UUID | None = None,
     surface: str = CHAT,
     call: VoiceCall | None = None,
+    said: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Validate args + run the handler. Returns ``{"ok": bool, ...}``.
+
+    ``said`` is every line the user wrote in the conversation, when a model
+    filled ``args``. Date arguments are then phrases, checked against those
+    lines and resolved by code (``app.agent.tools.dated``). Code that builds
+    the arguments itself leaves it out, and plain dates are taken.
 
     Errors are returned as ``{"ok": False, "error": "..."}`` so the
     planner can see them in the next round and self-correct.
@@ -574,9 +608,26 @@ async def dispatch(
         user = await session.get(User, user_id)
         if user is None or not getattr(user, setting):
             return {"ok": False, "error": when_off}
+    now = datetime.now(await local_time.tz_of(session, user_id))
+    lines = None if said is None else list(said)
+    dates_said = dated.context(now, lines)
+    if lines and spec.returns_proposal and (left := _dates_left_out(args, lines[-1])):
+        # A draft with no date is dated today, and a rule with no start
+        # starts today: leaving a date out must not be a way around a
+        # refused one.
+        return {
+            "ok": False,
+            "error": (
+                f"The user's message says {', '.join(repr(d) for d in left)}, but no date argument "
+                "carries it. Pass it as a date {said, as} for the field it belongs to, or ask the "
+                "user which day they mean."
+            ),
+        }
     try:
-        parsed = spec.args_model.model_validate(args)
-    except Exception as exc:  # pydantic ValidationError — bubble as data
+        parsed = spec.args_model.model_validate(args, context=dates_said)
+    except ValidationError as exc:  # bubble as data
+        return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
+    except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}
 
     if surface == VOICE_CALL and spec.for_call is not None:
@@ -607,6 +658,10 @@ async def dispatch(
     if result.get("ok") is False:
         return result
     result = {"ok": True, **result}
+    if used := dated.resolved(dates_said):
+        # What each date argument meant, weekday included: the reply is
+        # written from these, never from a date the model worked out.
+        result["dates"] = used
     if surface == VOICE_CALL and spec.returns_proposal and session_id is not None:
         # A call confirms in words: the agent needs every unsaved draft,
         # numbered, to read back.

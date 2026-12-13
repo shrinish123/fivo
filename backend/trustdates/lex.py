@@ -207,7 +207,12 @@ def _one(
         return Token(word, start, end, "filler")
     for entry in stems:  # longest stem first
         if word.startswith(entry.words[0]):
-            return Token(word, start, end, "date", tuple(entry.readings))
+            readings = tuple(entry.readings)
+            rest = phrases.get((word[len(entry.words[0]) :],))
+            if rest is not None and any(("connector", "since") in r for r in rest.readings):
+                # "जानेवारीपासून": the month and "from" in one word.
+                readings = tuple(r | c for r in readings for c in rest.readings)
+            return Token(word, start, end, "date", readings)
     if re.fullmatch(r"\d+(am|pm)", word):
         return Token(word, start, end, "clock")
     return Token(word, start, end, "unknown")

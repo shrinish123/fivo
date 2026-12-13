@@ -174,6 +174,18 @@ async def _load_history(session: AsyncSession, session_id: uuid.UUID) -> list[di
     return [{"role": m.role, "content": m.content} for m in rows]
 
 
+async def _user_lines(session: AsyncSession, session_id: uuid.UUID) -> list[str]:
+    """Everything the user wrote in the conversation, not only the turns
+    the model is shown: a date phrase may copy words from earlier."""
+    result = await session.execute(
+        select(ChatMessage.content)
+        .where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
+        .order_by(desc(ChatMessage.created_at))
+        .limit(200)
+    )
+    return list(result.scalars().all())
+
+
 # ---------------------------------------------------------------------------
 # Run turn
 # ---------------------------------------------------------------------------
@@ -224,6 +236,7 @@ async def run_turn(
         text=user_text,
         history=await _load_history(session, chat.id),
         session_id=chat.id,
+        said=await _user_lines(session, chat.id),
     )
     record: core.TurnRecord | None = None
     # Whatever goes wrong turning events into SSE, the stream still ends

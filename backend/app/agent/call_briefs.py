@@ -263,4 +263,7 @@ async def render(session: AsyncSession, call: VoiceCall, user: User) -> str:
     # Not str.format: the prompts and briefs hold braces of their own.
     for key, value in values.items():
         prompt = prompt.replace("{" + key + "}", value)
-    return prompt
+    # The same date contract as chat: phrases, checked and resolved by code.
+    from app.agent.system_prompt import DATES
+
+    return f"{prompt}\n\n{DATES}"
