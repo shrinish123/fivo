@@ -400,7 +400,7 @@ class _Run:
                         elif isinstance(p.node, ir.Since):
                             out.append(Parse(p.node, core))  # "from the 10th onwards"
                     if "sofar" in last:
-                        if isinstance(p.node, _STRETCH_NODES):
+                        if _to_today(p.node):
                             out.append(Parse(p.node, p.core))  # "this year so far"
                         elif point is not None:
                             out.append(Parse(ir.Since(point), core))
@@ -583,20 +583,26 @@ def _trim(tokens: Sequence[lex.Token]) -> list[lex.Token]:
     return out
 
 
-def _relative(node: ir.Node) -> bool:
-    """Whether a node's days depend on the day it was said."""
+def _relative(node: ir.Node, other_month: bool) -> bool:
+    """Whether a node's days may depend on the day it was said. A day and
+    month with no year ("2 jan") takes its year from that day, so it counts
+    when it was said in another month (30 Dec, read on 5 Jan)."""
     if isinstance(node, ir.Range):
-        return _relative(node.start) or _relative(node.end)
+        return _relative(node.start, other_month) or _relative(node.end, other_month)
     if isinstance(node, ir.Since):
-        return _relative(node.start)
+        return _relative(node.start, other_month)
     if isinstance(node, ir.Until):
-        return _relative(node.end)
+        return _relative(node.end, other_month)
     if isinstance(node, ir.Date):
-        return node.month is None or node.month_rel is not None or node.year_rel is not None
+        if node.month is None or node.month_rel is not None or node.year_rel is not None:
+            return True
+        return node.year is None and other_month
     if isinstance(node, ir.Month):
-        return node.rel is not None or node.year_rel is not None
+        if node.rel is not None or node.year_rel is not None:
+            return True
+        return node.year is None and other_month
     if isinstance(node, ir.Edge):
-        return node.month is None
+        return node.month is None or other_month
     return not isinstance(node, ir.Year)
 
 
@@ -659,7 +665,13 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
         )
     inside = [p for p in message.phrases if p.first <= hi and lo <= p.last]
     if not inside:
-        return Refused(f"'{said}' isn't a date.", False)
+        alone = _alone(lo, hi, message)
+        if alone:
+            return Found(said, alone, line)  # "august ka total": the model read it as a date
+        return Refused(
+            f"'{said}' isn't a date. If it is the user's date, ask them which day they mean.",
+            True,
+        )
     if len(inside) > 1:
         return Refused(
             f"'{said}' holds more than one date ({'; '.join(p.text for p in inside)}): pass each "
@@ -688,7 +700,11 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
     nodes = tuple(dict.fromkeys(p.node for p in parses))
     if line.past:
         nodes = tuple(n for n in nodes if not (isinstance(n, ir.Offset) and n.dir == "future"))
-    if line.day is not None and line.day < today and any(_relative(n) for n in nodes):
+    other_month = line.day is not None and (line.day.year, line.day.month) != (
+        today.year,
+        today.month,
+    )
+    if line.day is not None and line.day < today and any(_relative(n, other_month) for n in nodes):
         return Refused(
             f"'{said}' was said on {line.day:%a} {line.day.day} {line.day:%b}, so it may not mean "
             "the same day now. Ask the user which day they mean.",
@@ -697,15 +713,38 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
     return Found(said, nodes, line, phrase.amount)
 
 
+# Whole stretches: "last month to this month" may be two months to compare.
+_WHOLE = (ir.Calendar, ir.Month, ir.Year)
+
+
+def _to_today(node: ir.Node) -> bool:
+    """A stretch that already runs to today: "this year", "last 7 days"."""
+    return isinstance(node, ir.Rolling) or (isinstance(node, ir.Calendar) and node.rel == "this")
+
+
+def _alone(lo: int, hi: int, message: Message) -> tuple[ir.Node, ...]:
+    """An ordinary word ("august", "may") that is not read as a date on its
+    own, read as one because the model passed exactly it."""
+    words = [k for k in range(lo, hi + 1) if message.tokens[k].kind == "date"]
+    if len(words) != 1 or message.tokens[words[0]].text not in lex.listed("ordinary"):
+        return ()
+    run = _Run(message.tokens, words)
+    return tuple(p.node for p in run.points(0, 1) if not isinstance(p.node, ir.Rolling))
+
+
 def _half(lo: int, hi: int, phrase: Phrase, today: date) -> list[Parse] | None:
-    """One end of a range, taken on its own, when the range can't be what
-    was meant: "compare this month to last month" ends before it starts."""
+    """One end of a range, taken on its own: when the range can't be what
+    was meant ("this month to last month" ends before it starts), or when
+    both ends are whole stretches ("compare last month to this month")."""
     out = []
     for p in phrase.parses:
         if p.ends is None or not isinstance(p.node, ir.Range):
             continue
-        if not isinstance(resolve.resolve(p.node, today, resolve.LOOKUP), resolve.Ask):
-            return None  # a real range: one end of it is not the date
+        stretches = isinstance(p.node.start, _WHOLE) and isinstance(p.node.end, _WHOLE)
+        if not stretches and not isinstance(
+            resolve.resolve(p.node, today, resolve.LOOKUP), resolve.Ask
+        ):
+            return None  # a real range of days: one end of it is not the date
         ends = list(zip(p.ends, (p.node.start, p.node.end), strict=True))
         for n, ((a, b), point) in enumerate(ends):
             (oa, ob), _ = ends[1 - n]

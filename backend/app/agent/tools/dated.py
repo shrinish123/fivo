@@ -47,7 +47,7 @@ def context(now: datetime, said: Iterable[str | read.Line] | None) -> dict[str, 
         "lines": None if said is None else list(said),
         "resolved": [],
         "saids": [],  # the user's words passed for each date argument
-        "refused": 0,  # of those, the user's own words that were refused
+        "refused_saids": [],  # of those, the user's own words that were refused
     }
 
 
@@ -111,12 +111,12 @@ def _checked(
     found = read.find(value, ctx["lines"], _today(info))
     if isinstance(found, read.Refused):
         if found.theirs:
-            ctx["refused"] = ctx.get("refused", 0) + 1
+            ctx.setdefault("refused_saids", []).append(value)
         raise ValueError(found.reason)
     if not found.nodes:
         raise ValueError(f"'{value}': ask the user which day they mean.")
     if draft and found.amount is not None:
-        ctx["refused"] = ctx.get("refused", 0) + 1
+        ctx.setdefault("refused_saids", []).append(value)
         raise ValueError(
             f"In '{value}', {found.amount} may be the date or the amount, and the message has no "
             "other number. Ask the user which they mean."
@@ -204,7 +204,8 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
             node = node.start  # "pay by": a deadline, never behind
         elif isinstance(node, ir.Until):
             node = node.end  # "15 tak", "till friday": by then
-        result = resolve.resolve(node, _today(info), resolve.DUE)
+        # "Before next month": the day before it starts, not before it ends.
+        result = resolve.resolve(node, _today(info), resolve.PERIOD if before else resolve.DUE)
         if isinstance(result, resolve.Ask):
             asks.append(result.reason)
             continue
@@ -228,7 +229,14 @@ def _month(value: Any, info: ValidationInfo) -> Any:
     if value is None or not _from_model(info):
         return value
     said, nodes = _checked(value, info)
-    result = _resolved(said, nodes, info, resolve.LOOKUP)
+    whole = [
+        n
+        for n in nodes
+        if isinstance(n, ir.Month) or (isinstance(n, ir.Calendar) and n.unit == "month")
+    ]
+    if not whole:
+        raise ValueError(f"'{said}' is not a month. Pass the month the user named.")
+    result = _resolved(said, whole, info, resolve.LOOKUP)
     assert isinstance(result, resolve.Span)
     if result.start is None:
         raise ValueError(
