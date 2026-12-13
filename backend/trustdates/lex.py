@@ -147,6 +147,8 @@ def _lexicon() -> _Lexicon:
             lists.setdefault(key, set()).update(normalise(w) for w in data.get(key, []))
         for say in data.get("daymark", []):
             add(say, {"daymark": True}, stem, endings)
+        for say in data.get("every", []):
+            add(say, {"every": True}, False)
         for category, key_type in (
             ("number", int),
             ("weekday", int),

@@ -39,6 +39,16 @@ from typing import Any
 from trustdates import ir, lex, resolve
 
 _UNITS = ("day", "week", "month", "year")
+_CLOCK_UNITS = ("minute", "hour")
+# Parts of a month: first and last day, or None for the month's last.
+_PARTS = {
+    "w1": (1, 7),
+    "w2": (8, 14),
+    "w3": (15, 21),
+    "w4": (22, 28),
+    "h1": (1, 15),
+    "h2": (16, None),
+}
 _STRETCHES = ("week", "weekend", "month", "quarter", "year", "fy")
 _MAX_POINT = 6  # date words in one point
 _MAX_PHRASE = 14  # date words in one phrase
@@ -85,7 +95,7 @@ class Message:
 # ---------------------------------------------------------------------------
 
 
-def _build(facts: dict[str, Any]) -> list[ir.Point]:
+def _build(facts: dict[str, Any]) -> list[ir.Node]:
     """The points a set of facts makes. Which point is fixed by which kinds
     of fact are present; anything else makes none."""
     f = dict(facts)
@@ -96,9 +106,11 @@ def _build(facts: dict[str, Any]) -> list[ir.Point]:
     n: Any = f.get("number")
     unit: Any = f.get("unit")
     rel: Any = f.get("rel")
-    out: list[ir.Point | ir.Rolling] = []
+    out: list[ir.Node] = []
     if not marked:
-        if keys == {"number", "unit", "dir"} and unit in _UNITS:
+        if keys == {"number", "unit", "dir"} and unit in _CLOCK_UNITS:
+            out.append(ir.Offset(0, "day"))  # "20 mins ago": today
+        elif keys == {"number", "unit", "dir"} and unit in _UNITS:
             out.append(ir.Offset(n, unit, f["dir"]))
         elif keys == {"number", "unit"} and n == 0 and unit == "day":
             out.append(ir.Offset(0, "day"))
@@ -122,14 +134,33 @@ def _build(facts: dict[str, Any]) -> list[ir.Point]:
             out.append(ir.Month(f["month"], year_rel=rel))
         elif keys == {"year"}:
             out.append(ir.Year(f["year"]))
+        elif keys == {"every", "weekday"}:
+            out.append(ir.Weekday(f["weekday"]))  # "every saturday": the next one, for a start
         elif keys in ({"edge", "unit"}, {"edge", "unit", "rel"}) and unit in (
             "week",
             "month",
+            "quarter",
             "year",
+            "fy",
         ):
             out.append(ir.Edge(f["edge"], unit, rel))
         elif keys == {"edge", "month"}:
             out.append(ir.Edge(f["edge"], "month", month=f["month"]))
+    if "part" in keys and not marked:
+        first, last = _PARTS[f["part"]]
+        if keys == {"part", "month"}:
+            end: ir.Point = (
+                ir.Date(last, f["month"]) if last else ir.Edge("end", "month", month=f["month"])
+            )
+            out.append(ir.Range(ir.Date(first, f["month"]), end))
+        elif keys == {"part", "month", "year"} and last:
+            y = f["year"]
+            out.append(
+                ir.Range(ir.Date(first, f["month"], year=y), ir.Date(last, f["month"], year=y))
+            )
+        elif keys == {"part", "rel", "unit"} and unit == "month":
+            end = ir.Date(last, month_rel=rel) if last else ir.Edge("end", "month", rel)
+            out.append(ir.Range(ir.Date(first, month_rel=rel), end))
     if isinstance(n, int) and 1 <= n <= 31:
         rest = keys - {"number"}
         if rest == {"month"}:
@@ -145,11 +176,12 @@ def _build(facts: dict[str, Any]) -> list[ir.Point]:
     valid = []
     for node in out:
         try:
-            ir._validate(node)
+            for part in (node.start, node.end) if isinstance(node, ir.Range) else (node,):
+                ir._validate(part)
         except ir.InvalidStructureError:
             continue
         valid.append(node)
-    return valid  # type: ignore[return-value]
+    return valid
 
 
 def _ordered(combo: Sequence[lex.Reading]) -> bool:
@@ -177,6 +209,19 @@ def _ordered(combo: Sequence[lex.Reading]) -> bool:
     return True
 
 
+def _keys(token: lex.Token) -> list[set[str]]:
+    return [{k for k, _ in r} for r in token.readings]
+
+
+def _how_long(a: lex.Token, b: lex.Token) -> bool:
+    """Two words that say how long or how often, never when: "6 months",
+    "12 mahine", "every month", "per week"."""
+    counts = any(k and k <= {"number", "year"} for k in _keys(a)) or any(
+        k == {"every"} for k in _keys(a)
+    )
+    return counts and any(k == {"unit"} for k in _keys(b))
+
+
 def _bare_day(token: lex.Token) -> int | None:
     """A number alone that could be a day of the month ("1" in "1 to 15 nov")."""
     for r in token.readings:
@@ -195,7 +240,8 @@ def _safe_to_leave(token: lex.Token) -> bool:
     if token.text in lex.listed("ordinary") or token.optional:
         return True
     return all(
-        {k for k, _ in r} <= {"number", "year"} or {k for k, _ in r} <= {"link", "daymark"}
+        {k for k, _ in r} <= {"number", "year"}
+        or {k for k, _ in r} <= {"link", "daymark", "every"}
         for r in token.readings
     )
 
@@ -236,8 +282,8 @@ class _Run:
                     facts: dict[str, Any] = {}
                     for r in combo:
                         for key, v in r:
-                            if key in facts:
-                                clash = True
+                            if key in facts and key not in ("daymark", "ordinal"):
+                                clash = True  # a marker may repeat ("1ஆம் தேதி")
                             facts[key] = v
                     if clash or not _ordered(combo):
                         continue
@@ -372,21 +418,26 @@ class _Run:
         self._nodes[a, b] = list(unique.values())
         return self._nodes[a, b]
 
-    def segment(self) -> tuple[list[tuple[int, int]], list[int]]:
+    def segment(self) -> tuple[list[tuple[int, int]], list[int], set[int]]:
         """The phrases that read the most of this run: fewest words left
-        unread, then the most words read, then the fewest phrases."""
+        unread, then the most words read, then the fewest phrases. Words
+        that say how long or how often ("6 months", "every week") are read
+        as that: not a date, and not unread."""
         m = len(self.items)
-        best: list[tuple[tuple[int, int, int], list[tuple[int, int]], list[int]]] = [
-            ((0, 0, 0), [], []) for _ in range(m + 1)
-        ]
+        best: list[_Best] = [((0, 0, 0), [], [], set()) for _ in range(m + 1)]
         for i in range(m - 1, -1, -1):
-            score, spans, unread = best[i + 1]
+            score, spans, unread, how = best[i + 1]
             safe = _safe_to_leave(self.tok(i))
-            choice = (
+            choice: _Best = (
                 (score[0] - (0 if safe else 1), score[1], score[2]),
                 spans,
                 unread if safe else [i, *unread],
+                how,
             )
+            if i + 1 < m and _how_long(self.tok(i), self.tok(i + 1)):
+                s2, sp2, un2, how2 = best[i + 2]
+                if s2 > choice[0]:
+                    choice = (s2, sp2, un2, how2 | {i, i + 1})
             for j in range(i + 1, min(m, i + _MAX_PHRASE) + 1):
                 if not self.nodes(i, j):
                     continue
@@ -394,14 +445,16 @@ class _Run:
                     before = self.items[i] - 1
                     if before < 0 or self.tokens[before].kind != "filler":
                         continue  # "I may have": alone, an ordinary word is no date; "on sat" is
-                s2, sp2, un2 = best[j]
-                option = ((s2[0], s2[1] + (j - i), s2[2] - 1), [(i, j), *sp2], un2)
+                s2, sp2, un2, how2 = best[j]
+                option: _Best = ((s2[0], s2[1] + (j - i), s2[2] - 1), [(i, j), *sp2], un2, how2)
                 if option[0] > choice[0]:
                     choice = option
             best[i] = choice
-        return best[0][1], best[0][2]
+        return best[0][1], best[0][2], best[0][3]
 
 
+# A segmentation: (score, phrases, unread words, how-long words).
+_Best = tuple[tuple[int, int, int], list[tuple[int, int]], list[int], set[int]]
 _STRETCH_NODES = (ir.Calendar, ir.Month, ir.Year, ir.Offset, ir.Rolling)
 
 
@@ -422,7 +475,7 @@ def read(text: str) -> Message:
             j += 1
         items = [k for k in range(i, j) if tokens[k].kind == "date"]
         run = _Run(tokens, items)
-        spans, left = run.segment()
+        spans, left, how = run.segment()
         unread += [items[k] for k in left]
         found = []
         for a, b in spans:
@@ -435,7 +488,11 @@ def read(text: str) -> Message:
         for n, (a, b) in enumerate(spans):
             beside = []
             for k in (a - 1, b):
-                if 0 <= k < len(items) and (k in covered or not _safe_to_leave(run.tok(k))):
+                if (
+                    0 <= k < len(items)
+                    and k not in how
+                    and (k in covered or not _safe_to_leave(run.tok(k)))
+                ):
                     beside.append(run.tok(k).text)
             if beside:
                 found[n] = Phrase(
@@ -618,7 +675,9 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
     if not parses:
         half = _half(lo, hi, phrase, today)
         if half is None:
-            return Refused(f"'{said}' is part of '{phrase.text}': pass the whole phrase.", True)
+            return Refused(
+                f"'{said}' is part of '{phrase.text}': pass exactly '{phrase.text}'.", True
+            )
         parses = half
     if phrase.tainted is not None:
         return Refused(

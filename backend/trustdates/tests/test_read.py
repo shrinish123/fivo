@@ -90,6 +90,43 @@ def test_every_template_phrase_reads_as_its_structure(lang: str, said: str, node
             ir.Since(ir.Date(5, month_rel="next")),
         ),
         ("paid 300 friday last week", "friday last week", ir.Weekday(4, week="last")),
+        # How long and how often are not dates, and don't taint one beside them.
+        (
+            "laptop 60000 spread over 6 months from this month",
+            "from this month",
+            ir.Calendar("month", "this"),
+        ),
+        (
+            "rd 2000 per month from 1st april 2027",
+            "from 1st april 2027",
+            ir.Since(ir.Date(1, 4, year=2027)),
+        ),
+        (
+            "12 mahine mein baant do agle mahine se",
+            "agle mahine se",
+            ir.Since(ir.Calendar("month", "next")),
+        ),
+        ("ஒவ்வொரு மாசமும் 1ஆம் தேதி வாடகை 15000", "1ஆம் தேதி", ir.Date(1)),
+        ("రేపటి నుండి ప్రతి రోజు పాలు 60", "రేపటి నుండి", ir.Since(ir.Offset(1, "day", "future"))),
+        ("badminton court 800 every saturday", "every saturday", ir.Weekday(5)),
+        # Parts of a month, edges of a year, minutes ago.
+        (
+            "first week of november expenses",
+            "first week of november",
+            ir.Range(ir.Date(1, 11), ir.Date(7, 11)),
+        ),
+        (
+            "second half of last month",
+            "second half of last month",
+            ir.Range(ir.Date(16, month_rel="last"), ir.Edge("end", "month", "last")),
+        ),
+        (
+            "macbook spread from the start of this FY",
+            "from the start of this fy",
+            ir.Since(ir.Edge("start", "fy", "this")),
+        ),
+        ("auto 40 20 mins ago", "20 mins ago", ir.Offset(0, "day")),
+        ("முந்தாநேற்று சாப்பாடு 350", "முந்தாநேற்று", ir.Offset(2, "day")),
     ],
 )
 def test_a_phrase_reads_as_the_user_meant(message: str, said: str, want: ir.Node) -> None:
@@ -146,7 +183,10 @@ def test_a_line_written_by_code_about_the_past_never_means_tomorrow() -> None:
 
 
 def test_the_latest_line_with_the_words_is_read() -> None:
-    lines = [read.Line("kal 100 auto", day=date(2026, 12, 10)), "kal 200 chai"]
+    lines: list[str | read.Line] = [
+        read.Line("kal 100 auto", day=date(2026, 12, 10)),
+        "kal 200 chai",
+    ]
     assert isinstance(read.find("kal", lines, T), read.Found)
 
 
@@ -200,6 +240,15 @@ def test_a_day_left_out_of_a_draft_is_found(
 def test_this_friday_for_something_coming_is_the_one_to_come() -> None:
     result = resolve.resolve(ir.Weekday(4, rel="this"), T, resolve.COMING)  # said on a Sunday
     assert result == resolve.Day(date(2026, 12, 18))
+
+
+def test_till_a_day_looks_up_its_month_up_to_it() -> None:
+    node = ir.Until(ir.Date(10, month_rel="this"))
+    assert resolve.resolve(node, T, resolve.LOOKUP) == resolve.Span(
+        date(2026, 12, 1), date(2026, 12, 10)
+    )
+    before = ir.Until(ir.Month(11), before=True)
+    assert resolve.resolve(before, T, resolve.LOOKUP) == resolve.Span(None, date(2026, 10, 31))
 
 
 def test_a_range_into_a_stretch_in_progress_stops_at_today() -> None:
