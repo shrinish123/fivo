@@ -3479,7 +3479,8 @@ async def _dispatch_as(
     name: str,
     args: dict,
     lines: list[str],
-    refused: dict[str, int] | None = None,
+    refused: dict[str, set[tuple[str, str]]] | None = None,
+    carried: set[str] | None = None,
 ):
     from app.agent.tool_registry import dispatch
     from app.core.database import async_session_factory
@@ -3500,6 +3501,7 @@ async def _dispatch_as(
             session_id=chat.id,
             said=lines,
             refused=refused,
+            carried=carried,
         )
 
 
@@ -3518,7 +3520,7 @@ async def test_a_delete_is_not_refused_for_naming_a_day(auth_client) -> None:
 async def test_a_refused_date_cannot_be_dropped_on_the_retry(auth_client) -> None:
     # The date is not in the latest message, and can't be read whole.
     lines = ["pichle mahine ke aakhri hafte auto 100", "transport"]
-    refused: dict[str, int] = {}
+    refused: dict[str, set[tuple[str, str]]] = {}
     item = {"merchant": "Auto", "amount": 100, "category": "Transport"}
     first = await _dispatch_as(
         auth_client,
@@ -3538,7 +3540,7 @@ async def test_a_refused_date_cannot_be_dropped_on_the_retry(auth_client) -> Non
 @pytest.mark.asyncio
 async def test_a_made_up_date_may_be_dropped_on_the_retry(auth_client) -> None:
     lines = ["auto 100", "transport"]
-    refused: dict[str, int] = {}
+    refused: dict[str, set[tuple[str, str]]] = {}
     item = {"merchant": "Auto", "amount": 100, "category": "Transport"}
     first = await _dispatch_as(
         auth_client,
@@ -3648,13 +3650,15 @@ def test_call_prompt_has_no_written_out_dates() -> None:
         assert "_iso}" not in text
 
 
-def test_a_call_that_offers_yesterday_lets_the_agent_date_it_yesterday() -> None:
+@pytest.mark.asyncio
+async def test_a_call_that_offers_yesterday_lets_the_agent_date_it_yesterday() -> None:
     from types import SimpleNamespace
 
     from app.agent import call_briefs
 
     call = SimpleNamespace(id=uuid.uuid4(), language="hi")
-    assert call_briefs.offered_dates(call) == []  # type: ignore[arg-type]
+    call_briefs._known[call.id] = call_briefs._Known("x", "Logged today: nothing", "", 0.0)
+    assert await call_briefs.offered_dates(None, call, None) == []  # type: ignore[arg-type]
     call_briefs._known[call.id] = call_briefs._Known(
         fingerprint="x",
         today_context="Yesterday has nothing logged. Once today's spends are saved, offer once...",
@@ -3662,12 +3666,13 @@ def test_a_call_that_offers_yesterday_lets_the_agent_date_it_yesterday() -> None
         at=0.0,
     )
     try:
-        offered = call_briefs.offered_dates(call)  # type: ignore[arg-type]
+        offered = await call_briefs.offered_dates(None, call, None)  # type: ignore[arg-type]
         assert "kal" in [line.text for line in offered]
         assert all(line.past for line in offered)  # "kal" here is yesterday only
         # The first catch-up item is saved and the line goes: the offer stays.
         call_briefs._known[call.id] = call_briefs._Known("y", "Logged today: auto 100", "", 0.0)
-        assert "yesterday" in [line.text for line in call_briefs.offered_dates(call)]  # type: ignore[arg-type]
+        again = await call_briefs.offered_dates(None, call, None)  # type: ignore[arg-type]
+        assert "yesterday" in [line.text for line in again]
     finally:
         del call_briefs._known[call.id]
         call_briefs._offered.discard(call.id)
@@ -3684,3 +3689,57 @@ async def test_a_spread_said_from_a_month_starts_in_that_month(auth_client) -> N
     )
     assert result.get("ok") is not False, result
 
+
+@pytest.mark.asyncio
+async def test_another_item_is_not_blocked_by_a_refused_date(auth_client) -> None:
+    refused: dict[str, set[tuple[str, str]]] = {}
+    auto = {"merchant": "Auto", "amount": 100, "category": "Transport", "occurred_at": "kal"}
+    chai = {"merchant": "Chai", "amount": 15, "category": "Food & Dining", "occurred_at": "15 nov"}
+    lines = ["auto kal, chai 15 nov"]
+    first = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [auto, chai]}, lines, refused
+    )
+    assert first["ok"] is False  # 15 may be the amount
+    alone = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [auto]}, lines, refused
+    )
+    assert "refused earlier" not in alone.get("error", ""), alone
+    dropped = {k: v for k, v in chai.items() if k != "occurred_at"}
+    again = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [dropped]}, lines, refused
+    )
+    assert "refused earlier" in again["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_day_carried_by_another_call_this_turn_is_not_left_out(auth_client) -> None:
+    carried: set[str] = set()
+    lines = ["what did I spend yesterday? also add chai 20"]
+    await _dispatch_as(
+        auth_client, "list_transactions", {"period": "yesterday"}, lines, None, carried
+    )
+    chai = {"merchant": "Chai", "amount": 20, "category": "Food & Dining"}
+    result = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [chai]}, lines, None, carried
+    )
+    assert "no date argument" not in result.get("error", ""), result
+
+
+@pytest.mark.asyncio
+async def test_a_month_field_takes_a_month_not_a_day(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client, "monthly_summary", {"month": "1 nov"}, ["summary for 1 nov"]
+    )
+    assert result["ok"] is False and "not a month" in result["error"]
+
+
+def test_a_deadline_before_a_stretch_is_the_day_before_it_starts() -> None:
+    from datetime import date, datetime
+
+    from pydantic import TypeAdapter
+
+    from app.agent.tools import dated
+
+    ctx = dated.context(datetime(2026, 12, 14, 12), ["paisa next month se pehle dunga"])
+    got = TypeAdapter(dated.PayBy).validate_python("next month se pehle", context=ctx)
+    assert got == date(2026, 12, 31).isoformat()

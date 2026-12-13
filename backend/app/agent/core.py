@@ -77,8 +77,10 @@ class Turn:
     # the user wrote, with the day each was written; on a call, date words
     # the call's own brief put to the user (``past``).
     said: list[Line] | None = None
-    # Draft tools whose dates were refused this turn (tool_registry.dispatch).
-    refused: dict[str, int] = field(default_factory=dict)
+    # Dates refused this turn, by draft tool (tool_registry.dispatch).
+    refused: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
+    # Every date the model passed this turn, in any tool call.
+    carried: set[str] = field(default_factory=set)
     # On a voice call: the call's row, handed to the tools only a call has.
     call: VoiceCall | None = None
     # The language for the guards' own lines when the surface knows it
@@ -691,6 +693,19 @@ def _preview(args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _lines(turn: Turn) -> list[str | Line]:
+    """The lines a date may be read from, searched latest first. On chat,
+    every user line comes with its day, so the undated copies in
+    ``history`` are left out: "kal" from three days ago is asked about,
+    not read as today's. On a call, the call's offered words come first,
+    so they are used only when the user said no date of their own."""
+    dated = [line for line in turn.said or () if not line.past]
+    offered: list[str | Line] = [line for line in turn.said or () if line.past]
+    if dated:
+        return [*offered, *dated]
+    return [*offered, *(m["content"] for m in turn.history if m["role"] == "user"), turn.text]
+
+
 async def _run_tool(
     name: str,
     args: dict[str, Any] | None,
@@ -719,13 +734,7 @@ async def _run_tool(
         session_id=turn.session_id,
         surface=surface.name,
         call=turn.call,
-        # Searched latest first: a call's offered words only when the user
-        # said none; a chat line with its day before the same text undated.
-        said=[
-            *(line for line in turn.said or () if line.past),
-            *(m["content"] for m in turn.history if m["role"] == "user"),
-            turn.text,
-            *(line for line in turn.said or () if not line.past),
-        ],
+        said=_lines(turn),
         refused=turn.refused,
+        carried=turn.carried,
     )

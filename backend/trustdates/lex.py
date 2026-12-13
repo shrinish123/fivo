@@ -41,6 +41,7 @@ _WORD = re.compile(
     r"\d{4}-\d{1,2}-\d{1,2}"  # 2026-12-05
     r"|\d{1,2}/\d{1,2}(?:/\d{2,4})?(?![\d:])"  # 12/11, 12/11/2025
     r"|\d{1,2}\.\d{1,2}\.\d{2,4}(?![\d:])"  # 12.11.2025 ("1.2 lakh" is an amount)
+    r"|\d{1,2}-\d{1,2}-\d{2,4}(?![\d:])"  # 12-11-2025 ("12-11" alone may be a range)
     r"|\d{1,2}:\d{2}"  # 8:30
     r"|\d+(?:st|nd|rd|th)?"  # 15, 28th
     r"|w\.e\.f"  # "with effect from"
@@ -98,6 +99,9 @@ _SHORTHAND = [
 ]
 
 
+_DASHED = re.compile(r"(?<=\d)-(?=[^\W\d_])|(?<=[^\W\d_])-(?=\d)")
+
+
 def normalise(text: str) -> str:
     """Lower case, one form per character, digits in ASCII, shorthand
     written out."""
@@ -105,7 +109,8 @@ def normalise(text: str) -> str:
     text = "".join(_DIGITS.get(ch, ch) for ch in text)
     for pattern, full in _SHORTHAND:
         text = pattern.sub(full, text)
-    return text
+    # "5-nov", "05-nov-2025": a dash between a number and a word is a space.
+    return _DASHED.sub(" ", text)
 
 
 def _split(text: str) -> list[tuple[str, int, int]]:
@@ -206,7 +211,7 @@ def _number(word: str) -> tuple[Reading, ...] | None:
     if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", word):
         y, mo, d = (int(g) for g in m.groups())
         return (frozenset({("year", y), ("month", mo), ("number", d), ("ordinal", True)}),)
-    if m := re.fullmatch(r"(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?", word):
+    if m := re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?", word):
         # Day first, as written in India. "12/11" is 12 November; the other
         # reading is not offered.
         d, mo = int(m[1]), int(m[2])

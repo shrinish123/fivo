@@ -127,6 +127,18 @@ def test_every_template_phrase_reads_as_its_structure(lang: str, said: str, node
         ),
         ("auto 40 20 mins ago", "20 mins ago", ir.Offset(0, "day")),
         ("முந்தாநேற்று சாப்பாடு 350", "முந்தாநேற்று", ir.Offset(2, "day")),
+        # From the first review of the reader.
+        ("paid rent 15000 on 12-11-2025", "12-11-2025", ir.Date(12, 11, year=2025)),
+        ("chai 50 on 5-nov", "5 nov", ir.Date(5, 11)),
+        (
+            "from last month till date",
+            "from last month till date",
+            ir.Since(ir.Calendar("month", "last")),
+        ),
+        ("from 3 days ago till now", "from 3 days ago till now", ir.Since(ir.Offset(3, "day"))),
+        ("compare last month to this month", "this month", ir.Calendar("month", "this")),
+        ("august ka total?", "august", ir.Month(8)),
+        ("gym 500 weekly on mondays", "mondays", ir.Weekday(0)),
     ],
 )
 def test_a_phrase_reads_as_the_user_meant(message: str, said: str, want: ir.Node) -> None:
@@ -155,9 +167,10 @@ def test_a_word_with_two_meanings_keeps_both_for_the_field_to_settle() -> None:
         ("paid 650 for a cab on 20 dec", "2025-12-20", "isn't in the user's messages"),
         ("pichle mahine ke aakhri hafte", "pichle mahine", "next to"),
         ("aaj kal sab mehenga", "aaj", "next to"),
-        ("I may have spent 200 on chai", "may", "isn't a date"),
         ("paid 500 yesterday", "500 yesterday", "more than the date"),
         ("auto yesterday please", "auto yesterday", "aren't part of a date"),
+        ("जानेवारीनंतरचा खर्च", "जानेवारीनंतरचा", "aren't part of a date"),  # "after January"
+        ("spends from 1 to 15 nov", "1 nov", "isn't in the user's messages"),
     ],
 )
 def test_words_that_are_not_one_whole_date_are_refused(message: str, said: str, why: str) -> None:
@@ -175,6 +188,12 @@ def test_a_relative_date_from_an_earlier_day_is_asked_about() -> None:
     assert isinstance(found, read.Refused) and "Thu 10 Dec" in found.reason
     fixed = read.Line("auto 100 on 5 dec", day=date(2026, 12, 10))
     assert isinstance(read.find("5 dec", [fixed], T), read.Found)
+
+
+def test_a_day_and_month_from_another_month_is_asked_about() -> None:
+    old = read.Line("rent rule starting 2 jan", day=date(2026, 12, 30))
+    found = read.find("starting 2 jan", [old, "add that"], date(2027, 1, 5))
+    assert isinstance(found, read.Refused) and "30 Dec" in found.reason
 
 
 def test_a_line_written_by_code_about_the_past_never_means_tomorrow() -> None:
@@ -225,6 +244,7 @@ def test_a_plain_number_with_no_other_amount_is_flagged(
         ("electricity bill for november 1200", [], []),
         ("start a monthly sip of 5000", [], []),
         ("sun pharma 300", [], []),
+        ("I may have spent 200 on chai", [], []),
         ("auto 100 today", [], []),  # a draft is dated today anyway
     ],
 )

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
@@ -557,6 +557,56 @@ def _takes_dates(model: type[BaseModel]) -> bool:
     return dated.MARK in json.dumps(model.model_json_schema())
 
 
+def _fingerprint(item: dict[str, Any], field: str) -> str:
+    """What identifies a draft item apart from one date field and its
+    free-text description: the same item tried again."""
+    rest = {k: v for k, v in item.items() if k not in (field, "description")}
+    return json.dumps(rest, sort_keys=True, default=str)
+
+
+def _items(value: Any) -> Iterator[dict[str, Any]]:
+    if isinstance(value, dict):
+        yield value
+        for v in value.values():
+            yield from _items(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _items(v)
+
+
+def _refused_items(
+    exc: ValidationError, args: dict[str, Any], theirs: list[str]
+) -> set[tuple[str, str]]:
+    """(field, item) for each date in the user's own words that was refused."""
+    out: set[tuple[str, str]] = set()
+    for error in exc.errors():
+        value = error.get("input")
+        if isinstance(value, str) and value in theirs:
+            parent: Any = args
+            for part in error["loc"][:-1]:
+                try:
+                    parent = parent[part]
+                except (KeyError, IndexError, TypeError):
+                    parent = None
+                    break
+            if isinstance(parent, dict):
+                out.add((str(error["loc"][-1]), _fingerprint(parent, str(error["loc"][-1]))))
+        elif isinstance(value, dict):  # a model validator's error: the whole item
+            for field, v in value.items():
+                if isinstance(v, str) and v in theirs:
+                    out.add((field, _fingerprint(value, field)))
+    return out
+
+
+def _dropped(args: dict[str, Any], refused: set[tuple[str, str]]) -> bool:
+    """Whether an item whose date was refused is back without that date."""
+    return any(
+        not item.get(field) and _fingerprint(item, field) == print_
+        for item in _items(args)
+        for field, print_ in refused
+    )
+
+
 def _why(exc: ValidationError) -> str:
     """One line per bad argument, in words the model can act on."""
     lines = []
@@ -577,7 +627,8 @@ async def dispatch(
     surface: str = CHAT,
     call: VoiceCall | None = None,
     said: Iterable[str | Line] | None = None,
-    refused: dict[str, int] | None = None,
+    refused: dict[str, set[tuple[str, str]]] | None = None,
+    carried: set[str] | None = None,
 ) -> dict[str, Any]:
     """Validate args + run the handler. Returns ``{"ok": bool, ...}``.
 
@@ -593,11 +644,12 @@ async def dispatch(
     ``session_id`` is the conversation a draft belongs to; ``call`` is the
     call's row, handed to the tools that run only on a call.
 
-    ``refused`` is kept for one turn: the draft tools for which a date in
-    the user's own words was refused, with how many dates they carried.
-    Trying the draft again with fewer is refused too, or a date the user
-    said could be dropped and the draft fall back to today. (A date the
-    user never said may be dropped: that is the fix.)
+    ``refused`` is kept for one turn: for each draft tool, the items whose
+    date in the user's own words was refused. The same item tried again
+    without that date is refused too, or the draft would fall back to
+    today. (A date the user never said may be dropped: that is the fix.)
+    ``carried`` is every date the model passed this turn: a day in the
+    user's message must be carried by one of them, in any tool call.
     """
     spec = REGISTRY.get(name)
     if spec is None or surface not in spec.surfaces:
@@ -617,12 +669,18 @@ async def dispatch(
     try:
         parsed = spec.args_model.model_validate(args, context=dates_said)
     except ValidationError as exc:  # bubble as data
-        if takes_dates and refused is not None and dates_said["refused"]:
-            refused[name] = max(refused.get(name, 0), len(dates_said["saids"]))
+        if carried is not None:
+            carried.update(dates_said["saids"])
+        if takes_dates and refused is not None and dates_said["refused_saids"]:
+            refused.setdefault(name, set()).update(
+                _refused_items(exc, args, dates_said["refused_saids"])
+            )
         return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}
-    if takes_dates and refused is not None and len(dates_said["saids"]) < refused.get(name, 0):
+    if carried is not None:
+        carried.update(dates_said["saids"])
+    if takes_dates and refused is not None and _dropped(args, refused.get(name, set())):
         return {
             "ok": False,
             "error": (
@@ -632,15 +690,17 @@ async def dispatch(
         }
     if takes_dates and lines:
         latest = lines[-1].text if isinstance(lines[-1], Line) else lines[-1]
-        if left := read.left_out(latest, dates_said["saids"]):
+        passed = [*dates_said["saids"], *(carried or ())]
+        if left := read.left_out(latest, passed):
             # A draft with no date is dated today, and a rule with no start
             # starts today: a day in the user's message can't just be left out.
             return {
                 "ok": False,
                 "error": (
                     f"The user's message says {', '.join(repr(d) for d in left)}, but no date "
-                    "argument carries it. Pass their words for it in the field it belongs to, "
-                    "or ask the user which day they mean."
+                    "argument this turn carries it. Pass their words for it in the field it "
+                    "belongs to, in this draft or the tool call it is for, or ask the user "
+                    "which day they mean."
                 ),
             }
 

@@ -250,11 +250,12 @@ _YESTERDAY = {
 _offered: set[uuid.UUID] = set()
 
 
-def offered_dates(call: VoiceCall) -> list[Line]:
+async def offered_dates(session: AsyncSession, call: VoiceCall, user: User) -> list[Line]:
     """Date words the call's own brief puts to the user, written by code:
     when it offers to add yesterday's spends, the user's "haan, auto 100"
-    is about yesterday although they never said the word."""
-    known = _known.get(call.id)
+    is about yesterday although they never said the word. Worked out
+    afresh when this process has no brief for the call (after a restart)."""
+    known = _known.get(call.id) or await _work_out(session, call, user)
     if known is not None and "Yesterday has nothing logged" in known.today_context:
         _offered.add(call.id)
     if call.id not in _offered:
