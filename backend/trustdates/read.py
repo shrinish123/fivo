@@ -29,6 +29,7 @@ dicts, and the grammar is fixed, so longer word lists don't slow it down.
 
 from __future__ import annotations
 
+import calendar
 import itertools
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -134,6 +135,8 @@ def _build(facts: dict[str, Any]) -> list[ir.Node]:
             out.append(ir.Month(f["month"], year_rel=rel))
         elif keys == {"year"}:
             out.append(ir.Year(f["year"]))
+        elif keys == {"unit"} and unit == "weekend":
+            out.append(ir.Calendar("weekend", "this"))  # "over the weekend": the latest one
         elif keys == {"every", "weekday"}:
             out.append(ir.Weekday(f["weekday"]))  # "every saturday": the next one, for a start
         elif keys in ({"edge", "unit"}, {"edge", "unit", "rel"}) and unit in (
@@ -146,21 +149,6 @@ def _build(facts: dict[str, Any]) -> list[ir.Node]:
             out.append(ir.Edge(f["edge"], unit, rel))
         elif keys == {"edge", "month"}:
             out.append(ir.Edge(f["edge"], "month", month=f["month"]))
-    if "part" in keys and not marked:
-        first, last = _PARTS[f["part"]]
-        if keys == {"part", "month"}:
-            end: ir.Point = (
-                ir.Date(last, f["month"]) if last else ir.Edge("end", "month", month=f["month"])
-            )
-            out.append(ir.Range(ir.Date(first, f["month"]), end))
-        elif keys == {"part", "month", "year"} and last:
-            y = f["year"]
-            out.append(
-                ir.Range(ir.Date(first, f["month"], year=y), ir.Date(last, f["month"], year=y))
-            )
-        elif keys == {"part", "rel", "unit"} and unit == "month":
-            end = ir.Date(last, month_rel=rel) if last else ir.Edge("end", "month", rel)
-            out.append(ir.Range(ir.Date(first, month_rel=rel), end))
     if isinstance(n, int) and 1 <= n <= 31:
         rest = keys - {"number"}
         if rest == {"month"}:
@@ -200,13 +188,44 @@ def _ordered(combo: Sequence[lex.Reading]) -> bool:
             has(k - 1, {"unit", "month", "daymark"}) or has(k + 1, {"unit", "month", "daymark"})
         ):
             return False
-        if own == {"year"} and not (has(k - 1, {"month", "number"}) or has(k + 1, {"month"})):
+        if (
+            own == {"year"}
+            and len(used) > 1
+            and not (has(k - 1, {"month", "number"}) or has(k + 1, {"month"}))
+        ):
             return False
         if own == {"rel"} and not has(k + 1, {"unit", "weekday", "month", "number"}):
             return False
         if own == {"dir"} and 0 < k < len(used) - 1:
             return False
     return True
+
+
+def _piece(code: str, month: ir.Node) -> ir.Range | None:
+    """The days of a piece of a month: w1-w4 (the Nth week), wl (its last
+    seven days), h1 and h2 (its halves)."""
+    first, last = (1, None) if code == "wl" else _PARTS[code]
+    if isinstance(month, ir.Month) and month.rel is None and month.year_rel is None:
+        m, y = month.month, month.year
+        if y is not None:  # a known month: its last day is known
+            end_day = calendar.monthrange(y, m)[1]
+            lo = end_day - 6 if code == "wl" else first
+            return ir.Range(ir.Date(lo, m, year=y), ir.Date(last or end_day, m, year=y))
+        end: ir.Point = ir.Date(last, m) if last else ir.Edge("end", "month", month=m)
+        start: ir.Point = (
+            ir.Edge("end", "month", month=m, shift=-6) if code == "wl" else ir.Date(first, m)
+        )
+        return ir.Range(start, end)
+    if isinstance(month, ir.Calendar) and month.unit == "month":
+        rel = month.rel
+        end = ir.Date(last, month_rel=rel) if last else ir.Edge("end", "month", rel)
+        start = (
+            ir.Edge("end", "month", rel, shift=-6)
+            if code == "wl"
+            else ir.Date(first, month_rel=rel)
+        )
+        return ir.Range(start, end)
+    return None
 
 
 def _keys(token: lex.Token) -> list[set[str]]:
@@ -292,6 +311,10 @@ class _Run:
                         if (node, core) not in seen:
                             seen.add((node, core))
                             out.append(Parse(node, core))
+        if b - a == 1 and (day := _bare_day(self.tok(a))) is not None:
+            before = self.items[a] - 1
+            if before >= 0 and self.tokens[before].text in lex.listed("dayon"):
+                out.append(Parse(ir.Date(day), (self.items[a], self.items[a])))  # "on 5"
         self._points[a, b] = out
         return out
 
@@ -351,6 +374,37 @@ class _Run:
                                     (q2.core[0] if q2 else self.items[k + 1], hi),
                                 ),
                             )
+
+    def _part(self, a: int, b: int) -> list[str]:
+        """A piece of a month said by items a..b-1: "first week", "pichle"
+        aside, "aakhri hafte" (the last week), "second half"."""
+        out = []
+        options = [list(self.tok(i).readings) for i in range(a, b)]
+        for combo in itertools.product(*options):
+            facts = [dict(r) for r in combo if r]
+            keys = sorted(k for f in facts for k in f)
+            merged = {k: v for f in facts for k, v in f.items()}
+            if keys == ["part"]:
+                out.append(merged["part"])
+            elif keys == ["nth", "unit"] and merged["unit"] == "week" and 1 <= merged["nth"] <= 4:
+                out.append(f"w{merged['nth']}")
+            elif keys == ["edge", "unit"] and merged["unit"] == "week":
+                out.append("wl" if merged["edge"] == "end" else "w1")
+        return out
+
+    def _parts(self, a: int, b: int) -> Iterator[Parse]:
+        """A piece of a month and the month, in either order: "first week of
+        november", "nov ke pehle hafte", "गत মাসের শেষ সপ্তাহে"."""
+        core = (self.items[a], self.items[b - 1])
+        for k in range(a + 1, b):
+            for (pa, pb), (ma, mb) in (((a, k), (k, b)), ((k, b), (a, k))):
+                if pb - pa > 2:
+                    continue
+                for code in self._part(pa, pb):
+                    for month in self.points(ma, mb):
+                        node = _piece(code, month.node)
+                        if node is not None:
+                            yield Parse(node, core)
 
     @staticmethod
     def _borrow(day: int | None, other: ir.Point | None) -> ir.Point | None:
@@ -412,6 +466,8 @@ class _Run:
                         out.append(Parse(ir.Until(point, before=True), core))
             if b - a >= 3:
                 out += self._range(a, b)
+            if b - a >= 2:
+                out += self._parts(a, b)
         unique: dict[tuple[ir.Node, tuple[int, int]], Parse] = {}
         for p in out:
             unique.setdefault((p.node, p.core), p)
@@ -436,8 +492,11 @@ class _Run:
             )
             if i + 1 < m and _how_long(self.tok(i), self.tok(i + 1)):
                 s2, sp2, un2, how2 = best[i + 2]
-                if s2 > choice[0]:
-                    choice = (s2, sp2, un2, how2 | {i, i + 1})
+                # Read as how long: counted as read, so "4 months, start may"
+                # isn't taken as "months start" (the start of a month).
+                chunk: _Best = ((s2[0], s2[1] + 2, s2[2]), sp2, un2, how2 | {i, i + 1})
+                if chunk[0] > choice[0]:
+                    choice = chunk
             for j in range(i + 1, min(m, i + _MAX_PHRASE) + 1):
                 if not self.nodes(i, j):
                     continue
@@ -729,7 +788,7 @@ def _alone(lo: int, hi: int, message: Message) -> tuple[ir.Node, ...]:
     if len(words) != 1 or message.tokens[words[0]].text not in lex.listed("ordinary"):
         return ()
     run = _Run(message.tokens, words)
-    return tuple(p.node for p in run.points(0, 1) if not isinstance(p.node, ir.Rolling))
+    return tuple(p.node for p in run.points(0, 1) if isinstance(p.node, ir.Month))
 
 
 def _half(lo: int, hi: int, phrase: Phrase, today: date) -> list[Parse] | None:

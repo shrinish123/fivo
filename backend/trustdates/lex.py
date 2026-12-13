@@ -88,6 +88,9 @@ class _Lexicon:
     fillers: frozenset[str]
     clocks: frozenset[str]
     lists: dict[str, frozenset[str]]
+    # Single date words of six letters or more, by each form with one
+    # letter dropped: "yesterdy" finds "yesterday" in a lookup or two.
+    near: dict[str, frozenset[str]]
 
 
 # Chat shorthand that the word splitter would cut in two ("2day" is not
@@ -148,7 +151,7 @@ def _lexicon() -> _Lexicon:
         )
         fillers.update(normalise(w) for w in data.get("fillers", []))
         clocks.update(normalise(w) for w in data.get("clock", []))
-        for key in ("ordinary", "back", "during"):
+        for key in ("ordinary", "back", "during", "dayon"):
             lists.setdefault(key, set()).update(normalise(w) for w in data.get(key, []))
         for say in data.get("daymark", []):
             add(say, {"daymark": True}, stem, endings)
@@ -163,6 +166,7 @@ def _lexicon() -> _Lexicon:
             ("dir", str),
             ("edge", str),
             ("link", str),
+            ("nth", int),
         ):
             for value, words in data.get(category, {}).items():
                 for say in words:
@@ -188,6 +192,18 @@ def _lexicon() -> _Lexicon:
         ),
         key=lambda x: -len(x[0]),
     )
+    near: dict[str, set[str]] = {}
+    for said, entry in phrases.items():
+        if (
+            len(said) == 1
+            and len(said[0]) >= _NEAR_MIN
+            and not any(
+                ("link", v) in r for r in entry.readings for v in ("since_after", "until_after")
+            )
+        ):
+            word = said[0]
+            for variant in {word, *_drops(word)}:
+                near.setdefault(variant, set()).add(word)
     return _Lexicon(
         phrases,
         stems,
@@ -195,7 +211,44 @@ def _lexicon() -> _Lexicon:
         frozenset(fillers),
         frozenset(clocks),
         {k: frozenset(v) for k, v in lists.items()},
+        {k: frozenset(v) for k, v in near.items()},
     )
+
+
+_NEAR_MIN = 6
+
+
+def _drops(word: str) -> set[str]:
+    return {word[:i] + word[i + 1 :] for i in range(len(word))}
+
+
+def _one_off(a: str, b: str) -> bool:
+    """One letter added, dropped, changed, or two side by side swapped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        if len(diff) == 1:
+            return True
+        return (
+            len(diff) == 2
+            and diff[1] == diff[0] + 1
+            and a[diff[0]] == b[diff[1]]
+            and a[diff[1]] == b[diff[0]]
+        )
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
+
+
+def _typo(word: str, lex: _Lexicon) -> str | None:
+    """The one date word ``word`` is a slip of ("yesterdy", "wendesday")."""
+    if len(word) < _NEAR_MIN:
+        return None
+    found = set(lex.near.get(word, ()))
+    for variant in _drops(word):
+        found |= lex.near.get(variant, set())
+    found = {w for w in found if _one_off(word, w)}
+    return found.pop() if len(found) == 1 else None
 
 
 def listed(key: str) -> frozenset[str]:
@@ -290,6 +343,8 @@ def _one(word: str, start: int, end: int, lex: _Lexicon) -> list[Token]:
         ]
     if re.fullmatch(r"\d+(am|pm)", word):
         return [Token(word, start, end, "clock")]
+    if (meant := _typo(word, lex)) is not None:
+        return [Token(word, start, end, "date", tuple(lex.phrases[(meant,)].readings))]
     return [Token(word, start, end, "unknown")]
 
 

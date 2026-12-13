@@ -180,11 +180,11 @@ def _point(p: ir.Point, today: date, way: Way, anchor: date) -> tuple[date, date
         return (d := _date(p, today, way, anchor)), d
     if isinstance(p, ir.Edge) and p.month is not None:
         first = _month(ir.Month(p.month), today, way, anchor)  # "end of november"
-        d = first if p.edge == "start" else _month_end(first)
+        d = (first if p.edge == "start" else _month_end(first)) + timedelta(days=p.shift)
         return d, d
     if isinstance(p, ir.Edge):
         start, end = _calendar(today, p.unit, p.rel, lookback=way != "forward")
-        d = start if p.edge == "start" else end
+        d = (start if p.edge == "start" else end) + timedelta(days=p.shift)
         return d, d
     if isinstance(p, ir.Calendar):
         return _calendar(today, p.unit, p.rel, p.back, lookback=way != "forward")
@@ -340,10 +340,12 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             # "Till the 10th": the month up to it; "till friday": the week.
             # Up to a whole stretch ("before november") has no start.
             begin: date | None = None
-            if isinstance(node.end, ir.Date) and not node.before:
+            if isinstance(node.end, ir.Date):  # "before the 15th": from the 1st
                 begin = _month_start(first)
-            elif isinstance(node.end, ir.Weekday) and not node.before:
+            elif isinstance(node.end, ir.Weekday):
                 begin = first - timedelta(days=first.weekday())
+            if begin is not None and begin > end:
+                begin = None  # "before the 1st": nothing of that month
             return Span(begin, min(end, today))
         else:
             start, end = _point(node, today, "back", today)

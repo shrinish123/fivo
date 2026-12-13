@@ -139,6 +139,42 @@ def test_every_template_phrase_reads_as_its_structure(lang: str, said: str, node
         ("compare last month to this month", "this month", ir.Calendar("month", "this")),
         ("august ka total?", "august", ir.Month(8)),
         ("gym 500 weekly on mondays", "mondays", ir.Weekday(0)),
+        # From the set 5 run.
+        (
+            "course fee 8k, spread over 4 months, start may",
+            "start may",
+            ir.Edge("start", "month", month=5),
+        ),
+        ("march se shuru karke 30k ka trip", "march se shuru karke", ir.Since(ir.Month(3))),
+        ("how much did i spend yesterdy", "yesterdy", ir.Offset(1, "day")),
+        ("what did i spend in 2025", "in 2025", ir.Year(2025)),
+        (
+            "how much did i spend over the weekend",
+            "over the weekend",
+            ir.Calendar("weekend", "this"),
+        ),
+        ("paid 999 for gym on 5", "on 5", ir.Date(5)),
+        (
+            "spread 75k starting the month after next",
+            "starting the month after next",
+            ir.Since(ir.Offset(2, "month", "future")),
+        ),
+        (
+            "nov ke pehle hafte mein kitna",
+            "nov ke pehle hafte",
+            ir.Range(ir.Date(1, 11), ir.Date(7, 11)),
+        ),
+        (
+            "मागच्या महिन्याच्या पहिल्या आठवड्यात किती",
+            "मागच्या महिन्याच्या पहिल्या आठवड्यात",
+            ir.Range(ir.Date(1, month_rel="last"), ir.Date(7, month_rel="last")),
+        ),
+        (
+            "pichle mahine ke aakhri hafte",
+            "pichle mahine ke aakhri hafte",
+            ir.Range(ir.Edge("end", "month", "last", shift=-6), ir.Edge("end", "month", "last")),
+        ),
+        ("mangal ko dawai 450 li", "mangal", ir.Weekday(1)),
     ],
 )
 def test_a_phrase_reads_as_the_user_meant(message: str, said: str, want: ir.Node) -> None:
@@ -165,7 +201,7 @@ def test_a_word_with_two_meanings_keeps_both_for_the_field_to_settle() -> None:
         ("navambar ki 15 ko 500 diye", "navambar", "part of"),
         ("pichle 15 din ka kharcha", "last two weeks", "isn't in the user's messages"),
         ("paid 650 for a cab on 20 dec", "2025-12-20", "isn't in the user's messages"),
-        ("pichle mahine ke aakhri hafte", "pichle mahine", "next to"),
+        ("pichle mahine ke aakhri hafte", "pichle mahine", "part of"),
         ("aaj kal sab mehenga", "aaj", "next to"),
         ("paid 500 yesterday", "500 yesterday", "more than the date"),
         ("auto yesterday please", "auto yesterday", "aren't part of a date"),
@@ -245,6 +281,7 @@ def test_a_plain_number_with_no_other_amount_is_flagged(
         ("start a monthly sip of 5000", [], []),
         ("sun pharma 300", [], []),
         ("I may have spent 200 on chai", [], []),
+        ("sat sau ka petrol bharwaya", [], []),  # "saat sau": 700
         ("auto 100 today", [], []),  # a draft is dated today anyway
     ],
 )

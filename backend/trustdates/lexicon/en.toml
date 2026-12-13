@@ -2,10 +2,12 @@
 lang = "en"
 stems = false
 
-fillers = ["the", "of", "on", "at", "onward", "date"]
+fillers = ["the", "of", "on", "at", "onward", "over", "during"]
 during = ["from"]
 back = ["since"]
 daymark = ["date"]
+# A bare day number right after these is a day: "paid 999 for gym on 5".
+dayon = ["on", "dated"]
 # Ordinary words that are also date words: left out of a date when they
 # can't join it ("I may", "ye kal wala").
 ordinary = ["is", "do", "me", "a", "may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec"]
@@ -87,6 +89,13 @@ future = ["later", "hence"]
 start = ["start", "beginning", "begin", "first day"]
 end = ["end", "last day"]
 
+# The Nth week of a month ("first week of november").
+[nth]
+1 = ["first"]
+2 = ["second"]
+3 = ["third"]
+4 = ["fourth"]
+
 [link]
 # Where each word sits: "to" joins two ends; "open" comes before the first
 # end ("from 1 to 5", "between 1 and 5"); "and" joins two ends only after
@@ -115,7 +124,15 @@ say = ["day before yesterday", "day b4 yesterday", "day b4 yest", "day before ye
 mean = [{number = 2, unit = "day", dir = "past"}]
 
 [[phrase]]
-say = ["tomorrow", "tmrw", "tmr"]
+say = ["month after next"]
+mean = [{number = 2, unit = "month", dir = "future"}]
+
+[[phrase]]
+say = ["week after next"]
+mean = [{number = 2, unit = "week", dir = "future"}]
+
+[[phrase]]
+say = ["tomorrow", "tmrw", "tmr", "tommorow", "tomorow", "tommorrow", "tmrrw"]
 mean = [{number = 1, unit = "day", dir = "future"}]
 
 [[phrase]]
@@ -145,22 +162,10 @@ mean = [{number = 1, unit = "day", dir = "past"}]
 say = ["every day", "every week", "every month", "every year", "daily", "weekly", "monthly", "yearly", "every"]
 mean = [{}]
 
-# Parts of a month: "first week of november", "second half of last month".
+# Halves of a month, and its last week: "second half of last month".
 [[phrase]]
-say = ["first week"]
-mean = [{part = "w1"}]
-
-[[phrase]]
-say = ["second week"]
-mean = [{part = "w2"}]
-
-[[phrase]]
-say = ["third week"]
-mean = [{part = "w3"}]
-
-[[phrase]]
-say = ["fourth week"]
-mean = [{part = "w4"}]
+say = ["last week of", "final week of", "last week in"]
+mean = [{part = "wl"}]
 
 [[phrase]]
 say = ["first half"]
