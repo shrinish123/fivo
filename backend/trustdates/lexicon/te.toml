@@ -1,0 +1,96 @@
+# Telugu. NEEDS REVIEW by a fluent speaker.
+lang = "te"
+stems = true
+
+fillers = ["న", "లో", "కి", "తేదీ", "తేదీన"]
+clock = ["గంటలకు", "గంటకు", "ఉదయం", "సాయంత్రం", "రాత్రి", "మధ్యాహ్నం"]
+
+[number]
+1 = ["ఒకటి", "ఒక"]
+2 = ["రెండు"]
+3 = ["మూడు"]
+4 = ["నాలుగు"]
+5 = ["ఐదు"]
+6 = ["ఆరు"]
+7 = ["ఏడు"]
+8 = ["ఎనిమిది"]
+9 = ["తొమ్మిది"]
+10 = ["పది"]
+15 = ["పదిహేను"]
+20 = ["ఇరవై"]
+30 = ["ముప్పై"]
+
+[weekday]
+0 = ["సోమవారం"]
+1 = ["మంగళవారం"]
+2 = ["బుధవారం"]
+3 = ["గురువారం"]
+4 = ["శుక్రవారం"]
+5 = ["శనివారం"]
+6 = ["ఆదివారం"]
+
+[month]
+1 = ["జనవరి"]
+2 = ["ఫిబ్రవరి"]
+3 = ["మార్చి"]
+4 = ["ఏప్రిల్"]
+5 = ["మే"]
+6 = ["జూన్"]
+7 = ["జూలై"]
+8 = ["ఆగస్టు"]
+9 = ["సెప్టెంబర్"]
+10 = ["అక్టోబర్"]
+11 = ["నవంబర్"]
+12 = ["డిసెంబర్"]
+
+[unit]
+day = ["రోజు", "రోజుల", "రోజులు"]
+week = ["వారం", "వారాల"]
+month = ["నెల", "నెలల"]
+year = ["సంవత్సరం"]
+
+[rel]
+last = ["గత", "పోయిన"]
+this = ["ఈ"]
+next = ["వచ్చే", "రాబోయే"]
+
+[dir]
+past = ["క్రితం", "ముందు"]
+future = ["తర్వాత", "తరువాత"]
+
+[connector]
+range = ["నుండి", "నుంచి", "వరకు"]
+since = ["నుండి", "నుంచి"]
+until = ["వరకు"]
+
+[[phrase]]
+say = ["ఈరోజు", "ఇవాళ", "నేడు", "ఈ రోజు"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["నిన్న"]
+mean = [{number = 1, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["మొన్న"]
+mean = [{number = 2, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["రేపు"]
+mean = [{number = 1, unit = "day", dir = "future"}]
+
+[[template]]
+say = "{rel} {unit:week,month,year}"
+ir = { type = "calendar", unit = "{unit}", rel = "{rel}" }
+
+[[template]]
+say = "గత {number:2-30} రోజుల"
+ir = { type = "rolling", count = "{number}", unit = "day" }
+
+[[template]]
+say = "{number:2-20} రోజుల క్రితం"
+ir = { type = "offset", count = "{number}", unit = "day", dir = "past" }
+
+[[template]]
+say = "గత {weekday}"
+ir = { type = "weekday", day = "{weekday}", rel = "last" }

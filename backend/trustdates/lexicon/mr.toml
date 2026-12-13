@@ -1,0 +1,100 @@
+# Marathi. NEEDS REVIEW by a fluent speaker.
+lang = "mr"
+stems = true
+
+fillers = ["चा", "ची", "चे", "च्या", "ला", "ना", "मध्ये", "तारखेला", "तारीख"]
+clock = ["वाजता", "सकाळी", "संध्याकाळी", "रात्री", "दुपारी"]
+
+[number]
+1 = ["एक"]
+2 = ["दोन"]
+3 = ["तीन"]
+4 = ["चार"]
+5 = ["पाच"]
+6 = ["सहा"]
+7 = ["सात"]
+8 = ["आठ"]
+9 = ["नऊ"]
+10 = ["दहा"]
+15 = ["पंधरा"]
+20 = ["वीस"]
+30 = ["तीस"]
+
+[weekday]
+0 = ["सोमवार"]
+1 = ["मंगळवार"]
+2 = ["बुधवार"]
+3 = ["गुरुवार"]
+4 = ["शुक्रवार"]
+5 = ["शनिवार"]
+6 = ["रविवार"]
+
+[month]
+1 = ["जानेवारी"]
+2 = ["फेब्रुवारी"]
+3 = ["मार्च"]
+4 = ["एप्रिल"]
+5 = ["मे"]
+6 = ["जून"]
+7 = ["जुलै"]
+8 = ["ऑगस्ट"]
+9 = ["सप्टेंबर"]
+10 = ["ऑक्टोबर"]
+11 = ["नोव्हेंबर"]
+12 = ["डिसेंबर"]
+
+[unit]
+day = ["दिवस"]
+week = ["आठवडा", "आठवड"]
+month = ["महिना", "महिन"]
+year = ["वर्ष"]
+
+[rel]
+last = ["गेल्या", "गेला", "गेली", "मागच्या", "मागील", "मागचा"]
+this = ["या", "ह्या", "चालू"]
+next = ["पुढच्या", "पुढील", "पुढचा", "पुढची"]
+
+[dir]
+past = ["पूर्वी", "आधी"]
+future = ["नंतर"]
+
+[connector]
+range = ["पासून", "पर्यंत", "ते"]
+since = ["पासून"]
+until = ["पर्यंत"]
+
+[[phrase]]
+say = ["आज"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["काल"]
+mean = [{number = 1, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["उद्या"]
+mean = [{number = 1, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["परवा"]
+mean = [{number = 2, unit = "day", dir = "past"}, {number = 2, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["दिवसांपूर्वी"]
+mean = [{unit = "day", dir = "past"}]
+
+[[template]]
+say = "{rel} {unit:week,month,year}"
+ir = { type = "calendar", unit = "{unit}", rel = "{rel}" }
+
+[[template]]
+say = "गेल्या {number:2-30} दिवसांचा"
+ir = { type = "rolling", count = "{number}", unit = "day" }
+
+[[template]]
+say = "{number:2-20} दिवसांपूर्वी"
+ir = { type = "offset", count = "{number}", unit = "day", dir = "past" }
+
+[[template]]
+say = "गेल्या {weekday}"
+ir = { type = "weekday", day = "{weekday}", rel = "last" }

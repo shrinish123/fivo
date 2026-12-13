@@ -1,0 +1,222 @@
+# English. Words people write in a money app; Indian English included.
+lang = "en"
+stems = false
+
+fillers = ["the", "of", "on", "at", "onward", "date"]
+clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "tonight", "o'clock"]
+
+[number]
+0 = ["zero"]
+1 = ["one", "a", "an"]
+2 = ["two", "couple"]
+3 = ["three"]
+4 = ["four"]
+5 = ["five"]
+6 = ["six"]
+7 = ["seven"]
+8 = ["eight"]
+9 = ["nine"]
+10 = ["ten"]
+11 = ["eleven"]
+12 = ["twelve"]
+13 = ["thirteen"]
+14 = ["fourteen"]
+15 = ["fifteen"]
+16 = ["sixteen"]
+17 = ["seventeen"]
+18 = ["eighteen"]
+19 = ["nineteen"]
+20 = ["twenty"]
+21 = ["twenty one", "twenty-one"]
+25 = ["twenty five", "twenty-five"]
+30 = ["thirty"]
+31 = ["thirty one", "thirty-one"]
+
+[weekday]
+0 = ["monday", "mon"]
+1 = ["tuesday", "tue", "tues"]
+2 = ["wednesday", "wed"]
+3 = ["thursday", "thu", "thur", "thurs"]
+4 = ["friday", "fri"]
+5 = ["saturday", "sat"]
+6 = ["sunday", "sun"]
+
+[month]
+1 = ["january", "jan"]
+2 = ["february", "feb"]
+3 = ["march", "mar"]
+4 = ["april", "apr"]
+5 = ["may"]
+6 = ["june", "jun"]
+7 = ["july", "jul"]
+8 = ["august", "aug"]
+9 = ["september", "sep", "sept"]
+10 = ["october", "oct"]
+11 = ["november", "nov"]
+12 = ["december", "dec"]
+
+[unit]
+day = ["day", "days"]
+week = ["week", "weeks", "wk", "wks"]
+weekend = ["weekend", "weekends", "wknd"]
+month = ["month", "months", "mnth"]
+quarter = ["quarter", "qtr"]
+year = ["year", "years", "yr", "yrs"]
+
+[rel]
+last = ["last", "previous", "prev", "past"]
+this = ["this", "current"]
+next = ["next", "coming", "upcoming"]
+
+[dir]
+past = ["ago", "back", "before"]
+future = ["later", "hence"]
+
+[edge]
+start = ["start", "beginning", "begin", "first day"]
+end = ["end", "last day"]
+
+[connector]
+range = ["to", "and", "-", "through", "thru", "from"]
+since = ["since", "from", "onwards", "after", "starting", "beginning from"]
+until = ["till", "until", "upto", "up to", "before"]
+
+[[phrase]]
+say = ["today", "now"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["yesterday", "yday", "yest", "ystrday"]
+mean = [{number = 1, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["day before yesterday", "day b4 yesterday", "day b4 yest", "day before yest"]
+mean = [{number = 2, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["tomorrow", "tmrw", "tmr"]
+mean = [{number = 1, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["day after tomorrow"]
+mean = [{number = 2, unit = "day", dir = "future"}]
+
+# A word that may mean something or nothing: "in 3 days" is ahead; "in
+# june" is just June. The empty reading lets it be a filler.
+[[phrase]]
+say = ["in"]
+mean = [{dir = "future"}, {}]
+
+[[phrase]]
+say = ["fortnight"]
+mean = [{number = 2, unit = "week"}]
+
+[[phrase]]
+say = ["last to last", "the one before last", "before last"]
+mean = [{rel = "last", back = 2}]
+
+[[phrase]]
+say = ["past"]
+mean = [{rel = "last"}, {rel = "last", number = 1}]
+
+# "So far": a stretch in progress already stops at today, so these may add
+# nothing ("this year so far"), or close a range ("1 nov till date").
+[[phrase]]
+say = ["till date", "till now", "to date", "until now", "up to now", "so far", "till today"]
+mean = [{connector = "since"}, {}]
+
+[[phrase]]
+say = ["last night"]
+mean = [{number = 1, unit = "day", dir = "past"}]
+
+# How often, not when: never part of a date phrase.
+[[phrase]]
+say = ["every day", "every week", "every month", "every year", "daily", "weekly", "monthly", "yearly", "every"]
+mean = [{}]
+
+[[phrase]]
+say = ["month end"]
+mean = [{edge = "end", unit = "month"}]
+
+[[phrase]]
+say = ["year end"]
+mean = [{edge = "end", unit = "year"}]
+
+# Generated test phrases. Slots: {rel}, {rel:last,next}, {unit:week,month},
+# {number:2-15}, {ordinal:1-28}, {weekday}, {month}, {year:2024-2026}.
+# The structure uses the slot names in place of values.
+[[template]]
+say = "{rel} {unit:week,weekend,month,quarter,year}"
+ir = { type = "calendar", unit = "{unit}", rel = "{rel}" }
+
+[[template]]
+say = "{number:2-20} {unit:day,week,month} ago"
+ir = { type = "offset", count = "{number}", unit = "{unit}", dir = "past" }
+
+[[template]]
+say = "in {number:2-10} {unit:day,week}"
+ir = { type = "offset", count = "{number}", unit = "{unit}", dir = "future" }
+
+[[template]]
+say = "last {number:2-30} {unit:day,week,month}"
+ir = { type = "rolling", count = "{number}", unit = "{unit}" }
+
+[[template]]
+say = "{weekday}"
+ir = { type = "weekday", day = "{weekday}" }
+
+[[template]]
+say = "{rel} {weekday}"
+ir = { type = "weekday", day = "{weekday}", rel = "{rel}" }
+
+[[template]]
+say = "{weekday} {rel:last,next} week"
+ir = { type = "weekday", day = "{weekday}", week = "{rel}" }
+
+[[template]]
+say = "the {ordinal:1-28}"
+ir = { type = "date", day = "{ordinal}" }
+
+[[template]]
+say = "{number:1-28} {month}"
+ir = { type = "date", day = "{number}", month = "{month}" }
+
+[[template]]
+say = "{month} {number:1-28}"
+ir = { type = "date", day = "{number}", month = "{month}" }
+
+[[template]]
+say = "{number:1-28} {month} {year:2024-2026}"
+ir = { type = "date", day = "{number}", month = "{month}", year = "{year}" }
+
+[[template]]
+say = "{ordinal:1-28} of {rel} month"
+ir = { type = "date", day = "{ordinal}", month_rel = "{rel}" }
+
+[[template]]
+say = "{month}"
+ir = { type = "month", month = "{month}" }
+
+[[template]]
+say = "{month} {year:2024-2026}"
+ir = { type = "month", month = "{month}", year = "{year}" }
+
+[[template]]
+say = "end of {rel} month"
+ir = { type = "edge", edge = "end", unit = "month", rel = "{rel}" }
+
+[[template]]
+say = "{number:1-14} to {number2:15-28} {month}"
+ir = { type = "range", start = { type = "date", day = "{number}" }, end = { type = "date", day = "{number2}", month = "{month}" } }
+
+[[template]]
+say = "since {weekday}"
+ir = { type = "since", start = { type = "weekday", day = "{weekday}" } }
+
+[[template]]
+say = "since {number:1-28} {month}"
+ir = { type = "since", start = { type = "date", day = "{number}", month = "{month}" } }
+
+[[template]]
+say = "{weekday} to {weekday2} {rel:last,this} week"
+ir = { type = "range", start = { type = "weekday", day = "{weekday}", week = "{rel}" }, end = { type = "weekday", day = "{weekday2}", week = "{rel}" } }

@@ -1,0 +1,247 @@
+"""Is a structure what the user said?
+
+The model passes ``said`` (the user's own words for a date, copied) and
+``node`` (the structure it read from them). The check makes four mechanical
+claims and nothing more:
+
+1. The words are the user's: ``said`` is a run of words in one of their
+   messages, cut at word boundaries.
+2. Every value in the structure comes from a word in ``said``: a 15 needs a
+   "15" or "pandrah", a year needs a year word, "last" needs "last" or
+   "pichle".
+3. Every date word in ``said`` is used by the structure: "last to last
+   week" read as just "last week" leaves a word unexplained.
+4. ``said`` doesn't cut a longer date phrase out of the message: "yesterday"
+   taken from "the day before yesterday", or "the 10th" from "the 10th
+   onwards".
+
+It never decides which calendar day is meant; ``resolve`` does that.
+
+When unsure it rejects. A wrong rejection costs the model one question to
+the user; a wrong acceptance costs a wrong answer.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from trustdates import ir, lex
+
+
+@dataclass(frozen=True)
+class Verdict:
+    ok: bool
+    reasons: tuple[str, ...] = ()
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+def _surfaces(tokens: Sequence[lex.Token]) -> list[str]:
+    return [t.text for t in tokens]
+
+
+def _same(s: lex.Token, m: lex.Token) -> bool:
+    """A span word against a message word: the same, or the message word
+    with a case ending the span left off ("நாள்" for "நாள்ல"), reading the
+    same."""
+    if s.text == m.text:
+        return True
+    return (
+        len(s.text) >= 3
+        and m.text.startswith(s.text)
+        and s.readings == m.readings
+        and s.kind == "date"
+    )
+
+
+def _find(span: list[lex.Token], messages: Sequence[str]) -> tuple[list[lex.Token], int] | None:
+    """The message tokens and the index where ``span`` starts, latest
+    message first."""
+    for message in reversed(messages):
+        toks = lex.tokens(message)
+        for i in range(len(toks) - len(span) + 1):
+            if all(_same(s, m) for s, m in zip(span, toks[i : i + len(span)], strict=True)):
+                return toks, i
+    return None
+
+
+def start_at(at: int, end: int, step: int) -> int:
+    """The index right next to the span on one side."""
+    return at - 1 if step < 0 else end
+
+
+def _complete(tokens: Sequence[lex.Token]) -> bool:
+    return any(t.complete for t in tokens)
+
+
+def _beyond(toks: list[lex.Token], i: int, step: int) -> list[lex.Token]:
+    """The run of date words starting at ``i`` going in ``step``, stopping
+    at a word that is not about dates."""
+    out: list[lex.Token] = []
+    while 0 <= i < len(toks) and toks[i].kind in ("date", "filler", "clock"):
+        if toks[i].kind == "date":
+            out.append(toks[i])
+        i += step
+    return out
+
+
+def _neighbour(toks: list[lex.Token], i: int, step: int) -> int | None:
+    """The next date word from ``i`` in ``step``, skipping fillers and
+    clock words; None at a word that isn't about dates."""
+    while 0 <= i < len(toks):
+        if toks[i].kind == "date" and not toks[i].optional:
+            return i
+        if toks[i].kind not in ("filler", "clock", "date"):
+            return None
+        i += step
+    return None
+
+
+def _opens(token: lex.Token) -> bool:
+    """A word that only says where something starts ("from", "since",
+    "starting", "se")."""
+    return (
+        bool(token.readings)
+        and all(r in ({("connector", "since")}, {("connector", "range")}) for r in token.readings)
+        and {("connector", "since")} in token.readings
+    )
+
+
+def _amount(token: lex.Token, beside: lex.Token) -> bool:
+    """A bare number next to the span that is an amount, not part of the
+    date: too big to be a day of the month, or next to a word that is a
+    whole day by itself ("paid 20 yesterday"). Next to a month, weekday or
+    unit ("15 nov", "3 days") it may be the date's own number."""
+    if not token.readings or not all(
+        {k for k, _ in r} <= {"number", "year"} for r in token.readings
+    ):
+        return False
+    numbers = [v for r in token.readings for k, v in r if k == "number"]
+    if numbers and all(isinstance(n, int) and n > 31 for n in numbers):
+        return True
+    return beside.kind == "clock" or any(
+        {"dir", "number"} <= {k for k, _ in r} or ("number", 0) in r for r in beside.readings
+    )
+
+
+def check(said: str, node: ir.Node, messages: Sequence[str], *, start: bool = False) -> Verdict:
+    """``start``: the field is where something starts (a rule, a spread),
+    so "from X" or "X se" means X."""
+    span = lex.tokens(said)
+    if not span:
+        return Verdict(False, ("'said' is empty: copy the user's words for the date.",))
+    found = _find(span, messages)
+    if found is None:
+        text = lex.normalise(" ".join(said.split()))
+        if any(text in lex.normalise(" ".join(m.split())) for m in messages):
+            return Verdict(
+                False, (f"'{said}' is part of a longer date phrase: pass the whole phrase.",)
+            )
+        return Verdict(
+            False, (f"'{said}' isn't in the user's messages: copy their words exactly.",)
+        )
+    toks, at = found
+    reasons: list[str] = []
+
+    # Every word in the span is about dates.
+    unknown = [t.text for t in span if t.kind == "unknown"]
+    if unknown:
+        reasons.append(
+            f"'{said}' has words that aren't a date ({', '.join(unknown)}): pass only the date words, "
+            "or ask the user if these are part of the date."
+        )
+
+    # Every word is used by the structure, and every value has a word.
+    required = ir.facts(node)
+    if start and not isinstance(node, (ir.Range, ir.Until)):
+        required |= {("connector", "since")}
+    provided: set[tuple[str, object]] = set()
+    for t in span:
+        if t.kind != "date":
+            continue
+        fits = [r for r in t.readings if r <= required]
+        if not fits:
+            meanings = " or ".join(_show(r) for r in t.readings)
+            reasons.append(f"'{t.text}' means {meanings}, which the structure doesn't say.")
+        for r in fits:
+            provided |= r
+    optional = (
+        {("connector", "since")}
+        if start and not isinstance(node, (ir.Range, ir.Since, ir.Until))
+        else set()
+    )
+    for fact in sorted(required - provided - optional, key=str):
+        reasons.append(
+            f"The structure has {_show(frozenset({fact}))}, but no word in '{said}' says so."
+        )
+
+    # The span is not a piece of a longer date phrase.
+    end = at + len(span)
+    for side, start_i, step in (("before", at - 1, -1), ("after", end, 1)):
+        edge = span[0] if step < 0 else span[-1]
+        if start and _opens(edge):
+            continue  # "from 5th jan", "agle hafte se": what is beyond isn't the date
+        n = _neighbour(toks, start_i, step)
+        if n is None:
+            continue
+        near = toks[n]
+        beside = edge if n == start_i else toks[n - step]
+        if _amount(near, beside):
+            continue  # "paid 500 yesterday": the 500 is the amount
+        if start and _opens(near):
+            continue  # "starting this sunday": the start of the thing, said apart
+        if near.binary_connector:
+            other = _beyond(toks, n + step, step)
+            if _complete(span) and _complete(other):
+                continue  # two phrases joined: "this month to last month", one at a time
+        reasons.append(
+            f"'{said}' leaves out '{near.text}' {side} it: pass the whole date phrase as the user said it."
+        )
+    return Verdict(not reasons, tuple(reasons))
+
+
+def _show(reading: frozenset[tuple[str, object]]) -> str:
+    parts = []
+    for key, value in sorted(reading, key=str):
+        if key == "weekday":
+            value = ir.WEEKDAYS[int(value)]  # type: ignore[call-overload]
+        parts.append(f"{key}={value}")
+    return "{" + ", ".join(parts) + "}"
+
+
+def uncovered(message: str, spans: Sequence[str]) -> list[str]:
+    """Date phrases in a message that none of ``spans`` covers: a date the
+    model left out of its tool call. A run of bare numbers is not counted,
+    since amounts look the same."""
+    toks = lex.tokens(message)
+    covered = [False] * len(toks)
+    for said in spans:
+        span = _surfaces(lex.tokens(said))
+        have = _surfaces(toks)
+        for i in range(len(have) - len(span) + 1):
+            if span and have[i : i + len(span)] == span:
+                for j in range(i, i + len(span)):
+                    covered[j] = True
+    out: list[str] = []
+    i = 0
+    while i < len(toks):
+        if toks[i].kind != "date" or covered[i]:
+            i += 1
+            continue
+        j = i
+        run: list[lex.Token] = []
+        while j < len(toks) and toks[j].kind in ("date", "filler") and not covered[j]:
+            if toks[j].kind == "date":
+                run.append(toks[j])
+            j += 1
+        named = [
+            t
+            for t in run
+            if t.complete and not all({k for k, _ in r} == {"year"} for r in t.readings)
+        ]
+        if named:
+            out.append(" ".join(t.text for t in run))
+        i = j
+    return out

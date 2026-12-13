@@ -1,0 +1,100 @@
+# Bengali. NEEDS REVIEW by a fluent speaker.
+lang = "bn"
+stems = true
+
+fillers = ["এর", "র", "এ", "তে", "কে", "তারিখে", "তারিখ"]
+clock = ["টায়", "টা", "সকালে", "সকাল", "বিকেলে", "সন্ধ্যায়", "রাতে", "দুপুরে"]
+
+[number]
+1 = ["এক"]
+2 = ["দুই", "দু"]
+3 = ["তিন"]
+4 = ["চার"]
+5 = ["পাঁচ"]
+6 = ["ছয়"]
+7 = ["সাত"]
+8 = ["আট"]
+9 = ["নয়"]
+10 = ["দশ"]
+15 = ["পনেরো", "পনের"]
+20 = ["কুড়ি", "বিশ"]
+30 = ["তিরিশ", "ত্রিশ"]
+
+[weekday]
+0 = ["সোমবার"]
+1 = ["মঙ্গলবার"]
+2 = ["বুধবার"]
+3 = ["বৃহস্পতিবার"]
+4 = ["শুক্রবার"]
+5 = ["শনিবার"]
+6 = ["রবিবার"]
+
+[month]
+1 = ["জানুয়ারি"]
+2 = ["ফেব্রুয়ারি"]
+3 = ["মার্চ"]
+4 = ["এপ্রিল"]
+5 = ["মে"]
+6 = ["জুন"]
+7 = ["জুলাই"]
+8 = ["আগস্ট"]
+9 = ["সেপ্টেম্বর"]
+10 = ["অক্টোবর"]
+11 = ["নভেম্বর"]
+12 = ["ডিসেম্বর"]
+
+[unit]
+day = ["দিন"]
+week = ["সপ্তাহ"]
+month = ["মাস"]
+year = ["বছর"]
+
+[rel]
+last = ["গত"]
+this = ["এই"]
+next = ["আগামী", "পরের", "সামনের"]
+
+[dir]
+past = ["আগে"]
+future = ["পরে"]
+
+[connector]
+range = ["থেকে", "পর্যন্ত"]
+since = ["থেকে"]
+until = ["পর্যন্ত"]
+
+[[phrase]]
+say = ["আজ", "আজকে"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["গতকাল", "গতকালকে"]
+mean = [{number = 1, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["কাল", "কালকে"]
+mean = [{number = 1, unit = "day", dir = "past"}, {number = 1, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["আগামীকাল"]
+mean = [{number = 1, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["পরশু"]
+mean = [{number = 2, unit = "day", dir = "past"}, {number = 2, unit = "day", dir = "future"}]
+
+[[template]]
+say = "{rel} {unit:week,month,year}"
+ir = { type = "calendar", unit = "{unit}", rel = "{rel}" }
+
+[[template]]
+say = "গত {number:2-30} দিনের"
+ir = { type = "rolling", count = "{number}", unit = "day" }
+
+[[template]]
+say = "{number:2-20} দিন আগে"
+ir = { type = "offset", count = "{number}", unit = "day", dir = "past" }
+
+[[template]]
+say = "গত {weekday}"
+ir = { type = "weekday", day = "{weekday}", rel = "last" }
