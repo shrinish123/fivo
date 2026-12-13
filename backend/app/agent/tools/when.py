@@ -128,13 +128,17 @@ def _what_the_user_said(
     if not lines:
         return {}
     said: Said = ctx["said"]
-    theirs = dates.phrases_in(lines[-1], said)
+    theirs = _with_halves(dates.phrases_in(lines[-1], said), said)
     if not theirs:
         return {}
     # The user's own phrase, from this message or a recent one, is theirs
     # to use. A piece of a longer phrase isn't: "yesterday" out of "day
     # before yesterday" is another day.
-    recent = {p for line in lines[-_RECENT_LINES:] for p, _ in dates.phrases_in(line, said)}
+    recent = {
+        p
+        for line in lines[-_RECENT_LINES:]
+        for p, _ in _with_halves(dates.phrases_in(line, said), said)
+    }
     # "June" out of "from june" is the same word, used for a start.
     recent |= {re.sub(r"^(?:from|since) ", "", p) for p in recent}
     # Two of their phrases joined ("yesterday and today") are theirs too.
@@ -159,6 +163,27 @@ def _only_words(value: Any, info: ValidationInfo) -> None:
         raise ValueError(
             "Pass the date in the user's words, as text ('yesterday', 'june'), not as a number."
         )
+
+
+def _with_halves(
+    phrases: list[tuple[str, tuple[date | None, date]]], said: Said
+) -> list[tuple[str, tuple[date | None, date]]]:
+    """The user's phrases, and each half of one that joins two ("compare
+    this month to last month", "change it from friday to saturday"): the
+    two are looked up or used one at a time."""
+    out = list(phrases)
+    for phrase, _ in phrases:
+        halves = re.split(
+            r" (?:to|till|until|through|-|and) ", re.sub(r"^(?:from|between) ", "", phrase)
+        )
+        if len(halves) != 2:
+            continue
+        for half in halves:
+            try:
+                out.append((half, dates.period(half, said)))
+            except dates.DateError:
+                continue
+    return out
 
 
 def _words(value: Any) -> str | None:
@@ -246,22 +271,28 @@ def _promised_day(text: str, now: datetime) -> str | None:
     outright = re.search(rf"\btonight\b|\bthis {_PART}\b", text) is not None
     text = re.sub(rf"\btonight\b|\bthis {_PART}\b", "today", text)
     text = re.sub(r"^\s*within\s+", "in ", text)
-    hours: list[int] = []
+    hours: list[tuple[int, int]] = []  # hour and minute, on the 24-hour clock
 
     def clock(match: re.Match[str]) -> str:
-        hour = int(match[1])
-        hours.append(hour % 12 + (12 if match[2].lower() == "p" else 0) if match[2] else hour % 24)
+        hour, minute = int(match[1]), int(match[2] or 0)
+        if match[3]:
+            hours.append((hour % 12 + (12 if match[3].lower() == "p" else 0), minute))
+        elif hour <= 12:
+            # "By 5:30": morning or evening, as a bare "at 5" is.
+            hours.extend([(hour % 12, minute), (hour % 12 + 12, minute)])
+        else:
+            hours.append((hour % 24, minute))
         return " "
 
-    text = re.sub(r"\b(\d{1,2})(?::\d{2})?\s*([ap])\.?m\.?(?=\s|$)", clock, text)
-    text = re.sub(r"\b(\d{1,2}):\d{2}\b()", clock, text)
+    text = re.sub(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?(?=\s|$)", clock, text)
+    text = re.sub(r"\b(\d{1,2}):(\d{2})\b()", clock, text)
     for word, hour in (("noon", 12), ("midday", 12), ("midnight", 23)):
         if re.search(rf"\b(?:12 )?{word}\b", text):
-            hours.append(hour)
+            hours.append((hour, 59 if word == "midnight" else 0))
             text = re.sub(rf"\b(?:12 )?{word}\b", " ", text)
     part = re.search(rf"\b({_PART})\b", text)
     said_a_time = part is not None or re.search(r"\bat\b", text) is not None
-    said_by = re.search(r"\bby\b", text) is not None
+    said_by = re.search(r"\b(?:by|before)\b", text) is not None
     text = re.sub(rf"\b(?:on or before|by|before|at|early|late|the|{_PART})\b", " ", text)
     words = re.sub(r"\bin\s*$|\bin (?=\s|$)", " ", text).split()  # "5 in the [evening]"
     numbers = [w for w in words if w.isdigit()]
@@ -283,15 +314,18 @@ def _promised_day(text: str, now: datetime) -> str | None:
         and not any(_MONTH_WORD.fullmatch(w) for w in others)
     ):
         hour = int(numbers[0])
-        hours += [dates.hour_in(hour, part[1])] if part else [hour % 12, hour % 12 + 12]
+        hours += (
+            [(dates.hour_in(hour, part[1]), 0)] if part else [(hour % 12, 0), (hour % 12 + 12, 0)]
+        )
         words = others
     elif part and not words:
-        hours.append(dates.nominal_hour(part[1]))
+        hours.append((dates.nominal_hour(part[1]), 0))
     if words:
         return " ".join(words)
     if not hours:
         return None
-    return "today" if outright or any(hour > now.hour for hour in hours) else "tomorrow"
+    ahead = any(at > (now.hour, now.minute) for at in hours)
+    return "today" if outright or ahead else "tomorrow"
 
 
 def _a_month_to_resolve_later(value: Any, info: ValidationInfo) -> Any:

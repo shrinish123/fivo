@@ -298,9 +298,34 @@ def test_a_period_runs_forward_and_never_starts_after_today(now: datetime) -> No
             start, end = dates.period(words, said)
         except DateError:
             continue
-        if start > end or start > today or (end - start).days > longest:
+        if (
+            start > end
+            or start > today
+            or (end - start).days > longest
+            or end > today + timedelta(days=60)
+            and not any(w in words for w in ("tomorrow", "next"))
+        ):
             wrong.append((words, start.isoformat(), end.isoformat()))
     assert not wrong, f"{len(wrong)} wrong, e.g. {wrong[:8]}"
+    # Two bare days are within a month of each other.
+    for head, tail in itertools.product(sorted(BARE), sorted(BARE)):
+        try:
+            start, end = dates.period(f"{head} to {tail}", said)
+        except DateError:
+            continue
+        assert (end - start).days <= 31, (head, tail, start, end)
+    # A start fixed on the calendar keeps its weekday or its month.
+    weekdays = {"monday": 0, "friday": 4, "sunday": 6}
+    months = {"june": 6, "november": 11, "december": 12, "january": 1}
+    for head, tail in itertools.product([*weekdays, *months], ENDS):
+        try:
+            start, _ = dates.period(f"{head} to {tail}", said)
+        except DateError:
+            continue
+        if head in weekdays:
+            assert start.weekday() == weekdays[head], (head, tail, start)
+        else:
+            assert (start.month, start.day) == (months[head], 1), (head, tail, start)
     # With only an end, there is still an end.
     for words in (f"{how} {end}" for how in ("till", "until", "before", "up to") for end in ENDS):
         try:
@@ -462,6 +487,9 @@ PROMISES = [
     "today by 5",
     "by 9 tonight",
     "by the 31st",
+    "by 5:30",
+    "before 5",
+    "tomorrow before 10",
 ]
 
 

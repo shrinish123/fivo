@@ -111,6 +111,11 @@ async def test_a_reworded_phrase_is_pointed_out_in_the_result(auth_client) -> No
     assert piece["dates"][0]["but_the_user_said"] == (
         f"'day before yesterday' = {dates.spoken(two_ago)}"
     )
+    # "Compare this month to last month": each is looked up by itself.
+    compare = ["compare this month to last month"]
+    for words in ("this month", "last month"):
+        half = await _tool(user, "category_breakdown", {"period": words}, compare)
+        assert "but_the_user_said" not in half["dates"][0], words
     # No date in the message: any period is the model's to choose.
     free = await _tool(user, "category_breakdown", {"period": "this month"}, ["where does it go"])
     assert "but_the_user_said" not in free["dates"][0]
@@ -517,6 +522,20 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
             {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
         )
         assert kept.pay_by == day, words
+    # A clock time with no am or pm is tried both ways, to the minute.
+    afternoon = datetime(2026, 12, 13, 15, 0, tzinfo=UTC)
+    for words, day in (
+        ("by 5:30", "2026-12-13"),
+        ("by 2:30", "2026-12-14"),
+        ("before 5", None),
+        ("tomorrow before 10", "2026-12-14"),
+        ("before 5 today", "2026-12-13"),
+    ):
+        timed = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words},
+            context=when.context(afternoon, []),
+        )
+        assert timed.pay_by == day, words
     # Not a single day: the promise is still recorded, without one.
     for words in ("next week", "after salary", "soon"):
         loose = calls.RecordPromiseArgs.model_validate(

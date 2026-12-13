@@ -134,7 +134,11 @@ def test_years_the_user_said() -> None:
         "paid 2025 for shoes yesterday",
         "spent 2000 on groceries",
         "spent about 2025 on shoes",
-        "bought shoes for 2000",
+        "bought shoes for 2025",
+        "sold my old phone for 2030",
+        "electricity bill of 2026",
+        "paid 1500 and 2025",
+        "the 50/30/20 rule",
         "a bill of 2024 rupees",
         "paid '25 only",
         "paid 20,250 and 2138 and 20260 and 2026.50",
@@ -678,6 +682,50 @@ def test_a_year_the_user_typed_is_theirs() -> None:
     assert dates.years_in(["from 2024 to 2025"], NOW.date()) == {2024, 2025}
     with pytest.raises(dates.YearNotSaidError, match="ask them to say it"):
         dates.period("2024", SAID)
+
+
+def test_a_range_mostly_still_to_come_is_asked_about() -> None:
+    """ "January to december", asked on 3 January, came back as this year's,
+    with three days in it."""
+    for now, words in (
+        (on(2027, 1, 3), "january to december"),
+        (on(2027, 4, 5), "april to march"),
+        (on(2027, 2, 10), "jan to june"),
+    ):
+        with pytest.raises(DateError, match="mostly still to come"):
+            dates.period(words, now)
+    # Close to today, a range in progress is this one.
+    assert dates.period("november to january", SAID) == (D(2026, 11, 1), D(2027, 1, 31))
+    assert dates.period("1 dec to 31 dec", SAID) == (D(2026, 12, 1), D(2026, 12, 31))
+
+
+def test_only_ends_measured_from_today_are_swapped() -> None:
+    monday = on(2026, 12, 14)
+    assert dates.period("monday to yesterday", monday) == (D(2026, 12, 7), D(2026, 12, 13))
+    assert dates.period("friday to yesterday", on(2026, 12, 18)) == (
+        D(2026, 12, 11),
+        D(2026, 12, 17),
+    )
+    assert dates.period("today to yesterday", monday) == (D(2026, 12, 13), D(2026, 12, 14))
+    # Two bare days are within a month of each other, or refused.
+    for now, words in ((on(2026, 12, 5), "16 to 31"), (on(2027, 5, 3), "15 to 31")):
+        with pytest.raises(DateError):
+            dates.period(words, now)
+    with pytest.raises(DateError, match="has no day 31"):
+        dates.period("this month till the 31st", on(2026, 11, 12))
+    with pytest.raises(DateError, match="has no day 31"):
+        dates.day("the 31st", on(2026, 11, 13), "forward")
+    assert dates.day("the 31st", on(2026, 11, 5), "back") == D(2026, 10, 31)
+
+
+def test_a_part_of_the_day_on_a_named_day_that_is_today() -> None:
+    """ "Sunday night", said on Sunday afternoon, is last Sunday's, as
+    "sunday 8pm" is."""
+    sunday = Said(datetime(2026, 12, 13, 15, 0, tzinfo=INDIA), frozenset())
+    assert dates.moment("sunday night", sunday) == at(2026, 12, 6, 21)
+    assert dates.moment("sunday 8pm", sunday) == at(2026, 12, 6, 20)
+    assert dates.moment("sunday morning", sunday) == at(2026, 12, 13, 9)  # already begun
+    assert dates.moment("tonight", sunday) == sunday.now  # today, said outright
 
 
 def test_a_month_is_a_name_not_a_number() -> None:
