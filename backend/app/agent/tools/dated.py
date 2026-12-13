@@ -125,7 +125,12 @@ def _pieces(value: Any) -> list[str] | None:
 
 
 def _checked(
-    value: Any, info: ValidationInfo, *, draft: bool = False, amount: Any = None
+    value: Any,
+    info: ValidationInfo,
+    *,
+    draft: bool = False,
+    amount: Any = None,
+    has_amount: bool = True,
 ) -> tuple[str, tuple[ir.Node, ...]]:
     """The user's words for a date and what they read as. ``draft``: the
     field dates something with an amount, so a number that may be the
@@ -149,7 +154,12 @@ def _checked(
             raise _refuse(
                 info, said, f"'{piece}' may not be a date here. Ask the user which day they mean."
             )
-        if draft and found.amount is not None and _same_number(amount, found.amount):
+        if (
+            draft
+            and has_amount
+            and found.amount is not None
+            and _same_number(amount, found.amount)
+        ):
             raise _refuse(
                 info,
                 said,
@@ -255,7 +265,9 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     if value is None or not _from_model(info):
         return value
     amount = (info.data or {}).get("amount") if info.data is not None else None
-    said, nodes = _checked(value, info, draft=True, amount=amount)
+    # A promise may name no amount ("I'll pay on 20 dec"): then the number
+    # can only be the day.
+    said, nodes = _checked(value, info, draft=True, amount=amount, has_amount=amount is not None)
     days: list[date] = []
     asks: list[str] = []
     for node in nodes:
@@ -301,7 +313,12 @@ def _month(value: Any, info: ValidationInfo) -> Any:
     ]
     if not whole:
         raise _refuse(info, said, f"'{said}' is not a month. Pass the month the user named.")
-    firsts = {_month_of(n, _today(info)) for n in whole}
+    firsts: set[date] = set()
+    for n in whole:
+        first = _month_of(n, _today(info))
+        if isinstance(first, resolve.Ask):
+            raise _refuse(info, said, f"'{said}': {first.reason}")
+        firsts.add(first)
     if len(firsts) != 1:
         raise _refuse(info, said, f"'{said}': ask the user which month they mean.")
     first = firsts.pop()
@@ -309,14 +326,15 @@ def _month(value: Any, info: ValidationInfo) -> Any:
     return f"{first:%Y-%m}"
 
 
-def _month_of(node: ir.Node, today: date) -> date:
+def _month_of(node: ir.Node, today: date) -> date | resolve.Ask:
     """The month a month argument names: a calendar month either side of
     today ("next month"), a named one the latest not after this month."""
     if isinstance(node, ir.Calendar):
         return resolve._calendar(today, "month", node.rel, node.back)[0]
     result = resolve.resolve(node, today, resolve.LOOKUP)
-    assert isinstance(result, resolve.Span) and result.start is not None
-    return result.start
+    if isinstance(result, resolve.Span) and result.start is not None:
+        return result.start
+    return result if isinstance(result, resolve.Ask) else resolve.Ask("ask which month.")
 
 
 _PHRASE_SCHEMA = {
@@ -421,6 +439,10 @@ def checked_phrase(value: Any, info: ValidationInfo) -> Any:
         return value
     said, nodes = _checked(value, info, draft=True)
     nodes = tuple(_spread_start(n) for n in nodes)
+    # Resolved later by the handler, but carried now: the user's words for
+    # it are in this call.
+    ctx = _ctx(info)
+    ctx.setdefault("accepted", []).extend(ctx.get("pieces") or [said])
     return {"said": said, "as": [ir.dump(n) for n in nodes], "today": _today(info).isoformat()}
 
 

@@ -871,6 +871,11 @@ class PrepareExportArgs(dated.InPeriod):
                 or end is None
                 or start.day != 1
                 or start.strftime("%Y-%m") != end.strftime("%Y-%m")
+                # The whole month, or this month up to today: never part of one.
+                or (
+                    end.day != calendar.monthrange(end.year, end.month)[1]
+                    and end < date.today() - timedelta(days=1)
+                )
             ):
                 raise ValueError("a pdf report covers one month: pass month only.")
             self.month, self.start_date, self.end_date = start.strftime("%Y-%m"), None, None

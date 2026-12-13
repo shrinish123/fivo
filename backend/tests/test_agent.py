@@ -3930,3 +3930,122 @@ def test_a_calls_offer_stands_for_the_whole_call_as_a_word_of_its_own() -> None:
     assert "yesterday" in lines(earlier, "yesterday")
     morning = [{"role": "assistant", "content": "আজ সকালে কী খরচ হল?"}]
     assert "কাল" not in lines(morning, "কাল")
+
+
+# --- fourth review ------------------------------------------------------------
+
+
+def _validated(model, args: dict, lines: list[str]):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.agent.tools import dated
+
+    ctx = dated.context(datetime(2026, 12, 14, 10, tzinfo=ZoneInfo("Asia/Kolkata")), lines)
+    return model.model_validate(args, context=ctx), ctx
+
+
+def test_a_spreads_start_month_is_carried() -> None:
+    from app.agent.tools import writes
+
+    _, ctx = _validated(
+        writes.ProposeDistributeTransactionArgs,
+        {"transaction_id": str(uuid.uuid4()), "months": 6, "start_month": "from 1 jan"},
+        ["spread the laptop over 6 months from 1 jan"],
+    )
+    assert "from 1 jan" in ctx["accepted"]
+
+
+def test_a_month_still_to_come_is_refused_in_words() -> None:
+    from pydantic import ValidationError
+
+    from app.agent.tools import reads
+
+    with pytest.raises(ValidationError) as caught:
+        _validated(reads.ListBudgetsArgs, {"month": "march 2027"}, ["budgets for march 2027"])
+    assert "Assertion" not in str(caught.value) and "march 2027" in str(caught.value)
+
+
+def test_a_promise_with_no_amount_takes_its_day() -> None:
+    from app.agent.tools import calls
+
+    args, _ = _validated(
+        calls.RecordPromiseArgs,
+        {"which": 1, "intent": "will_pay", "pay_by": "20 dec"},
+        ["I'll pay on 20 dec"],
+    )
+    assert args.pay_by == "2026-12-20"
+
+
+def test_a_pdf_of_part_of_a_month_is_refused() -> None:
+    from pydantic import ValidationError
+
+    from app.agent.tools import reads
+
+    with pytest.raises(ValidationError, match="one month"):
+        _validated(
+            reads.PrepareExportArgs,
+            {"format": "pdf", "period": "1 to 15 nov"},
+            ["pdf for 1 to 15 nov"],
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_budget_is_not_blocked_by_a_day_it_does_not_take(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client,
+        "propose_set_budget",
+        {"category": "food", "amount": 6000},
+        ["spent 5000 on food yesterday, set food budget 6000"],
+    )
+    assert "no date argument" not in result.get("error", ""), result
+
+
+@pytest.mark.asyncio
+async def test_a_made_up_date_may_go_when_only_older_lines_have_dates(auth_client) -> None:
+    lines = ["what did I spend yesterday?", "auto 100"]
+    refused: dict = {}
+    item = {"merchant": "Auto", "amount": 100, "category": "Transport"}
+    first = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "occurred_at": "today"}]},
+        lines,
+        refused,
+    )
+    assert first["ok"] is False
+    retry = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [item]}, lines, refused
+    )
+    assert retry.get("ok") is not False, retry
+
+
+@pytest.mark.asyncio
+async def test_a_fixed_date_does_not_block_a_later_draft(auth_client) -> None:
+    lines = ["chai 20 yesterday, coffee 30"]
+    refused: dict = {}
+    carried: set[str] = set()
+    chai = {"merchant": "Chai", "amount": 20, "category": "Food & Dining"}
+    coffee = {"merchant": "Coffee", "amount": 30, "category": "Food & Dining"}
+    bad = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**chai, "occurred_at": "the day before"}]},
+        lines,
+        refused,
+        carried,
+    )
+    assert bad["ok"] is False
+    good = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**chai, "occurred_at": "yesterday"}]},
+        lines,
+        refused,
+        carried,
+    )
+    assert good.get("ok") is not False, good
+    later = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [coffee]}, lines, refused, carried
+    )
+    assert later.get("ok") is not False, later
