@@ -148,14 +148,20 @@ def _lexicon() -> tuple[
 
 
 @cache
-def during_words() -> frozenset[str]:
-    """Words that, before a whole stretch or a named day, mean "during"
-    ("orders from last week")."""
+def listed(key: str) -> frozenset[str]:
+    """A top-level word list, across languages: ``during`` (before a whole
+    stretch or a named day, "during": "orders from last week"), ``back``
+    (a start that points back: "since the 1st"), ``ambiguous`` (a date word
+    that is also an ordinary word: "may", "sun")."""
     words: set[str] = set()
     for path in sorted(_DIR.glob("*.toml")):
         data = tomllib.loads(path.read_text(encoding="utf-8"))
-        words.update(normalise(w) for w in data.get("during", []))
+        words.update(normalise(w) for w in data.get(key, []))
     return frozenset(words)
+
+
+def during_words() -> frozenset[str]:
+    return listed("during")
 
 
 def _number(word: str) -> tuple[Reading, ...] | None:

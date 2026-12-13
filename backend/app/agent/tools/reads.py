@@ -445,9 +445,11 @@ async def category_breakdown(
     session: AsyncSession,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    if args.start_date is None or args.end_date is None:
-        return {"ok": False, "error": "Pass the period to break down, as {said, as}."}
-    if args.end_date < args.start_date:
+    # No period said: this month so far.
+    today_ = await local_time.today_of(session, user_id)
+    start = args.start_date or today_.replace(day=1)
+    end = args.end_date or today_
+    if end < start:
         return {
             "ok": False,
             "error": "end_date must be on or after start_date",
@@ -456,8 +458,8 @@ async def category_breakdown(
     response = await analytics_service.category_breakdown(
         session,
         user_id,
-        date_from=args.start_date,
-        date_to=args.end_date,
+        date_from=start,
+        date_to=end,
         transaction_type=args.transaction_type,
         limit=args.limit,
     )
@@ -478,8 +480,8 @@ async def category_breakdown(
     rest = next((item for item in response.items if item.is_rest), None)
     count = len(items) + (rest.categories if rest else 0)
     summary = (
-        f"{args.transaction_type.title()} breakdown {args.start_date} → "
-        f"{args.end_date}: total {response.total:.2f} across "
+        f"{args.transaction_type.title()} breakdown {start} → "
+        f"{end}: total {response.total:.2f} across "
         f"{count} categor{'ies' if count != 1 else 'y'}"
     )
     result: dict[str, Any] = {
@@ -500,14 +502,14 @@ async def category_breakdown(
         ),
         "total": response.total,
         "transaction_type": args.transaction_type,
-        "start_date": args.start_date.isoformat(),
-        "end_date": args.end_date.isoformat(),
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
     }
     if not args.compare_to_previous:
         return result
 
     today = await local_time.today_of(session, user_id)
-    prev_start, prev_end = _previous_window(args.start_date, args.end_date, today)
+    prev_start, prev_end = _previous_window(start, end, today)
     previous = await analytics_service.category_breakdown(
         session,
         user_id,
@@ -547,7 +549,7 @@ async def category_breakdown(
     # before. The whole of that month is the other number people mean by
     # "last month", so it comes along.
     month_end = prev_start.replace(day=calendar.monthrange(prev_start.year, prev_start.month)[1])
-    if _is_month_so_far(args.start_date, args.end_date, today):
+    if _is_month_so_far(start, end, today):
         whole = await analytics_service.category_breakdown(
             session,
             user_id,
@@ -650,8 +652,10 @@ async def search_merchants(
 
 
 class MonthlySummaryArgs(BaseModel):
-    month: dated.RequiredMonth = Field(
-        ..., pattern=_MONTH_PATTERN, json_schema_extra=dated.described("The month.")
+    month: dated.LookupMonth = Field(
+        default=None,
+        pattern=_MONTH_PATTERN,
+        json_schema_extra=dated.described("The month. Omit for this month."),
     )
 
 
@@ -661,9 +665,10 @@ async def monthly_summary(
     session: AsyncSession,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    response = await analytics_service.monthly_summary(session, user_id, month=args.month)
+    month = args.month or (await local_time.today_of(session, user_id)).strftime("%Y-%m")
+    response = await analytics_service.monthly_summary(session, user_id, month=month)
     summary = (
-        f"{args.month}: income {response.income:.2f}, "
+        f"{month}: income {response.income:.2f}, "
         f"expense {response.expense:.2f}, net {response.net:.2f} "
         f"across {response.transaction_count} transactions"
     )

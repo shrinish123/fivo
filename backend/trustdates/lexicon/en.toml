@@ -4,6 +4,8 @@ stems = false
 
 fillers = ["the", "of", "on", "at", "onward", "date"]
 during = ["from"]
+back = ["since"]
+ambiguous = ["may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec", "start", "end"]
 clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "tonight", "o'clock"]
 
 [number]

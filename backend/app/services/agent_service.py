@@ -183,7 +183,25 @@ async def _user_lines(session: AsyncSession, session_id: uuid.UUID) -> list[str]
         .order_by(desc(ChatMessage.created_at))
         .limit(200)
     )
-    return list(result.scalars().all())
+    return list(reversed(result.scalars().all()))  # oldest first, as the check reads them
+
+
+async def _pending_lines(session: AsyncSession, session_id: uuid.UUID) -> list[str]:
+    """What the user wrote since the agent last used a tool, oldest first,
+    at most three messages: a date said there may not have been acted on."""
+    result = await session.execute(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(desc(ChatMessage.created_at))
+        .limit(12)
+    )
+    lines: list[str] = []
+    for m in result.scalars().all():
+        if m.role == "assistant" and m.tool_uses:
+            break
+        if m.role == "user":
+            lines.append(m.content)
+    return list(reversed(lines[:3]))
 
 
 # ---------------------------------------------------------------------------
@@ -237,6 +255,7 @@ async def run_turn(
         history=await _load_history(session, chat.id),
         session_id=chat.id,
         said=await _user_lines(session, chat.id),
+        pending=await _pending_lines(session, chat.id),
     )
     record: core.TurnRecord | None = None
     # Whatever goes wrong turning events into SSE, the stream still ends

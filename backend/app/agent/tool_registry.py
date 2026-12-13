@@ -12,10 +12,12 @@ Bolna calls (app/api/voice_agent.py).
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
@@ -141,7 +143,7 @@ register(
             "percentage_used, status. Start here for any question about a "
             "budget, including why one is nearly used up or over. "
             "Defaults to the live current period; "
-            "pass month='YYYY-MM' to see how a specific (including past) "
+            "pass a month to see how a specific (including past) "
             "month landed."
         ),
         args_model=reads.ListBudgetsArgs,
@@ -209,7 +211,7 @@ register(
         name="monthly_summary",
         summary=(
             "Income, expense, net and transaction count for one month "
-            "(YYYY-MM). Cheapest way to answer 'how did June go' / 'did I "
+            "(this month unless one is said). Cheapest way to answer 'how did June go' / 'did I "
             "save anything last month' — don't scan transactions for this."
         ),
         args_model=reads.MonthlySummaryArgs,
@@ -556,10 +558,18 @@ def _spans(value: Any) -> list[str]:
     return []
 
 
-def _dates_left_out(args: dict[str, Any], message: str) -> list[str]:
+@cache
+def _takes_dates(model: type[BaseModel]) -> bool:
+    """Whether a tool has any date argument: only then can a date the user
+    said be carried, or left out."""
+    return '"said"' in json.dumps(model.model_json_schema())
+
+
+def _dates_left_out(args: dict[str, Any], messages: Iterable[str]) -> list[str]:
     from trustdates import check
 
-    return check.uncovered(message, _spans(args))
+    spans = _spans(args)
+    return [d for m in messages for d in check.uncovered(m, spans)]
 
 
 def _why(exc: ValidationError) -> str:
@@ -582,6 +592,7 @@ async def dispatch(
     surface: str = CHAT,
     call: VoiceCall | None = None,
     said: Iterable[str] | None = None,
+    pending: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Validate args + run the handler. Returns ``{"ok": bool, ...}``.
 
@@ -611,7 +622,13 @@ async def dispatch(
     now = datetime.now(await local_time.tz_of(session, user_id))
     lines = None if said is None else list(said)
     dates_said = dated.context(now, lines)
-    if lines and spec.returns_proposal and (left := _dates_left_out(args, lines[-1])):
+    recent = list(pending) if pending is not None else lines[-1:] if lines else []
+    if (
+        recent
+        and spec.returns_proposal
+        and _takes_dates(spec.args_model)
+        and (left := _dates_left_out(args, recent))
+    ):
         # A draft with no date is dated today, and a rule with no start
         # starts today: leaving a date out must not be a way around a
         # refused one.

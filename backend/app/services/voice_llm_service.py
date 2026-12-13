@@ -297,6 +297,7 @@ async def _turn(db: AsyncSession, asked: Asked) -> AsyncGenerator[str, None]:
         session_id=call.session_id,  # type: ignore[arg-type]  # resolve_call checked it
         call=call,
         language=language,
+        said=call_briefs.offered_dates(call),
     )
     first_ms: int | None = None
     tools: list[str] = []
