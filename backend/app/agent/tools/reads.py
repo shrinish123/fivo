@@ -13,7 +13,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -445,10 +445,12 @@ async def category_breakdown(
     session: AsyncSession,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    # No period said: this month so far.
     today_ = await local_time.today_of(session, user_id)
-    start = args.start_date or today_.replace(day=1)
-    end = args.end_date or today_
+    if args.start_date is None and args.end_date is None:
+        start, end = today_.replace(day=1), today_  # no period said: this month so far
+    else:
+        # "till last month": from the first record on.
+        start, end = args.start_date or date(2000, 1, 1), args.end_date or today_
     if end < start:
         return {
             "ok": False,
@@ -848,6 +850,31 @@ class PrepareExportArgs(dated.InPeriod):
             "pdf only: the month (defaults to this month). csv takes period."
         ),
     )
+
+    @model_validator(mode="after")
+    def _one_kind_of_date(self) -> PrepareExportArgs:
+        """A csv covers a period and a pdf one month: a date the export
+        wouldn't use is turned into one it does, or refused, so the result
+        never reports a span the file doesn't cover."""
+        fmt = self.format.strip().lower()
+        if fmt == "csv" and self.month is not None:
+            if self.start_date is not None or self.end_date is not None:
+                raise ValueError("a csv takes period only: pass the period, not month.")
+            first = date.fromisoformat(f"{self.month}-01")
+            last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
+            self.start_date, self.end_date, self.month = first, last, None
+        if fmt == "pdf" and (self.start_date is not None or self.end_date is not None):
+            start, end = self.start_date, self.end_date
+            if (
+                self.month is not None
+                or start is None
+                or end is None
+                or start.day != 1
+                or start.strftime("%Y-%m") != end.strftime("%Y-%m")
+            ):
+                raise ValueError("a pdf report covers one month: pass month only.")
+            self.month, self.start_date, self.end_date = start.strftime("%Y-%m"), None, None
+        return self
 
 
 async def prepare_export(

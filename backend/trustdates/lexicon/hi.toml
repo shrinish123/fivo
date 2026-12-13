@@ -1,6 +1,7 @@
 # Hindi in Devanagari. NEEDS REVIEW by a fluent speaker.
 lang = "hi"
 stems = true
+endings = ["े", "ों", "ी", "ा", "ें", "से", "तक"]
 
 fillers = ["का", "की", "के", "को", "में", "मे", "वाला", "वाले", "वाली", "तारीख", "तारीख़"]
 clock = ["बजे", "सुबह", "शाम", "रात", "दोपहर"]

@@ -3475,7 +3475,11 @@ async def test_agent_sees_a_saved_draft_as_it_was_saved_edits_included(
 
 
 async def _dispatch_as(
-    auth_client, name: str, args: dict, lines: list[str], pending: list[str] | None = None
+    auth_client,
+    name: str,
+    args: dict,
+    lines: list[str],
+    refused: dict[str, int] | None = None,
 ):
     from app.agent.tool_registry import dispatch
     from app.core.database import async_session_factory
@@ -3495,7 +3499,7 @@ async def _dispatch_as(
             user_id=user_id,
             session_id=chat.id,
             said=lines,
-            pending=pending,
+            refused=refused,
         )
 
 
@@ -3511,17 +3515,72 @@ async def test_a_delete_is_not_refused_for_naming_a_day(auth_client) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_date_said_before_a_follow_up_is_not_dropped(auth_client) -> None:
-    lines = ["add 300 dinner yesterday", "food"]
-    result = await _dispatch_as(
+async def test_a_refused_date_cannot_be_dropped_on_the_retry(auth_client) -> None:
+    lines = ["kal ka auto 100", "transport"]  # the date is not in the latest message
+    refused: dict[str, int] = {}
+    item = {"merchant": "Auto", "amount": 100, "category": "Transport"}
+    wrong = {"said": "last friday", "as": {"type": "weekday", "day": "fri", "rel": "last"}}
+    first = await _dispatch_as(
         auth_client,
         "propose_create_transaction",
-        {"items": [{"merchant": "Dinner", "amount": 300, "category": "Food & Dining"}]},
+        {"items": [{**item, "occurred_at": wrong}]},
         lines,
-        pending=lines,
+        refused,
     )
-    assert result["ok"] is False
-    assert "yesterday" in result["error"]
+    assert first["ok"] is False
+    retry = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [item]}, lines, refused
+    )
+    assert retry["ok"] is False
+    assert "refused earlier" in retry["error"]
+
+
+@pytest.mark.asyncio
+async def test_from_a_day_looks_forward_and_since_looks_back(auth_client) -> None:
+    def rule(said: str) -> dict:
+        return {
+            "merchant": "Rent",
+            "amount": 15000,
+            "category": "Housing",
+            "frequency": "monthly",
+            "start_date": {
+                "said": said,
+                "as": {"type": "since", "start": {"type": "date", "day": 1}},
+            },
+        }
+
+    forward = await _dispatch_as(
+        auth_client,
+        "propose_create_recurring",
+        rule("from the 1st"),
+        ["rent 15000 every month from the 1st"],
+    )
+    back = await _dispatch_as(
+        auth_client,
+        "propose_create_recurring",
+        rule("since the 1st"),
+        ["rent 15000 every month since the 1st"],
+    )
+    assert forward.get("ok") is not False and back.get("ok") is not False, (forward, back)
+    assert str(forward["dates"]) != str(back["dates"])
+
+
+@pytest.mark.asyncio
+async def test_a_csv_export_of_a_month_covers_that_month(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client,
+        "prepare_export",
+        {
+            "format": "csv",
+            "month": {
+                "said": "last month",
+                "as": {"type": "calendar", "unit": "month", "rel": "last"},
+            },
+        },
+        ["export last month as csv"],
+    )
+    assert result.get("ok") is not False, result
+    assert "start_date" in str(result) or "date_from" in str(result), result
 
 
 @pytest.mark.asyncio
@@ -3565,7 +3624,7 @@ def test_a_call_that_offers_yesterday_lets_the_agent_date_it_yesterday() -> None
 
     from app.agent import call_briefs
 
-    call = SimpleNamespace(id=uuid.uuid4())
+    call = SimpleNamespace(id=uuid.uuid4(), language="hi")
     assert call_briefs.offered_dates(call) == []  # type: ignore[arg-type]
     call_briefs._known[call.id] = call_briefs._Known(
         fingerprint="x",
@@ -3574,6 +3633,10 @@ def test_a_call_that_offers_yesterday_lets_the_agent_date_it_yesterday() -> None
         at=0.0,
     )
     try:
-        assert call_briefs.offered_dates(call) == ["yesterday"]  # type: ignore[arg-type]
+        assert "kal" in call_briefs.offered_dates(call)  # type: ignore[arg-type]
+        # The first catch-up item is saved and the line goes: the offer stays.
+        call_briefs._known[call.id] = call_briefs._Known("y", "Logged today: auto 100", "", 0.0)
+        assert "yesterday" in call_briefs.offered_dates(call)  # type: ignore[arg-type]
     finally:
         del call_briefs._known[call.id]
+        call_briefs._offered.discard(call.id)

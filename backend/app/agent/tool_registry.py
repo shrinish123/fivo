@@ -592,7 +592,7 @@ async def dispatch(
     surface: str = CHAT,
     call: VoiceCall | None = None,
     said: Iterable[str] | None = None,
-    pending: Iterable[str] | None = None,
+    refused: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Validate args + run the handler. Returns ``{"ok": bool, ...}``.
 
@@ -607,6 +607,11 @@ async def dispatch(
     A tool that isn't registered for ``surface`` doesn't exist there.
     ``session_id`` is the conversation a draft belongs to; ``call`` is the
     call's row, handed to the tools that run only on a call.
+
+    ``refused`` is kept for one turn: the draft tools whose dates were
+    refused in it, with how many dates they carried. Trying the draft again
+    with fewer is refused too, or a refused date could be dropped and the
+    draft fall back to today.
     """
     spec = REGISTRY.get(name)
     if spec is None or surface not in spec.surfaces:
@@ -622,16 +627,18 @@ async def dispatch(
     now = datetime.now(await local_time.tz_of(session, user_id))
     lines = None if said is None else list(said)
     dates_said = dated.context(now, lines)
-    recent = list(pending) if pending is not None else lines[-1:] if lines else []
-    if (
-        recent
-        and spec.returns_proposal
-        and _takes_dates(spec.args_model)
-        and (left := _dates_left_out(args, recent))
-    ):
+    takes_dates = spec.returns_proposal and _takes_dates(spec.args_model)
+    if takes_dates and refused is not None and len(_spans(args)) < refused.get(name, 0):
+        return {
+            "ok": False,
+            "error": (
+                "A date for this draft was refused earlier in this turn. Pass the date the user "
+                "said, corrected, or ask them which day they mean; don't leave it out."
+            ),
+        }
+    if takes_dates and lines and (left := _dates_left_out(args, lines[-1:])):
         # A draft with no date is dated today, and a rule with no start
-        # starts today: leaving a date out must not be a way around a
-        # refused one.
+        # starts today: a date in the user's message can't just be left out.
         return {
             "ok": False,
             "error": (
@@ -643,6 +650,8 @@ async def dispatch(
     try:
         parsed = spec.args_model.model_validate(args, context=dates_said)
     except ValidationError as exc:  # bubble as data
+        if takes_dates and refused is not None and (spans := len(_spans(args))):
+            refused[name] = max(refused.get(name, 0), spans)
         return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}

@@ -37,7 +37,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,11 +75,8 @@ class Turn:
     # Every line the user wrote in the conversation, when ``history`` is
     # only its recent part: date phrases are checked against these.
     said: list[str] | None = None
-    # What the user wrote since the agent last used a tool, oldest first: a
-    # date said there and not yet acted on must not be dropped from a draft
-    # ("add 300 dinner yesterday" / "which category?" / "food"). None: only
-    # this turn's text.
-    pending: list[str] | None = None
+    # Draft tools whose dates were refused this turn (tool_registry.dispatch).
+    refused: dict[str, int] = field(default_factory=dict)
     # On a voice call: the call's row, handed to the tools only a call has.
     call: VoiceCall | None = None
     # The language for the guards' own lines when the surface knows it
@@ -725,5 +722,5 @@ async def _run_tool(
             *(m["content"] for m in turn.history if m["role"] == "user"),
             turn.text,
         ],
-        pending=None if turn.pending is None else [*turn.pending, turn.text],
+        refused=turn.refused,
     )
