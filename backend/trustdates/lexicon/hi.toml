@@ -4,6 +4,7 @@ stems = true
 endings = ["े", "ों", "ी", "ा", "ें", "से", "तक"]
 
 fillers = ["का", "की", "के", "को", "में", "मे", "वाला", "वाले", "वाली", "तारीख", "तारीख़"]
+daymark = ["तारीख", "तारीख़"]
 clock = ["बजे", "सुबह", "शाम", "रात", "दोपहर"]
 
 [number]
@@ -63,10 +64,11 @@ future = ["बाद"]
 start = ["शुरू", "शुरुआत"]
 end = ["आखिरी", "आख़िरी"]
 
-[connector]
-range = ["से", "तक"]
-since = ["से"]
-until = ["तक"]
+[link]
+since_after = ["से"]
+until_after = ["तक"]
+before_after = ["से पहले"]
+sofar = ["अब तक", "आज तक"]
 
 [[phrase]]
 say = ["आज"]
@@ -83,10 +85,6 @@ mean = [{number = 2, unit = "day", dir = "past"}, {number = 2, unit = "day", dir
 [[phrase]]
 say = ["पिछले से पिछले"]
 mean = [{rel = "last", back = 2}]
-
-[[phrase]]
-say = ["अब तक", "आज तक"]
-mean = [{connector = "since"}, {}]
 
 [[phrase]]
 say = ["हर", "हर महीने", "हर हफ्ते", "रोज़", "रोज"]

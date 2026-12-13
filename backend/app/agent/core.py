@@ -48,6 +48,7 @@ from app.agent.tool_schemas import tool_definitions
 from app.core import llm_usage
 from app.guardrails import Verdict, classifier, identity, policy, rules, write_safety
 from app.models.user import User
+from trustdates.read import Line
 
 if TYPE_CHECKING:
     from app.models.voice_call import VoiceCall
@@ -72,9 +73,10 @@ class Turn:
     history: list[dict[str, str]]
     # The conversation that drafts made this turn belong to.
     session_id: uuid.UUID
-    # Every line the user wrote in the conversation, when ``history`` is
-    # only its recent part: date phrases are checked against these.
-    said: list[str] | None = None
+    # Lines a date may be read from beyond ``history``: on chat, every line
+    # the user wrote, with the day each was written; on a call, date words
+    # the call's own brief put to the user (``past``).
+    said: list[Line] | None = None
     # Draft tools whose dates were refused this turn (tool_registry.dispatch).
     refused: dict[str, int] = field(default_factory=dict)
     # On a voice call: the call's row, handed to the tools only a call has.
@@ -717,10 +719,13 @@ async def _run_tool(
         session_id=turn.session_id,
         surface=surface.name,
         call=turn.call,
+        # Searched latest first: a call's offered words only when the user
+        # said none; a chat line with its day before the same text undated.
         said=[
-            *(turn.said or ()),
+            *(line for line in turn.said or () if line.past),
             *(m["content"] for m in turn.history if m["role"] == "user"),
             turn.text,
+            *(line for line in turn.said or () if not line.past),
         ],
         refused=turn.refused,
     )

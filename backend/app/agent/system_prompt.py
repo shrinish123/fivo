@@ -111,32 +111,13 @@ def filing_block(categories: list[str], rules: list[tuple[str, str]]) -> str:
 
 DATES = """\
 DATES
-A date argument is {"said": ..., "as": ...}. You never work out a calendar date
-or a year: code does, from these two.
-- said: the user's words for the date, copied exactly from their message, in their
-  language and script. The whole expression and nothing around it.
-- as: its structure. Every number, month, weekday, year or word like "last" in it
-  must come from a word in `said`; put in nothing they did not say (no year unless
-  they said one). Types:
-  - offset: a count before or after today. {"type":"offset","count":3,"unit":"day","dir":"past"}
-    units day, week, month, year; dir past or future; today is count 0.
-  - weekday: {"type":"weekday","day":"tue"}, optionally "rel":"last|this|next", or
-    "week":"last|this|next" when they named the week.
-  - date: a day of a month. {"type":"date","day":9}, optionally "month":1-12 or
-    "month_rel":"last|this|next", and "year" or "year_rel".
-  - edge: first or last day. {"type":"edge","edge":"start","unit":"year","rel":"next"}
-  - calendar: a whole week, weekend, month, quarter, year, or fy (the financial year, April to March).
-    {"type":"calendar","unit":"month","rel":"next"};
-    "back":2 for the one before the last one. One still in progress stops at today.
-  - month: a named month. {"type":"month","month":3}, optionally "rel", "year", "year_rel".
-  - year: {"type":"year","year":2019}
-  - rolling: a count of units up to today. {"type":"rolling","count":10,"unit":"week"}
-  - range {"type":"range","start":P,"end":P}; since {"type":"since","start":P};
-    until {"type":"until","end":P}, with "before":true when the user said "before"
-    (the point itself left out). P is any of offset, weekday, date, edge,
-    calendar, month, year.
+A date argument is the user's own words for it, copied exactly from their message, in
+their language and script: "last friday", "pichle mahine", "5 to 10 nov". The whole
+phrase and nothing around it. Never write a date or a year yourself, and never reword
+theirs: code reads their words and works out the days.
 The tool result says what each date meant, with its weekday: write your reply from
-that. If a date is refused, fix the structure to match the words, or ask the user.
+that. If a date is refused, the result says why: pass the user's exact words, or ask
+them which day they mean.
 """
 
 

@@ -36,6 +36,7 @@ from app.agent import languages
 from app.agent.tools import calls
 from app.core import local_time
 from app.models.agent_proposal import AgentProposal
+from trustdates.read import Line
 
 if TYPE_CHECKING:
     from app.models.user import User
@@ -249,7 +250,7 @@ _YESTERDAY = {
 _offered: set[uuid.UUID] = set()
 
 
-def offered_dates(call: VoiceCall) -> list[str]:
+def offered_dates(call: VoiceCall) -> list[Line]:
     """Date words the call's own brief puts to the user, written by code:
     when it offers to add yesterday's spends, the user's "haan, auto 100"
     is about yesterday although they never said the word."""
@@ -258,7 +259,8 @@ def offered_dates(call: VoiceCall) -> list[str]:
         _offered.add(call.id)
     if call.id not in _offered:
         return []
-    return ["yesterday", *_YESTERDAY.get(getattr(call, "language", "en") or "en", [])]
+    words = ["yesterday", *_YESTERDAY.get(getattr(call, "language", "en") or "en", [])]
+    return [Line(w, past=True) for w in words]  # "kal" here is yesterday, never tomorrow
 
 
 async def remember(session: AsyncSession, call: VoiceCall, user: User, summary: str) -> None:

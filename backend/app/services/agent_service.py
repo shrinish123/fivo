@@ -27,6 +27,7 @@ from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
 from app.schemas.agent import AgentMessageProposal, AgentMessageResponse
+from trustdates.read import Line
 
 logger = logging.getLogger(__name__)
 
@@ -174,16 +175,24 @@ async def _load_history(session: AsyncSession, session_id: uuid.UUID) -> list[di
     return [{"role": m.role, "content": m.content} for m in rows]
 
 
-async def _user_lines(session: AsyncSession, session_id: uuid.UUID) -> list[str]:
+async def _user_lines(session: AsyncSession, user: User, session_id: uuid.UUID) -> list[Line]:
     """Everything the user wrote in the conversation, not only the turns
-    the model is shown: a date phrase may copy words from earlier."""
+    the model is shown, with the day each was written: a date may copy
+    words from earlier, and "kal" from three days ago isn't today's."""
+    from app.core import local_time
+
+    tz = await local_time.tz_of(session, user.id)
     result = await session.execute(
-        select(ChatMessage.content)
+        select(ChatMessage.content, ChatMessage.created_at)
         .where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
         .order_by(desc(ChatMessage.created_at))
         .limit(200)
     )
-    return list(reversed(result.scalars().all()))  # oldest first, as the check reads them
+    rows = list(reversed(result.all()))  # oldest first, as the reader searches them
+    return [
+        Line(text, day=(at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(tz).date())
+        for text, at in rows
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +245,7 @@ async def run_turn(
         text=user_text,
         history=await _load_history(session, chat.id),
         session_id=chat.id,
-        said=await _user_lines(session, chat.id),
+        said=await _user_lines(session, user, chat.id),
     )
     record: core.TurnRecord | None = None
     # Whatever goes wrong turning events into SSE, the stream still ends

@@ -236,7 +236,7 @@ class ListBudgetsArgs(BaseModel):
             "how budgets landed in it."
         ),
         description=(
-            "A month, as {said, as}. Omit for the live current-period overview. "
+            "A month, in the user's words. Omit for the live current-period overview. "
             "Pass a month to see how budgets landed in that specific month "
             "(including past months)."
         ),

@@ -3,7 +3,11 @@
 lang = "hi_latn"
 stems = false
 
-fillers = ["ka", "ki", "ke", "ko", "mein", "me", "pe", "par", "wala", "wale", "wali", "waala", "waale", "tareekh", "tarikh", "tarik", "tareek"]
+fillers = ["lekar", "ka", "ki", "ke", "ko", "mein", "me", "pe", "par", "wala", "wale", "wali", "waala", "waale", "tareekh", "tarikh", "tarik", "tareek"]
+daymark = ["tareekh", "tarikh", "tarik", "tareek"]
+# Ordinary words that are also date words: left out of a date when they
+# can't join it ("I may", "ye kal wala").
+ordinary = ["ye", "yeh", "do", "is", "aane"]
 clock = ["baje", "subah", "shaam", "sham", "raat", "dopahar", "dopehar"]
 
 [number]
@@ -42,7 +46,6 @@ clock = ["baje", "subah", "shaam", "sham", "raat", "dopahar", "dopehar"]
 [month]
 1 = ["janvari", "janwari"]
 2 = ["farvari", "farwari"]
-5 = ["mai"]
 6 = ["joon"]
 7 = ["julai"]
 8 = ["agast"]
@@ -70,10 +73,11 @@ future = ["baad"]
 start = ["shuru", "shuruaat", "shuruat"]
 end = ["aakhri", "akhri", "aakhir", "akhir"]
 
-[connector]
-range = ["se", "tak"]
-since = ["se"]
-until = ["tak"]
+[link]
+since_after = ["se"]
+until_after = ["tak"]
+before_after = ["se pehle", "se pahle"]
+sofar = ["ab tak", "aaj tak", "abhi tak"]
 
 [[phrase]]
 say = ["aaj", "aj"]
@@ -90,10 +94,6 @@ mean = [{number = 2, unit = "day", dir = "past"}, {number = 2, unit = "day", dir
 [[phrase]]
 say = ["pichle se pichle", "pichhle se pichhle", "pichla se pichla"]
 mean = [{rel = "last", back = 2}]
-
-[[phrase]]
-say = ["ab tak", "aaj tak", "abhi tak"]
-mean = [{connector = "since"}, {}]
 
 [[phrase]]
 say = ["har din", "har hafte", "har mahine", "har saal", "roz", "har"]

@@ -1,0 +1,692 @@
+"""Date phrases in a message, read by code.
+
+A model never writes a date, or a date's structure. It copies the user's
+words for a date into a tool argument; ``find`` locates those words in the
+user's messages and returns what code read them as. Code decides where a
+phrase starts and ends, which number goes with which month, and what a
+word like "se" or "onwards" does; the model only picks which phrase goes in
+which field.
+
+The grammar is the same for every language; only the words differ
+(``lex``). It has two layers:
+
+- A *point* is a run of date words read as one ``ir`` point: "last friday",
+  "15 nov 2025", "pichle mahine ki 5 tareekh". Which point a set of words
+  makes is fixed by which kinds of word are present ("rel" and "unit" make
+  a calendar stretch; "number", "unit" and "dir" an offset).
+- A *compound* joins points with link words, by where those words sit:
+  "X to Y", "from X to Y", "X se Y tak" (a range); "since X", "X onwards",
+  "X se" (since); "till X", "X tak", "before X" (until).
+
+A message is split into runs of date words, and each run into phrases that
+read as much of it as possible. A word the grammar can't fit is *unread*;
+a phrase next to one is *tainted*: code isn't sure where it ends, so a
+field asking for it is refused and the model asks the user.
+
+Reading a message costs time in its length only: words are looked up in
+dicts, and the grammar is fixed, so longer word lists don't slow it down.
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import date
+from functools import lru_cache
+from typing import Any
+
+from trustdates import ir, lex, resolve
+
+_UNITS = ("day", "week", "month", "year")
+_STRETCHES = ("week", "weekend", "month", "quarter", "year", "fy")
+_MAX_POINT = 6  # date words in one point
+_MAX_PHRASE = 14  # date words in one phrase
+
+
+# ---------------------------------------------------------------------------
+# What a message holds
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Parse:
+    node: ir.Node
+    core: tuple[int, int]  # the first and last token that carry meaning
+    # For a range: the tokens of each end ("1 nov" and "15 dec").
+    ends: tuple[tuple[int, int], tuple[int, int]] | None = None
+
+
+@dataclass(frozen=True)
+class Phrase:
+    first: int  # token indices, inclusive
+    last: int
+    text: str
+    parses: tuple[Parse, ...]
+    tainted: str | None = None  # a word right beside it that couldn't be read with it
+    # A plain number in it that may instead be the amount, when no other
+    # number in the message could be ("spent 15 nov": the 15th, or ₹15?).
+    amount: str | None = None
+
+
+@dataclass(frozen=True)
+class Message:
+    text: str  # normalised
+    tokens: tuple[lex.Token, ...]
+    phrases: tuple[Phrase, ...]
+    unread: tuple[int, ...]  # date words no phrase holds and that can't be left out
+
+    def words(self, first: int, last: int) -> str:
+        return self.text[self.tokens[first].start : self.tokens[last].end]
+
+
+# ---------------------------------------------------------------------------
+# Points
+# ---------------------------------------------------------------------------
+
+
+def _build(facts: dict[str, Any]) -> list[ir.Point]:
+    """The points a set of facts makes. Which point is fixed by which kinds
+    of fact are present; anything else makes none."""
+    f = dict(facts)
+    if "year" in f and not date.today().year - 10 <= f["year"] <= date.today().year + 1:
+        return []  # "electricity bill 5 nov 2000": an amount, not the year
+    marked = bool(f.pop("ordinal", False)) | bool(f.pop("daymark", False))
+    keys = frozenset(f)
+    n: Any = f.get("number")
+    unit: Any = f.get("unit")
+    rel: Any = f.get("rel")
+    out: list[ir.Point | ir.Rolling] = []
+    if not marked:
+        if keys == {"number", "unit", "dir"} and unit in _UNITS:
+            out.append(ir.Offset(n, unit, f["dir"]))
+        elif keys == {"number", "unit"} and n == 0 and unit == "day":
+            out.append(ir.Offset(0, "day"))
+        elif keys == {"rel", "number", "unit"} and rel == "last" and unit in _UNITS:
+            out.append(ir.Rolling(n, unit))
+        elif keys in ({"rel", "unit"}, {"rel", "unit", "back"}) and unit in _STRETCHES:
+            out.append(ir.Calendar(unit, rel, f.get("back", 1)))
+        elif keys == {"weekday"}:
+            out.append(ir.Weekday(f["weekday"]))
+        elif keys == {"weekday", "rel"}:
+            out.append(ir.Weekday(f["weekday"], rel=rel))
+        elif keys == {"weekday", "rel", "unit"} and unit == "week":
+            out.append(ir.Weekday(f["weekday"], week=rel))
+        elif keys == {"month"}:
+            out.append(ir.Month(f["month"]))
+        elif keys == {"month", "rel"}:
+            out.append(ir.Month(f["month"], rel=rel))
+        elif keys == {"month", "year"}:
+            out.append(ir.Month(f["month"], year=f["year"]))
+        elif keys == {"month", "rel", "unit"} and unit == "year":
+            out.append(ir.Month(f["month"], year_rel=rel))
+        elif keys == {"year"}:
+            out.append(ir.Year(f["year"]))
+        elif keys in ({"edge", "unit"}, {"edge", "unit", "rel"}) and unit in (
+            "week",
+            "month",
+            "year",
+        ):
+            out.append(ir.Edge(f["edge"], unit, rel))
+        elif keys == {"edge", "month"}:
+            out.append(ir.Edge(f["edge"], "month", month=f["month"]))
+    if isinstance(n, int) and 1 <= n <= 31:
+        rest = keys - {"number"}
+        if rest == {"month"}:
+            out.append(ir.Date(n, f["month"]))
+        elif rest == {"month", "year"}:
+            out.append(ir.Date(n, f["month"], year=f["year"]))
+        elif rest == {"month", "rel", "unit"} and unit == "year":
+            out.append(ir.Date(n, f["month"], year_rel=rel))
+        elif marked and not rest:
+            out.append(ir.Date(n))
+        elif marked and rest == {"rel", "unit"} and unit == "month":
+            out.append(ir.Date(n, month_rel=rel))
+    valid = []
+    for node in out:
+        try:
+            ir._validate(node)
+        except ir.InvalidStructureError:
+            continue
+        valid.append(node)
+    return valid  # type: ignore[return-value]
+
+
+def _ordered(combo: Sequence[lex.Reading]) -> bool:
+    """Whether the words sit in an order that makes one point: a plain
+    number next to the unit, month or day marker it counts ("2 din pehle",
+    not "din pehle 450"); a year next to its month or day; "last" before
+    what it qualifies; "ago" or "in" at an edge."""
+    used = [dict(r) for r in combo if r]
+
+    def has(k: int, keys: set[str]) -> bool:
+        return 0 <= k < len(used) and bool(keys & set(used[k]))
+
+    for k, r in enumerate(used):
+        own = set(r)
+        if own == {"number"} and not (
+            has(k - 1, {"unit", "month", "daymark"}) or has(k + 1, {"unit", "month", "daymark"})
+        ):
+            return False
+        if own == {"year"} and not (has(k - 1, {"month", "number"}) or has(k + 1, {"month"})):
+            return False
+        if own == {"rel"} and not has(k + 1, {"unit", "weekday", "month", "number"}):
+            return False
+        if own == {"dir"} and 0 < k < len(used) - 1:
+            return False
+    return True
+
+
+def _bare_day(token: lex.Token) -> int | None:
+    """A number alone that could be a day of the month ("1" in "1 to 15 nov")."""
+    for r in token.readings:
+        if {k for k, _ in r} == {"number"}:
+            n = dict(r)["number"]
+            if isinstance(n, int) and 1 <= n <= 31:
+                return n
+    return None
+
+
+def _safe_to_leave(token: lex.Token) -> bool:
+    """A date word that may be left out of every phrase without making the
+    message unreadable: an amount ("paid 500"), an ordinary word ("I may"),
+    a word that may mean nothing ("in"), a link with nothing to join, or a
+    day marker on its own."""
+    if token.text in lex.listed("ordinary") or token.optional:
+        return True
+    return all(
+        {k for k, _ in r} <= {"number", "year"} or {k for k, _ in r} <= {"link", "daymark"}
+        for r in token.readings
+    )
+
+
+class _Run:
+    """One run of date words, read with a chart: every stretch of its date
+    words is read once."""
+
+    def __init__(self, tokens: Sequence[lex.Token], items: list[int]) -> None:
+        self.tokens = tokens
+        self.items = items  # token indices of the run's date words
+        self._points: dict[tuple[int, int], list[Parse]] = {}
+        self._nodes: dict[tuple[int, int], list[Parse]] = {}
+
+    def tok(self, i: int) -> lex.Token:
+        return self.tokens[self.items[i]]
+
+    def links(self, i: int) -> frozenset[str]:
+        return self.tok(i).links()
+
+    def points(self, a: int, b: int) -> list[Parse]:
+        """Points made by items a..b-1."""
+        if (a, b) in self._points:
+            return self._points[a, b]
+        out: list[Parse] = []
+        if 0 < b - a <= _MAX_POINT:
+            options = [
+                [r for r in self.tok(i).readings if not any(k == "link" for k, _ in r)]
+                for i in range(a, b)
+            ]
+            if all(options):
+                seen: set[tuple[ir.Node, tuple[int, int]]] = set()
+                for combo in itertools.product(*options):
+                    used = [a + k for k, r in enumerate(combo) if r]
+                    if not used:
+                        continue
+                    clash = False
+                    facts: dict[str, Any] = {}
+                    for r in combo:
+                        for key, v in r:
+                            if key in facts:
+                                clash = True
+                            facts[key] = v
+                    if clash or not _ordered(combo):
+                        continue
+                    core = (self.items[used[0]], self.items[used[-1]])
+                    for node in _build(facts):
+                        if (node, core) not in seen:
+                            seen.add((node, core))
+                            out.append(Parse(node, core))
+        self._points[a, b] = out
+        return out
+
+    def _bounded(self, a: int, b: int) -> list[Parse]:
+        """What a link can bound: a point, or a bare day ("15 tak", "till the
+        15", "15 se"): bounded by a link, a number up to 31 is a day."""
+        out = self.nodes(a, b)
+        if b - a == 1 and (day := _bare_day(self.tok(a))) is not None:
+            out = [*out, Parse(ir.Date(day), (self.items[a], self.items[a]))]
+        return out
+
+    def _ends(self, a: int, b: int) -> list[tuple[ir.Point | None, int | None, Parse | None]]:
+        """What items a..b-1 can be as one end of a range: a point, or a
+        bare day number that borrows its month from the other end."""
+        out: list[tuple[ir.Point | None, int | None, Parse | None]] = [
+            (p.node, None, p) for p in self.points(a, b) if isinstance(p.node, ir._POINTS)
+        ]
+        if b - a == 1 and (day := _bare_day(self.tok(a))) is not None:
+            out.append((None, day, None))
+        return out
+
+    def _range(self, a: int, b: int) -> Iterator[Parse]:
+        opener = self.links(a)
+        starts: list[tuple[int, str | None]] = [(a, None)]
+        if "open" in opener:
+            starts.append((a + 1, self.tok(a).text))
+        stops = [b]
+        if b - a >= 3 and "until_after" in self.links(b - 1):
+            stops.append(b - 1)
+        for s, opened in starts:
+            for e in stops:
+                for k in range(s + 1, e - 1):
+                    joins = self.links(k)
+                    if not (
+                        "to" in joins
+                        or "since_after" in joins
+                        or ("and" in joins and opened == "between")
+                    ):
+                        continue
+                    if opened == "between" and "and" not in joins:
+                        continue
+                    for p1, d1, q1 in self._ends(s, k):
+                        for p2, d2, q2 in self._ends(k + 1, e):
+                            start = p1 if p1 is not None else self._borrow(d1, p2)
+                            end = p2 if p2 is not None else self._borrow(d2, p1)
+                            if d1 is not None and d2 is not None and (opened or e < b):
+                                start, end = ir.Date(d1), ir.Date(d2)  # "15 se 20 tak"
+                            if start is None or end is None:
+                                continue
+                            lo = q1.core[0] if q1 else self.items[s]
+                            hi = q2.core[1] if q2 else self.items[e - 1]
+                            yield Parse(
+                                ir.Range(start, end),
+                                (lo, hi),
+                                (
+                                    (lo, q1.core[1] if q1 else self.items[k - 1]),
+                                    (q2.core[0] if q2 else self.items[k + 1], hi),
+                                ),
+                            )
+
+    @staticmethod
+    def _borrow(day: int | None, other: ir.Point | None) -> ir.Point | None:
+        """A bare day number as a range end, when the other end is a day of
+        a month ("1 to 15 nov"): a date whose month the resolver lends."""
+        if day is None or not isinstance(other, ir.Date):
+            return None
+        if other.month is None and other.month_rel is None:
+            return None
+        return ir.Date(day)
+
+    def nodes(self, a: int, b: int) -> list[Parse]:
+        """Everything items a..b-1 can read as, whole."""
+        if (a, b) in self._nodes:
+            return self._nodes[a, b]
+        out: list[Parse] = []
+        if 0 < b - a <= _MAX_PHRASE:
+            out += self.points(a, b)
+            first, last = self.links(a), self.links(b - 1)
+            during = self.tok(a).text in lex.listed("during")
+            # Before the point: "since monday", "from the 10th", "till friday".
+            if b - a >= 2:
+                for p in self._bounded(a + 1, b):
+                    if "since" in first:
+                        if during and isinstance(p.node, _STRETCH_NODES):
+                            out.append(p)  # "orders from last week": during it
+                        elif isinstance(p.node, ir.Since):
+                            out.append(Parse(p.node, (self.items[a], p.core[1])))
+                        elif isinstance(p.node, ir._POINTS):
+                            out.append(Parse(ir.Since(p.node), (self.items[a], p.core[1])))
+                    if not isinstance(p.node, ir._POINTS):
+                        continue
+                    if "until" in first:
+                        out.append(Parse(ir.Until(p.node), (self.items[a], p.core[1])))
+                    if "before" in first:
+                        out.append(
+                            Parse(ir.Until(p.node, before=True), (self.items[a], p.core[1]))
+                        )
+            # After the point: "somvar se", "the 10th onwards", "15 tak", "1 nov till date".
+            if b - a >= 2:
+                for p in self._bounded(a, b - 1) if b - 1 > a else []:
+                    point = p.node if isinstance(p.node, ir._POINTS) else None
+                    core = (p.core[0], self.items[b - 1])
+                    if "since_after" in last:
+                        if point is not None:
+                            out.append(Parse(ir.Since(point), core))
+                        elif isinstance(p.node, ir.Since):
+                            out.append(Parse(p.node, core))  # "from the 10th onwards"
+                    if "sofar" in last:
+                        if isinstance(p.node, _STRETCH_NODES):
+                            out.append(Parse(p.node, p.core))  # "this year so far"
+                        elif point is not None:
+                            out.append(Parse(ir.Since(point), core))
+                        elif isinstance(p.node, ir.Since):
+                            out.append(Parse(p.node, core))
+                    if point is not None and "until_after" in last:
+                        out.append(Parse(ir.Until(point), core))
+                    if point is not None and "before_after" in last:
+                        out.append(Parse(ir.Until(point, before=True), core))
+            if b - a >= 3:
+                out += self._range(a, b)
+        unique: dict[tuple[ir.Node, tuple[int, int]], Parse] = {}
+        for p in out:
+            unique.setdefault((p.node, p.core), p)
+        self._nodes[a, b] = list(unique.values())
+        return self._nodes[a, b]
+
+    def segment(self) -> tuple[list[tuple[int, int]], list[int]]:
+        """The phrases that read the most of this run: fewest words left
+        unread, then the most words read, then the fewest phrases."""
+        m = len(self.items)
+        best: list[tuple[tuple[int, int, int], list[tuple[int, int]], list[int]]] = [
+            ((0, 0, 0), [], []) for _ in range(m + 1)
+        ]
+        for i in range(m - 1, -1, -1):
+            score, spans, unread = best[i + 1]
+            safe = _safe_to_leave(self.tok(i))
+            choice = (
+                (score[0] - (0 if safe else 1), score[1], score[2]),
+                spans,
+                unread if safe else [i, *unread],
+            )
+            for j in range(i + 1, min(m, i + _MAX_PHRASE) + 1):
+                if not self.nodes(i, j):
+                    continue
+                if j - i == 1 and self.tok(i).text in lex.listed("ordinary"):
+                    before = self.items[i] - 1
+                    if before < 0 or self.tokens[before].kind != "filler":
+                        continue  # "I may have": alone, an ordinary word is no date; "on sat" is
+                s2, sp2, un2 = best[j]
+                option = ((s2[0], s2[1] + (j - i), s2[2] - 1), [(i, j), *sp2], un2)
+                if option[0] > choice[0]:
+                    choice = option
+            best[i] = choice
+        return best[0][1], best[0][2]
+
+
+_STRETCH_NODES = (ir.Calendar, ir.Month, ir.Year, ir.Offset, ir.Rolling)
+
+
+@lru_cache(maxsize=4096)
+def read(text: str) -> Message:
+    """Every date phrase in a text."""
+    tokens = lex.tokens(text)
+    norm = lex.normalise(text)
+    phrases: list[Phrase] = []
+    unread: list[int] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i].kind != "date":
+            i += 1
+            continue
+        j = i
+        while j < len(tokens) and tokens[j].kind in ("date", "filler", "clock"):
+            j += 1
+        items = [k for k in range(i, j) if tokens[k].kind == "date"]
+        run = _Run(tokens, items)
+        spans, left = run.segment()
+        unread += [items[k] for k in left]
+        found = []
+        for a, b in spans:
+            parses = tuple(run.nodes(a, b))
+            first, last = items[a], items[b - 1]
+            found.append(Phrase(first, last, norm[tokens[first].start : tokens[last].end], parses))
+        # A phrase right beside a date word that couldn't be read with it,
+        # or beside another phrase, may be a piece of something longer.
+        covered = {k for a, b in spans for k in range(a, b)}
+        for n, (a, b) in enumerate(spans):
+            beside = []
+            for k in (a - 1, b):
+                if 0 <= k < len(items) and (k in covered or not _safe_to_leave(run.tok(k))):
+                    beside.append(run.tok(k).text)
+            if beside:
+                found[n] = Phrase(
+                    found[n].first, found[n].last, found[n].text, found[n].parses, beside[0]
+                )
+        phrases += found
+        i = j
+    return Message(norm, tokens, tuple(_amounts(tokens, phrases)), tuple(unread))
+
+
+def _plain_number(token: lex.Token) -> bool:
+    """A number with nothing saying it is a day ("15", not "15th")."""
+    return bool(token.readings) and all(
+        {k for k, _ in r} <= {"number", "year"} for r in token.readings
+    )
+
+
+def _amounts(tokens: Sequence[lex.Token], phrases: list[Phrase]) -> list[Phrase]:
+    """Mark phrases whose plain number may be the amount instead: when no
+    number outside any phrase could be the amount, "spent 15 nov" is the
+    15th of November or ₹15 in November, and only the user knows."""
+    inside = {k for p in phrases for k in range(p.first, p.last + 1)}
+    if any(_plain_number(t) for k, t in enumerate(tokens) if k not in inside):
+        return phrases
+    out = []
+    for p in phrases:
+        span = tokens[p.first : p.last + 1]
+        if any("daymark" in {k for r in t.readings for k, _ in r} for t in span):
+            out.append(p)  # "15 tareekh": said to be a day
+            continue
+        if not all(isinstance(q.node, ir._POINTS) for q in p.parses):
+            out.append(p)  # "1 to 15 nov", "15 tak": the links make it a date
+            continue
+        plain = next((t.text for t in span if _plain_number(t)), None)
+        out.append(Phrase(p.first, p.last, p.text, p.parses, p.tainted, plain))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Finding the model's words
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Line:
+    """A line the user wrote, or code wrote for them."""
+
+    text: str
+    day: date | None = None  # the user's date when it was written; None: today
+    past: bool = False  # written by code, about the past only (a call's offer of yesterday)
+
+
+@dataclass(frozen=True)
+class Found:
+    said: str
+    nodes: tuple[ir.Node, ...]  # one, or more where the words allow more ("kal")
+    line: Line
+    amount: str | None = None  # a number in it that may be the amount instead (``Phrase``)
+
+
+@dataclass(frozen=True)
+class Refused:
+    reason: str
+    # The words are the user's: leaving the date out is no fix, since a
+    # draft with no date is dated today.
+    theirs: bool
+
+
+def _same(s: lex.Token, m: lex.Token) -> bool:
+    """A word of ``said`` against a word of the message: the same, or the
+    message word with a case ending left off ("நாள்" for "நாள்ல")."""
+    if s.text == m.text:
+        return True
+    return (
+        s.kind == "date"
+        and len(s.text) >= 3
+        and m.text.startswith(s.text)
+        and s.readings == m.readings
+    )
+
+
+def _trim(tokens: Sequence[lex.Token]) -> list[lex.Token]:
+    out = list(tokens)
+    while out and out[0].kind in ("filler", "clock"):
+        out.pop(0)
+    while out and out[-1].kind in ("filler", "clock"):
+        out.pop()
+    return out
+
+
+def _relative(node: ir.Node) -> bool:
+    """Whether a node's days depend on the day it was said."""
+    if isinstance(node, ir.Range):
+        return _relative(node.start) or _relative(node.end)
+    if isinstance(node, ir.Since):
+        return _relative(node.start)
+    if isinstance(node, ir.Until):
+        return _relative(node.end)
+    if isinstance(node, ir.Date):
+        return node.month is None or node.month_rel is not None or node.year_rel is not None
+    if isinstance(node, ir.Month):
+        return node.rel is not None or node.year_rel is not None
+    if isinstance(node, ir.Edge):
+        return node.month is None
+    return not isinstance(node, ir.Year)
+
+
+def _occurrences(span: list[lex.Token], message: Message) -> Iterator[tuple[int, int]]:
+    toks = message.tokens
+    for i in range(len(toks) - len(span) + 1):
+        if all(_same(s, m) for s, m in zip(span, toks[i : i + len(span)], strict=True)):
+            yield i, i + len(span) - 1
+
+
+def find(said: str, lines: Sequence[str | Line], today: date) -> Found | Refused:
+    """What the user's words ``said`` read as, from the latest line that has
+    them. Refused, with a reason the model can act on, when they aren't the
+    user's words, aren't a whole date phrase, or can't be read."""
+    span = _trim(lex.tokens(said))
+    if not span:
+        return Refused("'said' is empty: copy the user's words for the date.", False)
+    later: Refused | None = None
+    for raw in reversed(lines):
+        line = raw if isinstance(raw, Line) else Line(raw)
+        message = read(line.text)
+        for lo, hi in _occurrences(span, message):
+            outcome = _at(said, lo, hi, message, line, today)
+            if isinstance(outcome, Found):
+                return outcome
+            later = later or outcome
+    if later is not None:
+        return later
+    text = lex.normalise(" ".join(said.split()))
+    for raw in lines:
+        line_text = raw.text if isinstance(raw, Line) else raw
+        if text in lex.normalise(" ".join(line_text.split())):
+            return Refused(
+                f"'{said}' is cut from a longer phrase in the user's message: pass the "
+                "whole phrase.",
+                True,
+            )
+    return Refused(
+        f"'{said}' isn't in the user's messages. Copy their own words for the date exactly; "
+        "never write a date yourself.",
+        False,
+    )
+
+
+def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) -> Found | Refused:
+    toks = message.tokens
+    others = [t.text for t in toks[lo : hi + 1] if t.kind == "unknown"]
+    if others:
+        return Refused(
+            f"'{said}' has words that aren't part of a date ({', '.join(others)}): pass only "
+            "the date words.",
+            True,
+        )
+    unread = [toks[k].text for k in message.unread if lo <= k <= hi]
+    if unread:
+        return Refused(
+            f"'{said}' can't be read as a date ({', '.join(unread)} isn't understood there). "
+            "Ask the user which day they mean.",
+            True,
+        )
+    inside = [p for p in message.phrases if p.first <= hi and lo <= p.last]
+    if not inside:
+        return Refused(f"'{said}' isn't a date.", False)
+    if len(inside) > 1:
+        return Refused(
+            f"'{said}' holds more than one date ({'; '.join(p.text for p in inside)}): pass each "
+            "in the field it belongs to, or ask the user.",
+            True,
+        )
+    phrase = inside[0]
+    parses = [p for p in phrase.parses if lo <= p.core[0] and p.core[1] <= hi]
+    if not (phrase.first <= lo and hi <= phrase.last):
+        return Refused(
+            f"'{said}' has more than the date ('{phrase.text}'): pass only the date words.", True
+        )
+    if not parses:
+        half = _half(lo, hi, phrase, today)
+        if half is None:
+            return Refused(f"'{said}' is part of '{phrase.text}': pass the whole phrase.", True)
+        parses = half
+    if phrase.tainted is not None:
+        return Refused(
+            f"'{said}' sits right next to '{phrase.tainted}', which can't be read with it. Ask "
+            "the user which day they mean.",
+            True,
+        )
+    nodes = tuple(dict.fromkeys(p.node for p in parses))
+    if line.past:
+        nodes = tuple(n for n in nodes if not (isinstance(n, ir.Offset) and n.dir == "future"))
+    if line.day is not None and line.day < today and any(_relative(n) for n in nodes):
+        return Refused(
+            f"'{said}' was said on {line.day:%a} {line.day.day} {line.day:%b}, so it may not mean "
+            "the same day now. Ask the user which day they mean.",
+            True,
+        )
+    return Found(said, nodes, line, phrase.amount)
+
+
+def _half(lo: int, hi: int, phrase: Phrase, today: date) -> list[Parse] | None:
+    """One end of a range, taken on its own, when the range can't be what
+    was meant: "compare this month to last month" ends before it starts."""
+    out = []
+    for p in phrase.parses:
+        if p.ends is None or not isinstance(p.node, ir.Range):
+            continue
+        if not isinstance(resolve.resolve(p.node, today, resolve.LOOKUP), resolve.Ask):
+            return None  # a real range: one end of it is not the date
+        ends = list(zip(p.ends, (p.node.start, p.node.end), strict=True))
+        for n, ((a, b), point) in enumerate(ends):
+            (oa, ob), _ = ends[1 - n]
+            if not (lo <= a and b <= hi) or (lo <= oa and ob <= hi):
+                continue  # said must hold this end and not the other
+            if isinstance(point, ir.Date) and point.month is None and point.month_rel is None:
+                continue  # a bare day that borrowed its month from the other end
+            out.append(Parse(point, (a, b)))
+    return out or None
+
+
+# ---------------------------------------------------------------------------
+# Dates left out
+# ---------------------------------------------------------------------------
+
+
+def _day_like(node: ir.Node) -> bool:
+    """A node that names a day ("yesterday", "friday", "the 5th"), or a
+    start from one: what a draft would be dated by."""
+    if isinstance(node, ir.Since):
+        return _day_like(node.start)
+    if isinstance(node, ir.Offset):
+        return node.count > 0  # "today" left out is harmless: a draft is dated today
+    return isinstance(node, (ir.Weekday, ir.Date, ir.Edge))
+
+
+def left_out(text: str, saids: Sequence[str]) -> list[str]:
+    """Day phrases in ``text`` that none of ``saids`` touches: a date the
+    model left out of a draft. A whole stretch ("last week", "november")
+    is not counted; it rarely dates one thing."""
+    message = read(text)
+    touched: set[int] = set()
+    for said in saids:
+        span = _trim(lex.tokens(said))
+        if span:
+            for lo, hi in _occurrences(span, message):
+                touched.update(range(lo, hi + 1))
+    return [
+        p.text
+        for p in message.phrases
+        if any(_day_like(q.node) for q in p.parses)
+        and not touched & set(range(p.first, p.last + 1))
+    ]

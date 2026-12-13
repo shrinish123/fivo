@@ -1,8 +1,7 @@
 """The structured form of a date expression.
 
-A model reads the user's words and writes this structure; it never writes a
-calendar date. Code checks the structure against the words (``check``) and
-turns it into dates (``resolve``).
+Code reads the user's words into this structure (``read``) and turns it
+into dates (``resolve``); no model writes a calendar date.
 
 Every node is small and explicit: what was said, not what it means on a
 calendar. "last friday" is ``Weekday(day=4, rel="last")``; which Friday that
@@ -63,11 +62,13 @@ class Date:
 
 @dataclass(frozen=True)
 class Edge:
-    """The first or last day of a week, month or year: "end of last month"."""
+    """The first or last day of a week, month or year: "end of last month",
+    or of a named month: "end of november" (``month``)."""
 
     edge: Literal["start", "end"]
     unit: Literal["week", "month", "year"]
     rel: Rel | None = None
+    month: int | None = None
 
 
 @dataclass(frozen=True)
@@ -250,6 +251,9 @@ def _validate(node: Node) -> None:
         _check(node.edge in ("start", "end"), "edge.edge: start or end.")
         _check(node.unit in ("week", "month", "year"), "edge.unit: week, month or year.")
         _rel(node.rel, "edge.rel")
+        if node.month is not None:
+            _int(node.month, 1, 12, "edge.month")
+            _check(node.unit == "month" and node.rel is None, "edge.month: a named month only.")
     elif isinstance(node, Calendar):
         _check(
             node.unit in ("week", "weekend", "month", "quarter", "year", "fy"),
@@ -273,65 +277,3 @@ def _validate(node: Node) -> None:
             node.unit in ("day", "week", "month", "year"),
             "rolling.unit: day, week, month or year.",
         )
-
-
-# ---------------------------------------------------------------------------
-# What a structure claims the user said
-# ---------------------------------------------------------------------------
-
-Fact = tuple[str, Any]
-
-
-def facts(node: Node) -> frozenset[Fact]:
-    """Every value the structure claims came from the user's words. The
-    checker requires each one to be backed by a word in the span, and every
-    word in the span to be backed by the structure."""
-    out: set[Fact] = set()
-
-    def rel(value: Rel | None, unit: str | None = None) -> None:
-        if value is not None:
-            out.add(("rel", value))
-            if unit is not None:
-                out.add(("unit", unit))
-
-    def year(value: int | None, relative: Rel | None) -> None:
-        if value is not None:
-            out.add(("year", value))
-        rel(relative, "year")
-
-    if isinstance(node, Offset):
-        out |= {("number", node.count), ("unit", node.unit)}
-        if node.count:
-            out.add(("dir", node.dir))
-    elif isinstance(node, Weekday):
-        out.add(("weekday", node.day))
-        rel(node.rel)
-        rel(node.week, "week")
-    elif isinstance(node, Date):
-        out.add(("number", node.day))
-        if node.month is not None:
-            out.add(("month", node.month))
-        rel(node.month_rel, "month")
-        year(node.year, node.year_rel)
-    elif isinstance(node, Edge):
-        out |= {("edge", node.edge), ("unit", node.unit)}
-        rel(node.rel)
-    elif isinstance(node, Calendar):
-        out |= {("unit", node.unit), ("rel", node.rel)}
-        if node.back > 1:
-            out.add(("back", node.back))
-    elif isinstance(node, Month):
-        out.add(("month", node.month))
-        rel(node.rel)
-        year(node.year, node.year_rel)
-    elif isinstance(node, Year):
-        out.add(("year", node.year))
-    elif isinstance(node, Rolling):
-        out |= {("rel", "last"), ("number", node.count), ("unit", node.unit)}
-    elif isinstance(node, Range):
-        out |= facts(node.start) | facts(node.end) | {("connector", "range")}
-    elif isinstance(node, Since):
-        out |= facts(node.start) | {("connector", "since")}
-    elif isinstance(node, Until):
-        out |= facts(node.end) | {("connector", "before" if node.before else "until")}
-    return frozenset(out)

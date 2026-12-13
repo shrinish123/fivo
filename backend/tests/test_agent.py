@@ -3471,7 +3471,7 @@ async def test_agent_sees_a_saved_draft_as_it_was_saved_edits_included(
     assert (saved["status"], saved["payload"]["amount"]) == ("committed", "300.00")
 
 
-# --- checked dates: first review ----------------------------------------------
+# --- dates read from the user's words -----------------------------------------
 
 
 async def _dispatch_as(
@@ -3516,14 +3516,14 @@ async def test_a_delete_is_not_refused_for_naming_a_day(auth_client) -> None:
 
 @pytest.mark.asyncio
 async def test_a_refused_date_cannot_be_dropped_on_the_retry(auth_client) -> None:
-    lines = ["kal ka auto 100", "transport"]  # the date is not in the latest message
+    # The date is not in the latest message, and can't be read whole.
+    lines = ["pichle mahine ke aakhri hafte auto 100", "transport"]
     refused: dict[str, int] = {}
     item = {"merchant": "Auto", "amount": 100, "category": "Transport"}
-    wrong = {"said": "last friday", "as": {"type": "weekday", "day": "fri", "rel": "last"}}
     first = await _dispatch_as(
         auth_client,
         "propose_create_transaction",
-        {"items": [{**item, "occurred_at": wrong}]},
+        {"items": [{**item, "occurred_at": "pichle mahine"}]},
         lines,
         refused,
     )
@@ -3536,6 +3536,44 @@ async def test_a_refused_date_cannot_be_dropped_on_the_retry(auth_client) -> Non
 
 
 @pytest.mark.asyncio
+async def test_a_made_up_date_may_be_dropped_on_the_retry(auth_client) -> None:
+    lines = ["auto 100", "transport"]
+    refused: dict[str, int] = {}
+    item = {"merchant": "Auto", "amount": 100, "category": "Transport"}
+    first = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "occurred_at": "last friday"}]},
+        lines,
+        refused,
+    )
+    assert first["ok"] is False and "isn't in the user's messages" in first["error"]
+    retry = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [item]}, lines, refused
+    )
+    assert retry.get("ok") is not False, retry
+
+
+@pytest.mark.asyncio
+async def test_a_number_that_may_be_the_amount_is_asked_about(auth_client) -> None:
+    item = {"merchant": "Auto", "amount": 15, "category": "Transport"}
+    alone = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "occurred_at": "15 nov"}]},
+        ["auto 15 nov"],
+    )
+    assert alone["ok"] is False and "may be the date or the amount" in alone["error"]
+    with_amount = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "amount": 300, "occurred_at": "15 nov"}]},
+        ["auto 300 on 15 nov"],
+    )
+    assert with_amount.get("ok") is not False, with_amount
+
+
+@pytest.mark.asyncio
 async def test_from_a_day_looks_forward_and_since_looks_back(auth_client) -> None:
     def rule(said: str) -> dict:
         return {
@@ -3543,10 +3581,7 @@ async def test_from_a_day_looks_forward_and_since_looks_back(auth_client) -> Non
             "amount": 15000,
             "category": "Housing",
             "frequency": "monthly",
-            "start_date": {
-                "said": said,
-                "as": {"type": "since", "start": {"type": "date", "day": 1}},
-            },
+            "start_date": said,
         }
 
     forward = await _dispatch_as(
@@ -3572,10 +3607,7 @@ async def test_a_csv_export_of_a_month_covers_that_month(auth_client) -> None:
         "prepare_export",
         {
             "format": "csv",
-            "month": {
-                "said": "last month",
-                "as": {"type": "calendar", "unit": "month", "rel": "last"},
-            },
+            "month": "last month",
         },
         ["export last month as csv"],
     )
@@ -3600,10 +3632,7 @@ async def test_a_budget_from_this_month_starts_on_its_first_day(auth_client) -> 
         {
             "category": "Food & Dining",
             "amount": 5000,
-            "start_date": {
-                "said": "from this month",
-                "as": {"type": "calendar", "unit": "month", "rel": "this"},
-            },
+            "start_date": "from this month",
         },
         ["set food budget 5000 from this month"],
     )
@@ -3633,10 +3662,25 @@ def test_a_call_that_offers_yesterday_lets_the_agent_date_it_yesterday() -> None
         at=0.0,
     )
     try:
-        assert "kal" in call_briefs.offered_dates(call)  # type: ignore[arg-type]
+        offered = call_briefs.offered_dates(call)  # type: ignore[arg-type]
+        assert "kal" in [line.text for line in offered]
+        assert all(line.past for line in offered)  # "kal" here is yesterday only
         # The first catch-up item is saved and the line goes: the offer stays.
         call_briefs._known[call.id] = call_briefs._Known("y", "Logged today: auto 100", "", 0.0)
-        assert "yesterday" in call_briefs.offered_dates(call)  # type: ignore[arg-type]
+        assert "yesterday" in [line.text for line in call_briefs.offered_dates(call)]  # type: ignore[arg-type]
     finally:
         del call_briefs._known[call.id]
         call_briefs._offered.discard(call.id)
+
+
+@pytest.mark.asyncio
+async def test_a_spread_said_from_a_month_starts_in_that_month(auth_client) -> None:
+    item = {"merchant": "Laptop", "amount": 60000, "category": "Shopping", "spread_months": 12}
+    result = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "spread_from": "agle mahine se"}]},
+        ["laptop 60000 ka liya, 12 mahine mein baant do agle mahine se"],
+    )
+    assert result.get("ok") is not False, result
+
