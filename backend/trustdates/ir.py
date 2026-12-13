@@ -21,7 +21,7 @@ from typing import Any, Literal, cast
 
 Rel = Literal["last", "this", "next"]
 Unit = Literal["day", "week", "month", "year"]
-CalendarUnit = Literal["week", "weekend", "month", "quarter", "year"]
+CalendarUnit = Literal["week", "weekend", "month", "quarter", "year", "fy"]
 
 RELS = ("last", "this", "next")
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -250,8 +250,8 @@ def _validate(node: Node) -> None:
         _rel(node.rel, "edge.rel")
     elif isinstance(node, Calendar):
         _check(
-            node.unit in ("week", "weekend", "month", "quarter", "year"),
-            "calendar.unit: week, weekend, month, quarter or year.",
+            node.unit in ("week", "weekend", "month", "quarter", "year", "fy"),
+            "calendar.unit: week, weekend, month, quarter, year or fy (April to March).",
         )
         _check(node.rel in RELS, "calendar.rel: last, this or next.")
         _int(node.back, 1, 12, "calendar.back")

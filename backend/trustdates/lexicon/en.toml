@@ -3,6 +3,7 @@ lang = "en"
 stems = false
 
 fillers = ["the", "of", "on", "at", "onward", "date"]
+during = ["from"]
 clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "tonight", "o'clock"]
 
 [number]
@@ -62,11 +63,12 @@ weekend = ["weekend", "weekends", "wknd"]
 month = ["month", "months", "mnth"]
 quarter = ["quarter", "qtr"]
 year = ["year", "years", "yr", "yrs"]
+fy = ["financial year", "fy", "fiscal year", "fin year"]
 
 [rel]
-last = ["last", "previous", "prev", "past"]
-this = ["this", "current"]
-next = ["next", "coming", "upcoming"]
+last = ["last", "previous", "prev", "past", "lst"]
+this = ["this", "current", "ths", "dis"]
+next = ["next", "coming", "upcoming", "nxt"]
 
 [dir]
 past = ["ago", "back", "before"]
@@ -77,12 +79,12 @@ start = ["start", "beginning", "begin", "first day"]
 end = ["end", "last day"]
 
 [connector]
-range = ["to", "and", "-", "through", "thru", "from"]
+range = ["to", "and", "-", "through", "thru", "from", "till", "until", "upto", "up to"]
 since = ["since", "from", "onwards", "after", "starting", "beginning from"]
 until = ["till", "until", "upto", "up to", "before"]
 
 [[phrase]]
-say = ["today", "now"]
+say = ["today", "now", "tday", "tdy", "todays"]
 mean = [{number = 0, unit = "day"}]
 
 [[phrase]]
@@ -122,7 +124,7 @@ mean = [{rel = "last"}, {rel = "last", number = 1}]
 # "So far": a stretch in progress already stops at today, so these may add
 # nothing ("this year so far"), or close a range ("1 nov till date").
 [[phrase]]
-say = ["till date", "till now", "to date", "until now", "up to now", "so far", "till today"]
+say = ["till date", "till now", "to date", "until now", "up to now", "so far"]
 mean = [{connector = "since"}, {}]
 
 [[phrase]]
