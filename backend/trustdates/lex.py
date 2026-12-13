@@ -157,6 +157,8 @@ def _lexicon() -> _Lexicon:
             add(say, {"daymark": True}, stem, endings)
         for say in data.get("every", []):
             add(say, {"every": True}, False)
+        for say in data.get("vague", []):
+            add(say, {"vague": True}, False)  # a date only the user can pin down
         for category, key_type in (
             ("number", int),
             ("weekday", int),

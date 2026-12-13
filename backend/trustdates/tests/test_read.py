@@ -444,5 +444,5 @@ def test_a_start_whose_day_has_gone_this_year_is_asked_about() -> None:
 
 
 def test_a_vague_day_counts_as_left_out() -> None:
-    assert read.left_out("spent 200 the other day", []) == ["day"]
+    assert read.left_out("spent 200 the other day", []) == ["the other day"]
     assert read.left_out("auto 100 every day", []) == []

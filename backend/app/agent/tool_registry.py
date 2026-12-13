@@ -572,8 +572,15 @@ def _words(value: Any) -> tuple[str, ...]:
     return tuple(w for p in parts if isinstance(p, str) for w in lex.words(p))
 
 
+# Date arguments: the model may move the user's words between them.
+_DATE_FIELDS = frozenset(
+    {"occurred_at", "spread_from", "start_date", "start_month", "pay_by", "period", "month"}
+)
+
+
 def _rest(item: dict[str, Any], field: str) -> str:
-    rest = {k: v for k, v in item.items() if k not in (field, "description")}
+    """What identifies a draft item apart from its dates and description."""
+    rest = {k: v for k, v in item.items() if k not in (field, "description", *_DATE_FIELDS)}
     return json.dumps(rest, sort_keys=True, default=str)
 
 
@@ -616,14 +623,19 @@ def _refusals(exc: ValidationError, args: dict[str, Any], refused: list[Any]) ->
     return out
 
 
-def _dropped(args: dict[str, Any], refused: set[Refusal], lines: list[str]) -> Refusal | None:
-    """A refusal whose draft item is back without its date. Let go only
-    when the date was made up: its words are in none of the user's lines,
-    and their latest line has no date words at all."""
+def _dropped(
+    args: dict[str, Any], refused: set[Refusal], lines: list[str], carried: Iterable[str]
+) -> Refusal | None:
+    """A refusal whose draft item is back without its date. Let go when
+    this call carries its words in another field (a month moved from the
+    day bought to the month a spread starts), or when the date was made
+    up: its words are in none of the user's lines, and their latest line
+    has no date words at all."""
+    here = {w for said in carried for w in lex.words(said)}
     for _, item in _items(args):
         for refusal in refused:
             field, rest, words = refusal
-            if item.get(field) or _rest(item, field) != rest:
+            if item.get(field) or _rest(item, field) != rest or set(words) <= here:
                 continue
             theirs = any(set(words) <= set(lex.words(line)) for line in lines)
             if theirs or not lines or read.has_dates(lines[-1]):
@@ -712,7 +724,12 @@ async def dispatch(
         return {"ok": False, "error": f"args validation failed: {exc}"}
     texts = [x.text if isinstance(x, Line) else x for x in lines or ()]
     latest = texts[-1] if texts else None
-    if takes_dates and refused is not None and _dropped(args, refused.get(name, set()), texts):
+    accepted = dates_said.get("accepted", [])
+    if (
+        takes_dates
+        and refused is not None
+        and _dropped(args, refused.get(name, set()), texts, accepted)
+    ):
         return {
             "ok": False,
             "error": (

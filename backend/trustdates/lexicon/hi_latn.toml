@@ -8,6 +8,7 @@ daymark = ["tareekh", "tarikh", "tarik", "tareek"]
 # Ordinary words that are also date words: left out of a date when they
 # can't join it ("I may", "ye kal wala").
 ordinary = ["ye", "yeh", "do", "is", "aane"]
+vague = ["kuch din pehle", "kuch din pahle", "kuch din pehele", "haal hi mein", "haal mein"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["har", "pratyek"]
 # A number right before these is an hour ("9 baje"), not a day.
