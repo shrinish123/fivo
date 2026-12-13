@@ -26,6 +26,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 
 from trustdates import ir, lex
 
@@ -121,15 +122,21 @@ def _amount(token: lex.Token, beside: lex.Token) -> bool:
         {k for k, _ in r} <= {"number", "year"} for r in token.readings
     ):
         return False
-    if any(k == "year" for r in token.readings for k, _ in r) and any(
-        "month" in {k for k, _ in r} for r in beside.readings
-    ):
-        return False  # "november 2019": the date's own year
+    years = [v for r in token.readings for k, v in r if k == "year"]
+    if years and any("month" in {k for k, _ in r} for r in beside.readings):
+        # "november 2019": the date's own year. "5 nov 2000" for a bill is
+        # more likely an amount: a year that far off is not taken as one.
+        return not any(abs(int(y) - date.today().year) <= 10 for y in years)
     numbers = [v for r in token.readings for k, v in r if k == "number"]
     if numbers and all(isinstance(n, int) and n > 31 for n in numbers):
         return True
-    takes_a_number = {"unit", "month", "weekday"}
-    return not any({k for k, _ in r} & takes_a_number for r in beside.readings)
+    # Only a month, or a unit without its own number, takes one: "15 nov",
+    # "3 days". "Yesterday" and "kal" carry theirs, so "chai 20 yesterday"
+    # is an amount beside a date.
+    return not any(
+        ({k for k, _ in r} & {"unit", "month"}) and "number" not in {k for k, _ in r}
+        for r in beside.readings
+    )
 
 
 # Structures that are a whole stretch or a named day: "from" before them
@@ -206,6 +213,12 @@ def check(said: str, node: ir.Node, messages: Sequence[str], *, start: bool = Fa
         beside = edge if n == start_i else toks[n - step]
         if _amount(near, beside):
             continue  # "paid 500 yesterday": the 500 is the amount
+        if near.text in lex.listed("ordinary"):
+            continue  # "what is last month's total": "is" is Hinglish only
+        if step > 0 and near.text in lex.listed("leads") and not _beyond(toks, n + step, step):
+            continue  # "yesterday after work": "after" leads into what follows
+        if step < 0 and near.text in lex.listed("trails"):
+            continue  # "went back last week": "back" trails what comes before
         if start and _opens(near):
             continue  # "starting this sunday": the start of the thing, said apart
         if near.text in lex.during_words() and isinstance(node, _STRETCH):

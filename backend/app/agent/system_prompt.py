@@ -131,7 +131,8 @@ or a year: code does, from these two.
   - year: {"type":"year","year":2019}
   - rolling: a count of units up to today. {"type":"rolling","count":10,"unit":"week"}
   - range {"type":"range","start":P,"end":P}; since {"type":"since","start":P};
-    until {"type":"until","end":P}. P is any of offset, weekday, date, edge,
+    until {"type":"until","end":P}, with "before":true when the user said "before"
+    (the point itself left out). P is any of offset, weekday, date, edge,
     calendar, month, year.
 The tool result says what each date meant, with its weekday: write your reply from
 that. If a date is refused, fix the structure to match the words, or ask the user.

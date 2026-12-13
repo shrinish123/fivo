@@ -75,6 +75,7 @@ class _Entry:
     words: tuple[str, ...]
     readings: list[Reading] = field(default_factory=list)
     stem: bool = False  # may match the start of a longer word ("महिन्यात" by "महिन")
+    endings: set[str] = field(default_factory=set)  # what may follow it in one word
 
 
 # Chat shorthand that the word splitter would cut in two ("2day" is not
@@ -110,12 +111,16 @@ def _lexicon() -> tuple[
     fillers: set[str] = set()
     clocks: set[str] = set()
 
-    def add(say: str, reading: dict[str, Any], stem: bool) -> None:
+    def add(
+        say: str, reading: dict[str, Any], stem: bool, endings: frozenset[str] = frozenset()
+    ) -> None:
         words = tuple(w for w, _, _ in _split(normalise(say)))
         if not words:
             return
         entry = phrases.setdefault(words, _Entry(words))
-        entry.stem = entry.stem or (stem and len(words) == 1 and len(words[0]) >= 3)
+        if stem and len(words) == 1 and len(words[0]) >= 3:
+            entry.stem = True
+            entry.endings |= endings
         value = frozenset(reading.items())
         if value not in entry.readings:
             entry.readings.append(value)
@@ -123,6 +128,11 @@ def _lexicon() -> tuple[
     for path in sorted(_DIR.glob("*.toml")):
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         stem = bool(data.get("stems", False))
+        # A stem matches a longer word only when the rest is one of these
+        # (a case ending, a postposition): "दिनों" by "दिन", never "दिनेश".
+        endings = frozenset(
+            normalise(w) for w in [*data.get("endings", []), *data.get("fillers", [])]
+        )
         fillers.update(normalise(w) for w in data.get("fillers", []))
         clocks.update(normalise(w) for w in data.get("clock", []))
         for category, key_type in (
@@ -137,11 +147,11 @@ def _lexicon() -> tuple[
         ):
             for value, words in data.get(category, {}).items():
                 for say in words:
-                    add(say, {category: key_type(value)}, stem)
+                    add(say, {category: key_type(value)}, stem, endings)
         for item in data.get("phrase", []):
             for say in item["say"]:
                 for reading in item["mean"]:
-                    add(say, reading, stem)
+                    add(say, reading, stem, endings)
     stems = [e for e in phrases.values() if e.stem]
     stems.sort(key=lambda e: -len(e.words[0]))
     return phrases, stems, frozenset(fillers), frozenset(clocks)
@@ -240,6 +250,13 @@ def _one(
         if word.startswith(entry.words[0]):
             readings = tuple(entry.readings)
             tail = word[len(entry.words[0]) :]
+            fused = any(
+                tail.endswith(k[0]) and any(("connector", "since") in r for r in e.readings)
+                for k, e in phrases.items()
+                if len(k) == 1 and len(k[0]) >= 4
+            )
+            if tail not in entry.endings and not fused:
+                continue
             rest = phrases.get((tail,)) or next(
                 (
                     e

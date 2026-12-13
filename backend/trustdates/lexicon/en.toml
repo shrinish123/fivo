@@ -5,6 +5,13 @@ stems = false
 fillers = ["the", "of", "on", "at", "onward", "date"]
 during = ["from"]
 back = ["since"]
+# Next to a span, these join it only from the side they belong on: "after
+# work" is not part of "yesterday", "went back" is not part of "last week".
+leads = ["from", "since", "till", "until", "upto", "up to", "to", "after", "starting", "through", "thru", "and"]
+trails = ["ago", "back", "onwards", "later", "hence"]
+# Words that are date words in another language's list and ordinary here
+# ("is" is Hinglish for "this"): they never join a span from outside it.
+ordinary = ["is", "do", "me", "a"]
 ambiguous = ["may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec", "start", "end"]
 clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "tonight", "o'clock"]
 
@@ -83,7 +90,8 @@ end = ["end", "last day"]
 [connector]
 range = ["to", "and", "-", "through", "thru", "from", "till", "until", "upto", "up to"]
 since = ["since", "from", "onwards", "after", "starting", "beginning from"]
-until = ["till", "until", "upto", "up to", "before"]
+until = ["till", "until", "upto", "up to"]
+before = ["before"]
 
 [[phrase]]
 say = ["today", "now", "tday", "tdy", "todays"]

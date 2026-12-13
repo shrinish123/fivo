@@ -116,9 +116,13 @@ def mutants(node: ir.Node) -> Iterator[tuple[str, ir.Node]]:
     if isinstance(node, (ir.Range, ir.Since, ir.Until)):
         for f in fields(node):
             inner = getattr(node, f.name)
+            if not isinstance(inner, ir._POINTS):
+                continue
             for what, m in mutants(inner):
                 if isinstance(m, ir._POINTS):
                     yield f"{f.name}.{what}", replace(cast(Any, node), **{f.name: m})
+        if isinstance(node, ir.Until):
+            yield "before flipped", ir.Until(node.end, before=not node.before)
         if isinstance(node, ir.Range):
             yield "since instead of range", ir.Since(node.start)
             yield "until instead of range", ir.Until(node.end)

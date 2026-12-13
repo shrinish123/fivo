@@ -225,6 +225,7 @@ async def _work_out(
     now = time.monotonic()
     for call_id in [k for k, v in _known.items() if now - v.at > KEPT_FOR_S]:
         del _known[call_id]
+        _offered.discard(call_id)
     # The fingerprint first: a change made while the rest is read is then
     # caught on the next turn, not missed.
     fingerprint = await _fingerprint(session, call, user)
@@ -235,14 +236,29 @@ async def _work_out(
     return known
 
 
+# "Yesterday" in each call language, as the agent may pass it.
+_YESTERDAY = {
+    "hi": ["kal", "कल"],
+    "mr": ["काल"],
+    "ta": ["நேற்று", "நேத்து"],
+    "bn": ["গতকাল", "কাল"],
+    "te": ["నిన్న"],
+}
+# Calls that offered yesterday's spends: the offer stands for the whole
+# call, though "Yesterday has nothing logged" goes once the first is saved.
+_offered: set[uuid.UUID] = set()
+
+
 def offered_dates(call: VoiceCall) -> list[str]:
     """Date words the call's own brief puts to the user, written by code:
     when it offers to add yesterday's spends, the user's "haan, auto 100"
     is about yesterday although they never said the word."""
     known = _known.get(call.id)
     if known is not None and "Yesterday has nothing logged" in known.today_context:
-        return ["yesterday"]
-    return []
+        _offered.add(call.id)
+    if call.id not in _offered:
+        return []
+    return ["yesterday", *_YESTERDAY.get(getattr(call, "language", "en") or "en", [])]
 
 
 async def remember(session: AsyncSession, call: VoiceCall, user: User, summary: str) -> None:

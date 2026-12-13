@@ -21,12 +21,14 @@ from typing import Any, Literal, cast
 
 from trustdates import ir
 
-Policy = Literal["lookup", "past", "coming", "period", "spread"]
+Policy = Literal["lookup", "past", "coming", "period", "due", "spread"]
 LOOKUP: Policy = "lookup"
 PAST: Policy = "past"
 COMING: Policy = "coming"
 # Where a stretch starts (a budget): "from this month" is its first day.
 PERIOD: Policy = "period"
+# A deadline ("pay by"): a stretch means its last day, "this month" the 31st.
+DUE: Policy = "due"
 SPREAD: Policy = "spread"
 
 # A lookup may not run this far past today: "january to december", asked on
@@ -324,7 +326,9 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
         elif isinstance(node, ir.Since):
             start, end = _point(node.start, today, "back", today)[0], today
         elif isinstance(node, ir.Until):
-            return Span(None, min(_point(node.end, today, "back", today)[1], today))
+            first, last = _point(node.end, today, "back", today)
+            end = first - timedelta(days=1) if node.before else last
+            return Span(None, min(end, today))
         else:
             start, end = _point(node, today, "back", today)
             if isinstance(node, (ir.Calendar, ir.Month, ir.Year)) and start <= today <= end:
@@ -344,7 +348,7 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             return MonthOf(_month_start(_point(node, today, "back", anchor)[0]))
         raise _UnclearError("a spread starts in a month: ask which month.")
 
-    if policy in (COMING, PERIOD) and isinstance(node, ir.Since):
+    if policy in (COMING, PERIOD, DUE) and isinstance(node, ir.Since):
         # "Since the 1st": a start already behind, said as such.
         start = _point(node.start, today, "back", anchor)[0]
         if start < _add_months(_month_start(today), -1):
@@ -355,6 +359,11 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
         return Day(min(start, today))
     if not isinstance(node, (ir.Offset, ir.Weekday, ir.Date, ir.Edge, ir.Calendar, ir.Month)):
         raise _UnclearError("this needs one day: ask which day.")
+    if policy == DUE and isinstance(node, (ir.Calendar, ir.Month)):
+        first, last = _point(node, today, "forward", anchor)
+        if last < today:
+            raise _UnclearError("that has already gone.")
+        return Day(last)
     if policy == PERIOD and (
         isinstance(node, (ir.Calendar, ir.Month))
         or (isinstance(node, ir.Edge) and node.edge == "start")
@@ -369,7 +378,7 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
     start, _ = _point(node, today, way, anchor)
     if policy == PAST and start > today:
         raise _UnclearError("that hasn't happened yet.")
-    if policy in (COMING, PERIOD) and start < today:
+    if policy in (COMING, PERIOD, DUE) and start < today:
         if isinstance(node, (ir.Calendar, ir.Month)) and _month_start(today) <= start:
             start = today  # "from this month": from now
         else:

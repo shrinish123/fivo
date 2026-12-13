@@ -125,9 +125,11 @@ class Since:
 
 @dataclass(frozen=True)
 class Until:
-    """Everything up to a point: "till 5 nov", "before november"."""
+    """Everything up to a point: "till 5 nov" (5 Nov included), or with
+    ``before``, "before november" (November left out)."""
 
     end: Point
+    before: bool = False
 
 
 Node = Point | Range | Since | Until | Rolling
@@ -331,5 +333,5 @@ def facts(node: Node) -> frozenset[Fact]:
     elif isinstance(node, Since):
         out |= facts(node.start) | {("connector", "since")}
     elif isinstance(node, Until):
-        out |= facts(node.end) | {("connector", "until")}
+        out |= facts(node.end) | {("connector", "before" if node.before else "until")}
     return frozenset(out)

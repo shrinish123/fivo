@@ -137,8 +137,12 @@ def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
         if value is None or not _from_model(info):
             return value
         said, node = _checked(value, info, start=starts)
-        if starts and not isinstance(node, ir.Since) and _points_back(said):
-            node = ir.Since(start=cast(ir.Point, node))  # "since the 1st": a start already behind
+        if starts and isinstance(node, ir.Since) != _points_back(said):
+            # Only "since" points a start back ("since the 1st"); "from the
+            # 20th" or "starting next month" looks forward.
+            node = (
+                node.start if isinstance(node, ir.Since) else ir.Since(start=cast(ir.Point, node))
+            )
         result = _resolved(said, node, info, policy)
         assert isinstance(result, resolve.Day)
         _note(info, said, spoken(result.day))
@@ -151,7 +155,9 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     if value is None or not _from_model(info):
         return value
     said, node = _checked(value, info, start=True)
-    result = _resolved(said, node, info, resolve.COMING)
+    if isinstance(node, ir.Since):
+        node = node.start  # "pay by": a deadline, never behind
+    result = _resolved(said, node, info, resolve.DUE)
     assert isinstance(result, resolve.Day)
     _note(info, said, spoken(result.day))
     return result.day.isoformat()
