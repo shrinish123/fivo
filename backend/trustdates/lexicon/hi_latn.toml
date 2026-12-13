@@ -1,0 +1,132 @@
+# Hinglish: Hindi written in Latin letters. Spellings vary; common ones listed.
+# NEEDS REVIEW by a fluent speaker.
+lang = "hi_latn"
+stems = false
+
+fillers = ["ka", "ki", "ke", "ko", "mein", "me", "pe", "par", "wala", "wale", "wali", "waala", "waale", "tareekh", "tarikh", "tarik", "tareek"]
+clock = ["baje", "subah", "shaam", "sham", "raat", "dopahar", "dopehar"]
+
+[number]
+1 = ["ek"]
+2 = ["do"]
+3 = ["teen"]
+4 = ["char", "chaar"]
+5 = ["paanch", "panch"]
+6 = ["chhe", "chhah", "che"]
+7 = ["saat"]
+8 = ["aath"]
+9 = ["nau"]
+10 = ["das"]
+11 = ["gyarah", "gyaarah"]
+12 = ["barah", "baarah"]
+13 = ["terah"]
+14 = ["chaudah"]
+15 = ["pandrah", "pandra"]
+16 = ["solah"]
+17 = ["satrah"]
+18 = ["atharah"]
+19 = ["unnis"]
+20 = ["bees"]
+25 = ["pachees", "pachchis"]
+30 = ["tees"]
+
+[weekday]
+0 = ["somvar", "somwar", "somvaar"]
+1 = ["mangalvar", "mangalwar", "mangalvaar"]
+2 = ["budhvar", "budhwar", "budhvaar"]
+3 = ["guruvar", "guruwar", "brihaspativar", "veervar"]
+4 = ["shukravar", "shukrawar", "shukrvar", "shukravaar"]
+5 = ["shanivar", "shaniwar", "shanivaar"]
+6 = ["ravivar", "raviwar", "itvar", "itwar", "itwaar"]
+
+[month]
+1 = ["janvari", "janwari"]
+2 = ["farvari", "farwari"]
+5 = ["mai"]
+6 = ["joon"]
+7 = ["julai"]
+8 = ["agast"]
+9 = ["sitambar"]
+10 = ["aktubar", "aktoobar"]
+11 = ["navambar"]
+12 = ["disambar"]
+
+[unit]
+day = ["din", "dino", "dinon"]
+week = ["hafta", "hafte", "haftey", "hafton", "saptah"]
+month = ["mahina", "mahine", "mahino", "mahinon", "mahiney"]
+year = ["saal", "sal", "varsh"]
+
+[rel]
+last = ["pichla", "pichle", "pichli", "pichhle", "pichhla", "pichhli", "pichley", "picchle"]
+this = ["is", "iss", "ye", "yeh"]
+next = ["agla", "agle", "agli", "agley", "aane"]
+
+[dir]
+past = ["pehle", "pahle", "pehele", "pehley"]
+future = ["baad"]
+
+[edge]
+start = ["shuru", "shuruaat", "shuruat"]
+end = ["aakhri", "akhri", "aakhir", "akhir"]
+
+[connector]
+range = ["se", "tak"]
+since = ["se"]
+until = ["tak"]
+
+[[phrase]]
+say = ["aaj", "aj"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["kal", "kl"]
+mean = [{number = 1, unit = "day", dir = "past"}, {number = 1, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["parso", "parson", "parsoon"]
+mean = [{number = 2, unit = "day", dir = "past"}, {number = 2, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["pichle se pichle", "pichhle se pichhle", "pichla se pichla"]
+mean = [{rel = "last", back = 2}]
+
+[[phrase]]
+say = ["ab tak", "aaj tak", "abhi tak"]
+mean = [{connector = "since"}, {}]
+
+[[phrase]]
+say = ["har din", "har hafte", "har mahine", "har saal", "roz", "har"]
+mean = [{}]
+
+[[phrase]]
+say = ["kal raat"]
+mean = [{number = 1, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["aane wale", "aane wala", "aane waale"]
+mean = [{rel = "next"}]
+
+[[template]]
+say = "{rel} {unit:week,month,year}"
+ir = { type = "calendar", unit = "{unit}", rel = "{rel}" }
+
+[[template]]
+say = "pichle {number:2-30} {unit:day,week,month}"
+ir = { type = "rolling", count = "{number}", unit = "{unit}" }
+
+[[template]]
+say = "{number:2-20} {unit:day,week,month} pehle"
+ir = { type = "offset", count = "{number}", unit = "{unit}", dir = "past" }
+
+[[template]]
+say = "pichle {weekday}"
+ir = { type = "weekday", day = "{weekday}", rel = "last" }
+
+[[template]]
+say = "{weekday} ko"
+ir = { type = "weekday", day = "{weekday}" }
+
+[[template]]
+say = "{number:1-14} se {number2:15-28} {month} tak"
+ir = { type = "range", start = { type = "date", day = "{number}" }, end = { type = "date", day = "{number2}", month = "{month}" } }

@@ -1,0 +1,108 @@
+# Hindi in Devanagari. NEEDS REVIEW by a fluent speaker.
+lang = "hi"
+stems = true
+
+fillers = ["का", "की", "के", "को", "में", "मे", "वाला", "वाले", "वाली", "तारीख", "तारीख़"]
+clock = ["बजे", "सुबह", "शाम", "रात", "दोपहर"]
+
+[number]
+1 = ["एक"]
+2 = ["दो"]
+3 = ["तीन"]
+4 = ["चार"]
+5 = ["पांच", "पाँच"]
+6 = ["छह", "छः"]
+7 = ["सात"]
+8 = ["आठ"]
+9 = ["नौ"]
+10 = ["दस"]
+15 = ["पंद्रह", "पन्द्रह"]
+20 = ["बीस"]
+30 = ["तीस"]
+
+[weekday]
+0 = ["सोमवार"]
+1 = ["मंगलवार"]
+2 = ["बुधवार"]
+3 = ["गुरुवार", "बृहस्पतिवार", "वीरवार"]
+4 = ["शुक्रवार"]
+5 = ["शनिवार"]
+6 = ["रविवार", "इतवार"]
+
+[month]
+1 = ["जनवरी"]
+2 = ["फरवरी", "फ़रवरी"]
+3 = ["मार्च"]
+4 = ["अप्रैल"]
+5 = ["मई"]
+6 = ["जून"]
+7 = ["जुलाई"]
+8 = ["अगस्त"]
+9 = ["सितंबर", "सितम्बर"]
+10 = ["अक्टूबर"]
+11 = ["नवंबर", "नवम्बर"]
+12 = ["दिसंबर", "दिसम्बर"]
+
+[unit]
+day = ["दिन", "दिनों"]
+week = ["हफ्ता", "हफ्ते", "हफ़्ता", "हफ़्ते", "सप्ताह"]
+month = ["महीना", "महीने", "माह"]
+year = ["साल", "वर्ष"]
+
+[rel]
+last = ["पिछला", "पिछले", "पिछली", "बीते"]
+this = ["इस", "यह", "ये"]
+next = ["अगला", "अगले", "अगली"]
+
+[dir]
+past = ["पहले"]
+future = ["बाद"]
+
+[edge]
+start = ["शुरू", "शुरुआत"]
+end = ["आखिरी", "आख़िरी"]
+
+[connector]
+range = ["से", "तक"]
+since = ["से"]
+until = ["तक"]
+
+[[phrase]]
+say = ["आज"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["कल"]
+mean = [{number = 1, unit = "day", dir = "past"}, {number = 1, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["परसों"]
+mean = [{number = 2, unit = "day", dir = "past"}, {number = 2, unit = "day", dir = "future"}]
+
+[[phrase]]
+say = ["पिछले से पिछले"]
+mean = [{rel = "last", back = 2}]
+
+[[phrase]]
+say = ["अब तक", "आज तक"]
+mean = [{connector = "since"}, {}]
+
+[[phrase]]
+say = ["हर", "हर महीने", "हर हफ्ते", "रोज़", "रोज"]
+mean = [{}]
+
+[[template]]
+say = "{rel} {unit:week,month,year}"
+ir = { type = "calendar", unit = "{unit}", rel = "{rel}" }
+
+[[template]]
+say = "पिछले {number:2-30} {unit:day}"
+ir = { type = "rolling", count = "{number}", unit = "{unit}" }
+
+[[template]]
+say = "{number:2-20} {unit:day} पहले"
+ir = { type = "offset", count = "{number}", unit = "{unit}", dir = "past" }
+
+[[template]]
+say = "पिछले {weekday}"
+ir = { type = "weekday", day = "{weekday}", rel = "last" }
