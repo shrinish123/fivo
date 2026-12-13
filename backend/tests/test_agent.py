@@ -3826,3 +3826,107 @@ def test_a_calls_offered_yesterday_stands_only_once_offered() -> None:
 
     assert "yesterday" not in lines("How was today?")
     assert "yesterday" in lines("Yesterday has nothing logged. Anything from yesterday?")
+
+
+# --- third review: pieces of one date, one guard, carried dates --------------
+
+
+@pytest.mark.asyncio
+async def test_a_date_said_in_pieces_is_joined_by_code(auth_client) -> None:
+    lines = ["agle mahine se SIP 3000 har mahine, 10 tareekh ko"]
+    result = await _dispatch_as(
+        auth_client,
+        "propose_create_recurring",
+        {
+            "merchant": "SIP",
+            "amount": 3000,
+            "frequency": "monthly",
+            "start_date": ["agle mahine se", "10 tareekh"],
+        },
+        lines,
+    )
+    assert result.get("ok") is not False, result
+    (used,) = result["dates"]
+    assert used["means"].startswith("Sun 10 Jan 2027"), used
+
+
+@pytest.mark.asyncio
+async def test_a_stretch_said_in_pieces_is_looked_up(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client,
+        "list_transactions",
+        {"period": ["last year", "jan to dec"]},
+        ["last year's total, jan to dec"],
+    )
+    assert result.get("ok") is not False, result
+    assert result["dates"][0]["means"] == "Wed 1 Jan 2025 to Wed 31 Dec 2025"
+
+
+@pytest.mark.asyncio
+async def test_pieces_that_make_no_date_are_refused(auth_client) -> None:
+    result = await _dispatch_as(
+        auth_client,
+        "list_transactions",
+        {"period": ["last week", "5 nov"]},
+        ["last week and 5 nov"],
+    )
+    assert result["ok"] is False and "don't make one date" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_reworded_date_cannot_be_dropped_either(auth_client) -> None:
+    lines = ["parso auto 100"]
+    refused: dict = {}
+    item = {"merchant": "Auto", "amount": 100, "category": "Transport"}
+    first = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "occurred_at": "day before yesterday"}]},
+        lines,
+        refused,
+    )
+    assert first["ok"] is False and "isn't in the user's messages" in first["error"]
+    retry = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [item]}, lines, refused
+    )
+    assert retry["ok"] is False and "refused earlier" in retry["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_call_carries_no_dates(auth_client) -> None:
+    carried: set[str] = set()
+    result = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{"merchant": "Auto", "amount": -5, "occurred_at": "yesterday"}]},
+        ["auto yesterday"],
+        None,
+        carried,
+    )
+    assert result["ok"] is False
+    assert carried == set()
+
+
+def test_a_calls_offer_stands_for_the_whole_call_as_a_word_of_its_own() -> None:
+    from app.agent import core
+    from trustdates.read import Line
+
+    def lines(history: list[dict], offered: str) -> list:
+        turn = core.Turn(
+            user=None,  # type: ignore[arg-type]
+            text="auto 100",
+            history=history,
+            session_id=uuid.uuid4(),
+            said=[Line(offered, past=True)],
+        )
+        return [x.text if isinstance(x, Line) else x for x in core._lines(turn)]
+
+    earlier = [
+        {"role": "assistant", "content": "Yesterday has nothing logged. Anything from yesterday?"},
+        {"role": "user", "content": "haan"},
+        {"role": "assistant", "content": "Okay, what was it?"},
+        {"role": "user", "content": "auto 100"},
+    ]
+    assert "yesterday" in lines(earlier, "yesterday")
+    morning = [{"role": "assistant", "content": "আজ সকালে কী খরচ হল?"}]
+    assert "কাল" not in lines(morning, "কাল")

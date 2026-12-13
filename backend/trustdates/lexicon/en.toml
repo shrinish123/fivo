@@ -11,6 +11,9 @@ dayon = ["on", "dated"]
 # Ordinary words that are also date words: left out of a date when they
 # can't join it ("I may", "ye kal wala").
 ordinary = ["is", "do", "me", "a", "may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec"]
+# Words read through one slip ("yesterdy", "wendesday"): long date words
+# with no English word one slip away ("sunday" is left out: "sundae").
+typo = ["yesterday", "tomorrow", "fortnight", "weekend", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "january", "february", "september", "october", "november", "december", "tonight", "beginning"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["every", "per", "each"]
 # A number right before these is an hour ("9 baje"), not a day.
@@ -107,8 +110,9 @@ end = ["end", "last day"]
 to = ["to", "-", "through", "thru", "till", "until", "upto", "up to", "til"]
 and = ["and"]
 open = ["from", "between"]
-since = ["since", "from", "after", "starting", "starting from", "start from", "beginning from", "w.e.f", "wef", "effective"]
+since = ["since", "from", "starting", "starting from", "start from", "beginning from", "w.e.f", "wef", "effective"]
 since_after = ["onwards", "onward"]
+after = ["after"]
 until = ["till", "until", "upto", "up to", "til", "by"]
 before = ["before"]
 sofar = ["till date", "till now", "to date", "until now", "up to now", "so far"]

@@ -21,15 +21,17 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo, model_validator
 from pydantic.json_schema import SkipJsonSchema, WithJsonSchema
 
-from trustdates import ir, lex, read, resolve
+from trustdates import compose, ir, lex, read, resolve
 
 # Marks a date argument in a tool's schema.
 MARK = "copied exactly from their message"
 PHRASE = (
     "A date as the user's own words, copied exactly from their message in their language "
     'and script ("last friday", "pichle mahine", "5 to 10 nov"); never a date you '
-    "worked out."
+    "worked out. When they said one date in pieces, pass each piece's words in a list "
+    '(["next month se", "10 tareekh"], ["last year", "jan to dec"]).'
 )
+_MAX_PIECES = 3
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +49,7 @@ def context(now: datetime, said: Iterable[str | read.Line] | None) -> dict[str, 
         "lines": None if said is None else list(said),
         "resolved": [],
         "saids": [],  # the user's words passed for each date argument
-        "refused_saids": [],  # of those, the user's own words that were refused
+        "refused": [],  # date arguments refused, as passed
     }
 
 
@@ -75,7 +77,7 @@ def _today(info: ValidationInfo) -> date:
 def _note(info: ValidationInfo, said: str, means: str) -> None:
     """Record what a date argument meant, once its field has accepted it."""
     ctx = _ctx(info)
-    ctx.setdefault("accepted", []).append(said)
+    ctx.setdefault("accepted", []).extend(ctx.get("pieces") or [said])
     if "resolved" in ctx:
         ctx["resolved"].append({"said": said, "means": means})
 
@@ -101,10 +103,25 @@ def _describe(result: resolve.Result) -> str:
 
 
 def _refuse(info: ValidationInfo, said: str, reason: str) -> ValueError:
-    """A refusal of words found in the user's lines: dropping the date is no
-    fix, so the dispatcher blocks the same item coming back without it."""
-    _ctx(info).setdefault("refused_saids", []).append(said)
+    """A refused date argument. The dispatcher then blocks the same draft
+    item coming back without it this turn: a draft with no date is dated
+    today, so dropping a date is never the fix for one refused."""
+    ctx = _ctx(info)
+    ctx.setdefault("refused", []).append(ctx.get("raw"))
     return ValueError(reason)
+
+
+def _pieces(value: Any) -> list[str] | None:
+    """The user's words passed for one date: a phrase, or its pieces."""
+    if isinstance(value, str):
+        return [value] if value.strip() else None
+    if (
+        isinstance(value, list)
+        and 1 <= len(value) <= _MAX_PIECES
+        and all(isinstance(v, str) and v.strip() for v in value)
+    ):
+        return list(dict.fromkeys(value))
+    return None
 
 
 def _checked(
@@ -112,30 +129,44 @@ def _checked(
 ) -> tuple[str, tuple[ir.Node, ...]]:
     """The user's words for a date and what they read as. ``draft``: the
     field dates something with an amount, so a number that may be the
-    amount instead is asked about, not taken as the day."""
+    amount instead is asked about, not taken as the day. Pieces of one date
+    are read one by one and joined by code (``trustdates.compose``)."""
     ctx = _ctx(info)
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"Pass the date as the user's words. {PHRASE}")
-    ctx.setdefault("saids", []).append(value)
-    found = read.find(value, ctx["lines"], _today(info))
-    if isinstance(found, read.Refused):
-        if found.theirs:
-            ctx.setdefault("refused_saids", []).append(value)
-        raise ValueError(found.reason)
-    if not found.nodes:
-        raise _refuse(info, value, f"'{value}': ask the user which day they mean.")
-    if draft and found.alone:
-        raise _refuse(
-            info, value, f"'{value}' may not be a date here. Ask the user which day they mean."
-        )
-    if draft and found.amount is not None and _same_number(amount, found.amount):
+    ctx["raw"], ctx["pieces"] = value, None
+    pieces = _pieces(value)
+    if pieces is None:
+        raise _refuse(info, str(value), f"Pass the date as the user's words. {PHRASE}")
+    said = " + ".join(f"'{p}'" for p in pieces) if len(pieces) > 1 else pieces[0]
+    ctx.setdefault("saids", []).extend(pieces)
+    readings: list[tuple[ir.Node, ...]] = []
+    for piece in pieces:
+        found = read.find(piece, ctx["lines"], _today(info))
+        if isinstance(found, read.Refused):
+            raise _refuse(info, said, found.reason)
+        if not found.nodes:
+            raise _refuse(info, said, f"'{piece}': ask the user which day they mean.")
+        if draft and found.alone:
+            raise _refuse(
+                info, said, f"'{piece}' may not be a date here. Ask the user which day they mean."
+            )
+        if draft and found.amount is not None and _same_number(amount, found.amount):
+            raise _refuse(
+                info,
+                said,
+                f"In '{piece}', {found.amount} may be the date or the amount, and the message "
+                "has no other number. Ask the user which they mean.",
+            )
+        readings.append(found.nodes)
+    nodes = readings[0] if len(readings) == 1 else tuple(compose.compose(readings))
+    if not nodes:
         raise _refuse(
             info,
-            value,
-            f"In '{value}', {found.amount} may be the date or the amount, and the message has "
-            "no other number. Ask the user which they mean.",
+            said,
+            f"{said} don't make one date together. Pass one phrase, or ask the user which day "
+            "they mean.",
         )
-    return value, found.nodes
+    ctx["pieces"] = pieces
+    return said, nodes
 
 
 def _same_number(amount: Any, number: str) -> bool:
@@ -179,13 +210,16 @@ def _points_back(said: str) -> bool:
 
 
 def _spread_start(node: ir.Node) -> ir.Node:
-    """A spread starts in the month said: "agle mahine se", "from march"."""
-    return node.start if isinstance(node, ir.Since) else node
+    """A spread starts in the month said: "agle mahine se", "from march".
+    "After march" stays as said, and is asked about."""
+    return node.start if isinstance(node, ir.Since) and not node.after else node
 
 
 def _as_start(said: str, node: ir.Node) -> ir.Node:
     """For a field where something starts, only "since" points back ("since
     the 1st"); "from the 20th" or "starting next month" looks forward."""
+    if isinstance(node, ir.Since) and node.after:
+        return node  # "after the 20th": from the 21st
     if isinstance(node, ir.Since) != _points_back(said):
         if isinstance(node, ir.Since):
             return node.start
@@ -226,6 +260,9 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     asks: list[str] = []
     for node in nodes:
         before = isinstance(node, ir.Until) and node.before
+        if isinstance(node, ir.Since) and node.after:
+            asks.append("a promise is by a day, not after one.")
+            continue
         if isinstance(node, ir.Since):
             node = node.start  # "pay by": a deadline, never behind
         elif isinstance(node, ir.Until):
@@ -282,7 +319,12 @@ def _month_of(node: ir.Node, today: date) -> date:
     return result.start
 
 
-_PHRASE_SCHEMA = {"anyOf": [{"type": "string"}, {"type": "null"}], "description": PHRASE}
+_PHRASE_SCHEMA = {
+    "type": ["string", "array", "null"],
+    "items": {"type": "string"},
+    "maxItems": _MAX_PIECES,
+    "description": PHRASE,
+}
 _AS_PHRASE = WithJsonSchema(_PHRASE_SCHEMA)
 
 

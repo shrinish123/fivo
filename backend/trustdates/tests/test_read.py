@@ -219,10 +219,11 @@ def test_words_that_are_not_one_whole_date_are_refused(message: str, said: str, 
     assert why in refused(said, message).reason
 
 
-def test_a_refusal_says_whether_the_words_were_the_users() -> None:
-    assert refused("last friday", "auto 100").theirs is False  # made up: may be dropped
-    assert refused("dec", "decided to add 300 lunch").theirs is False  # not a word of theirs
-    assert refused("pichle mahine", "pichle mahine ke aakhri hafte").theirs is True
+def test_a_message_with_no_date_words_has_no_date_to_lose() -> None:
+    assert not read.has_dates("auto 100")
+    assert not read.has_dates("decided to add 300 lunch")
+    assert read.has_dates("pichle mahine ke aakhri hafte")
+    assert read.has_dates("spent 200 the other day")  # unread, but a date word
 
 
 def test_a_relative_date_from_an_earlier_day_is_asked_about() -> None:
@@ -356,3 +357,92 @@ def test_reading_costs_time_in_the_message_not_the_word_lists() -> None:
     assert per < 0.01, f"{per * 1000:.2f} ms per message"
     # Stem lookups go by first letters, not through every stem.
     assert max(len(g) for g in lex._lexicon().stems.values()) < 40
+
+
+# --- third review: pieces, "after", tighter reading -----------------------------
+
+
+def test_pieces_of_one_date_are_joined_by_fixed_rules() -> None:
+    from trustdates import compose
+
+    start = nodes("agle mahine se", "agle mahine se SIP, 10 tareekh ko")
+    day = nodes("10 tareekh", "agle mahine se SIP, 10 tareekh ko")
+    assert compose.compose([start, day]) == [ir.Since(ir.Date(10, month_rel="next"))]
+    year = nodes("last year", "last year's total, jan to dec")
+    months = nodes("jan to dec", "last year's total, jan to dec")
+    assert compose.compose([year, months]) == [
+        ir.Range(ir.Month(1, year_rel="last"), ir.Month(12, year_rel="last"))
+    ]
+    assert compose.compose([[ir.Calendar("week", "last")], [ir.Weekday(4)]]) == [
+        ir.Weekday(4, week="last")
+    ]
+    assert compose.compose([[ir.Month(6)], [ir.Date(5)]]) == [ir.Date(5, 6)]
+    # Pieces no rule joins make no date.
+    assert compose.compose([[ir.Calendar("week", "last")], [ir.Date(5)]]) == []
+    assert compose.compose([[ir.Since(ir.Month(6))], [ir.Since(ir.Date(5))]]) == []
+
+
+def test_after_a_day_starts_the_day_after_it() -> None:
+    (node,) = nodes("after the 10th", "spends after the 10th")
+    assert node == ir.Since(ir.Date(10), after=True)
+    assert resolve.resolve(node, T, resolve.LOOKUP) == resolve.Span(date(2026, 12, 11), T)
+    assert resolve.resolve(node, date(2026, 12, 5), resolve.COMING) == resolve.Day(
+        date(2026, 12, 11)
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["1/2 kg rice 60", "3/4 of it was food", "bought the sun hat", "at the march rally"],
+)
+def test_words_that_only_look_like_dates_are_not_read(message: str) -> None:
+    assert read.read(message).phrases == ()
+
+
+def test_a_short_ordinary_word_after_on_is_still_a_date() -> None:
+    assert [p.text for p in read.read("paid on sat").phrases] == ["sat"]
+
+
+def test_a_phrase_does_not_cross_a_comma_but_a_year_may_follow_one() -> None:
+    assert [p.text for p in read.read("last week, of which 200 was food").phrases] == ["last week"]
+    (node,) = nodes("nov 5, 2025", "paid on nov 5, 2025")
+    assert node == ir.Date(5, 11, year=2025)
+
+
+def test_typos_are_read_only_for_listed_words() -> None:
+    assert lex.tokens("yesterdy")[0].kind == "date"
+    for word in ("person", "manual", "machine", "sundae"):
+        assert lex.tokens(word)[0].kind == "unknown", word
+
+
+def test_the_latest_line_with_the_words_decides() -> None:
+    # "kal" is unclear in the latest line; the older one is about something else.
+    assert isinstance(read.find("kal", ["kal auto 100", "kal 15 nov"], T), read.Refused)
+
+
+def test_a_named_day_said_earlier_is_asked_about_only_if_its_year_moves() -> None:
+    gone = read.Line("rent from 10 dec", day=date(2026, 12, 3))  # coming then, gone now
+    assert isinstance(read.find("10 dec", [gone], T), read.Refused)
+    same = read.Line("auto 100 on 5 dec", day=date(2026, 12, 10))
+    assert isinstance(read.find("5 dec", [same], T), read.Found)
+
+
+def test_a_bare_day_before_its_borrowed_month_runs_from_the_month_before() -> None:
+    (node,) = nodes("28 to 3 nov", "spent 28 to 3 nov")
+    assert resolve.resolve(node, T, resolve.LOOKUP) == resolve.Span(
+        date(2026, 10, 28), date(2026, 11, 3)
+    )
+
+
+def test_a_piece_of_a_month_needs_the_month_just_before_or_after() -> None:
+    assert read._piece("w1", ir.Calendar("month", "last", 2)) is None
+
+
+def test_a_start_whose_day_has_gone_this_year_is_asked_about() -> None:
+    assert isinstance(resolve.resolve(ir.Date(5, 11), T, resolve.COMING), resolve.Ask)
+    assert resolve.resolve(ir.Date(5, 1), T, resolve.COMING) == resolve.Day(date(2027, 1, 5))
+
+
+def test_a_vague_day_counts_as_left_out() -> None:
+    assert read.left_out("spent 200 the other day", []) == ["day"]
+    assert read.left_out("auto 100 every day", []) == []
