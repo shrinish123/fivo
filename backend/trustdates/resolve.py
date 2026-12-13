@@ -337,7 +337,14 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
         elif isinstance(node, ir.Until):
             first, last = _point(node.end, today, "back", today)
             end = first - timedelta(days=1) if node.before else last
-            return Span(None, min(end, today))
+            # "Till the 10th": the month up to it; "till friday": the week.
+            # Up to a whole stretch ("before november") has no start.
+            begin: date | None = None
+            if isinstance(node.end, ir.Date) and not node.before:
+                begin = _month_start(first)
+            elif isinstance(node.end, ir.Weekday) and not node.before:
+                begin = first - timedelta(days=first.weekday())
+            return Span(begin, min(end, today))
         else:
             start, end = _point(node, today, "back", today)
             if isinstance(node, (ir.Calendar, ir.Month, ir.Year)) and start <= today <= end:

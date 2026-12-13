@@ -5,6 +5,8 @@ endings = ["కు", "ను", "నుండి", "నుంచి", "వరక�
 
 fillers = ["న", "లో", "కి", "తేదీ", "తేదీన", "వ", "వది"]
 daymark = ["తేదీ", "తేదీన", "వ", "వది"]
+# "Every": how often, never when ("every month", "har hafte").
+every = ["ప్రతి"]
 clock = ["గంటలకు", "గంటకు", "ఉదయం", "సాయంత్రం", "రాత్రి", "మధ్యాహ్నం"]
 
 [number]
@@ -69,15 +71,15 @@ say = ["ఈరోజు", "ఇవాళ", "నేడు", "ఈ రోజు"]
 mean = [{number = 0, unit = "day"}]
 
 [[phrase]]
-say = ["నిన్న"]
+say = ["నిన్న", "నిన్నటి"]
 mean = [{number = 1, unit = "day", dir = "past"}]
 
 [[phrase]]
-say = ["మొన్న"]
+say = ["మొన్న", "మొన్నటి"]
 mean = [{number = 2, unit = "day", dir = "past"}]
 
 [[phrase]]
-say = ["రేపు"]
+say = ["రేపు", "రేపటి"]
 mean = [{number = 1, unit = "day", dir = "future"}]
 
 [[template]]

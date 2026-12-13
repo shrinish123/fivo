@@ -9,6 +9,8 @@ daymark = ["date"]
 # Ordinary words that are also date words: left out of a date when they
 # can't join it ("I may", "ye kal wala").
 ordinary = ["is", "do", "me", "a", "may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec"]
+# "Every": how often, never when ("every month", "har hafte").
+every = ["every", "per", "each"]
 clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "o'clock"]
 
 [number]
@@ -62,6 +64,8 @@ clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "
 12 = ["december", "dec"]
 
 [unit]
+minute = ["min", "mins", "minute", "minutes"]
+hour = ["hour", "hours", "hr", "hrs"]
 day = ["day", "days"]
 week = ["week", "weeks", "wk", "wks"]
 weekend = ["weekend", "weekends", "wknd"]
@@ -140,6 +144,31 @@ mean = [{number = 1, unit = "day", dir = "past"}]
 [[phrase]]
 say = ["every day", "every week", "every month", "every year", "daily", "weekly", "monthly", "yearly", "every"]
 mean = [{}]
+
+# Parts of a month: "first week of november", "second half of last month".
+[[phrase]]
+say = ["first week"]
+mean = [{part = "w1"}]
+
+[[phrase]]
+say = ["second week"]
+mean = [{part = "w2"}]
+
+[[phrase]]
+say = ["third week"]
+mean = [{part = "w3"}]
+
+[[phrase]]
+say = ["fourth week"]
+mean = [{part = "w4"}]
+
+[[phrase]]
+say = ["first half"]
+mean = [{part = "h1"}]
+
+[[phrase]]
+say = ["second half"]
+mean = [{part = "h2"}]
 
 [[phrase]]
 say = ["this coming"]

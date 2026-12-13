@@ -66,7 +66,7 @@ class Edge:
     or of a named month: "end of november" (``month``)."""
 
     edge: Literal["start", "end"]
-    unit: Literal["week", "month", "year"]
+    unit: Literal["week", "month", "quarter", "year", "fy"]
     rel: Rel | None = None
     month: int | None = None
 
@@ -249,7 +249,10 @@ def _validate(node: Node) -> None:
         _check(not (node.year and node.year_rel), "date: give year or year_rel, not both.")
     elif isinstance(node, Edge):
         _check(node.edge in ("start", "end"), "edge.edge: start or end.")
-        _check(node.unit in ("week", "month", "year"), "edge.unit: week, month or year.")
+        _check(
+            node.unit in ("week", "month", "quarter", "year", "fy"),
+            "edge.unit: week, month, quarter, year or fy.",
+        )
         _rel(node.rel, "edge.rel")
         if node.month is not None:
             _int(node.month, 1, 12, "edge.month")

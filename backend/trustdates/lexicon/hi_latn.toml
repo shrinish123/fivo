@@ -8,6 +8,8 @@ daymark = ["tareekh", "tarikh", "tarik", "tareek"]
 # Ordinary words that are also date words: left out of a date when they
 # can't join it ("I may", "ye kal wala").
 ordinary = ["ye", "yeh", "do", "is", "aane"]
+# "Every": how often, never when ("every month", "har hafte").
+every = ["har", "pratyek"]
 clock = ["baje", "subah", "shaam", "sham", "raat", "dopahar", "dopehar"]
 
 [number]
@@ -55,6 +57,8 @@ clock = ["baje", "subah", "shaam", "sham", "raat", "dopahar", "dopehar"]
 12 = ["disambar"]
 
 [unit]
+minute = ["minute", "minat", "min"]
+hour = ["ghanta", "ghante", "ghanton"]
 day = ["din", "dino", "dinon"]
 week = ["hafta", "hafte", "haftey", "hafton", "saptah"]
 month = ["mahina", "mahine", "mahino", "mahinon", "mahiney"]
