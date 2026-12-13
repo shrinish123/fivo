@@ -125,7 +125,8 @@ or a year: code does, from these two.
   - date: a day of a month. {"type":"date","day":9}, optionally "month":1-12 or
     "month_rel":"last|this|next", and "year" or "year_rel".
   - edge: first or last day. {"type":"edge","edge":"start","unit":"year","rel":"next"}
-  - calendar: a whole week, weekend, month, quarter or year. {"type":"calendar","unit":"month","rel":"next"};
+  - calendar: a whole week, weekend, month, quarter, year, or fy (the financial year, April to March).
+    {"type":"calendar","unit":"month","rel":"next"};
     "back":2 for the one before the last one. One still in progress stops at today.
   - month: a named month. {"type":"month","month":3}, optionally "rel", "year", "year_rel".
   - year: {"type":"year","year":2019}
