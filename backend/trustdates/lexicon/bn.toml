@@ -7,6 +7,8 @@ fillers = ["এর", "র", "এ", "তে", "কে", "তারিখে", "�
 daymark = ["তারিখে", "তারিখ"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["প্রতি"]
+# A number right before these is an hour ("9 baje"), not a day.
+hourmark = ["টায়", "টা"]
 clock = ["টায়", "টা", "সকালে", "সকাল", "বিকেলে", "সন্ধ্যায়", "রাতে", "দুপুরে"]
 
 [number]

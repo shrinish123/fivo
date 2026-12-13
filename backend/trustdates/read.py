@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import calendar
 import itertools
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -258,6 +259,8 @@ def _safe_to_leave(token: lex.Token) -> bool:
     day marker on its own."""
     if token.text in lex.listed("ordinary") or token.optional:
         return True
+    if all({k for k, _ in r} in ({"rel"}, {"dir"}) for r in token.readings):
+        return True  # "came back yesterday": a qualifier with nothing to qualify
     return all(
         {k for k, _ in r} <= {"number", "year"}
         or {k for k, _ in r} <= {"link", "daymark", "every"}
@@ -311,17 +314,24 @@ class _Run:
                         if (node, core) not in seen:
                             seen.add((node, core))
                             out.append(Parse(node, core))
-        if b - a == 1 and (day := _bare_day(self.tok(a))) is not None:
+        if (
+            b - a == 1
+            and self.tok(a).text.isdigit()
+            and (day := _bare_day(self.tok(a))) is not None
+        ):
             before = self.items[a] - 1
             if before >= 0 and self.tokens[before].text in lex.listed("dayon"):
                 out.append(Parse(ir.Date(day), (self.items[a], self.items[a])))  # "on 5"
         self._points[a, b] = out
         return out
 
-    def _bounded(self, a: int, b: int) -> list[Parse]:
-        """What a link can bound: a point, or a bare day ("15 tak", "till the
-        15", "15 se"): bounded by a link, a number up to 31 is a day."""
+    def _bounded(self, a: int, b: int, *, leading_since: bool = False) -> list[Parse]:
+        """What a link can bound: a point, or a bare day ("15 tak", "till
+        15", "15 se"): bounded by such a link, a number up to 31 is a day.
+        After a leading "from" or "since" it isn't ("from 2 clients")."""
         out = self.nodes(a, b)
+        if leading_since:
+            return out
         if b - a == 1 and (day := _bare_day(self.tok(a))) is not None:
             out = [*out, Parse(ir.Date(day), (self.items[a], self.items[a]))]
         return out
@@ -427,7 +437,9 @@ class _Run:
             during = self.tok(a).text in lex.listed("during")
             # Before the point: "since monday", "from the 10th", "till friday".
             if b - a >= 2:
-                for p in self._bounded(a + 1, b):
+                for p in self._bounded(
+                    a + 1, b, leading_since="since" in first and not first & {"until", "before"}
+                ):
                     if "since" in first:
                         if during and isinstance(p.node, _STRETCH_NODES):
                             out.append(p)  # "orders from last week": during it
@@ -476,16 +488,17 @@ class _Run:
 
     def segment(self) -> tuple[list[tuple[int, int]], list[int], set[int]]:
         """The phrases that read the most of this run: fewest words left
-        unread, then the most words read, then the fewest phrases. Words
+        unread, then the most date words read (ordinary words only break a
+        tie), then the fewest phrases. Words
         that say how long or how often ("6 months", "every week") are read
         as that: not a date, and not unread."""
         m = len(self.items)
-        best: list[_Best] = [((0, 0, 0), [], [], set()) for _ in range(m + 1)]
+        best: list[_Best] = [((0, 0, 0, 0), [], [], set()) for _ in range(m + 1)]
         for i in range(m - 1, -1, -1):
             score, spans, unread, how = best[i + 1]
             safe = _safe_to_leave(self.tok(i))
             choice: _Best = (
-                (score[0] - (0 if safe else 1), score[1], score[2]),
+                (score[0] - (0 if safe else 1), score[1], score[2], score[3]),
                 spans,
                 unread if safe else [i, *unread],
                 how,
@@ -494,7 +507,7 @@ class _Run:
                 s2, sp2, un2, how2 = best[i + 2]
                 # Read as how long: counted as read, so "4 months, start may"
                 # isn't taken as "months start" (the start of a month).
-                chunk: _Best = ((s2[0], s2[1] + 2, s2[2]), sp2, un2, how2 | {i, i + 1})
+                chunk: _Best = ((s2[0], s2[1] + 2, s2[2] + 2, s2[3]), sp2, un2, how2 | {i, i + 1})
                 if chunk[0] > choice[0]:
                     choice = chunk
             for j in range(i + 1, min(m, i + _MAX_PHRASE) + 1):
@@ -505,7 +518,15 @@ class _Run:
                     if before < 0 or self.tokens[before].kind != "filler":
                         continue  # "I may have": alone, an ordinary word is no date; "on sat" is
                 s2, sp2, un2, how2 = best[j]
-                option: _Best = ((s2[0], s2[1] + (j - i), s2[2] - 1), [(i, j), *sp2], un2, how2)
+                # Ordinary words ("a", "do") count only to break a tie: "do navambar"
+                # keeps its day, but "nov on a" never beats "15 nov".
+                plain = sum(self.tok(k).text not in lex.listed("ordinary") for k in range(i, j))
+                option: _Best = (
+                    (s2[0], s2[1] + plain, s2[2] + (j - i), s2[3] - 1),
+                    [(i, j), *sp2],
+                    un2,
+                    how2,
+                )
                 if option[0] > choice[0]:
                     choice = option
             best[i] = choice
@@ -513,7 +534,8 @@ class _Run:
 
 
 # A segmentation: (score, phrases, unread words, how-long words).
-_Best = tuple[tuple[int, int, int], list[tuple[int, int]], list[int], set[int]]
+_Best = tuple[tuple[int, int, int, int], list[tuple[int, int]], list[int], set[int]]
+_SENTENCE_END = re.compile(r"[.!?;\n]")
 _STRETCH_NODES = (ir.Calendar, ir.Month, ir.Year, ir.Offset, ir.Rolling)
 
 
@@ -530,7 +552,11 @@ def read(text: str) -> Message:
             i += 1
             continue
         j = i
-        while j < len(tokens) and tokens[j].kind in ("date", "filler", "clock"):
+        while (
+            j < len(tokens)
+            and tokens[j].kind in ("date", "filler", "clock")
+            and (j == i or not _SENTENCE_END.search(norm[tokens[j - 1].end : tokens[j].start]))
+        ):
             j += 1
         items = [k for k in range(i, j) if tokens[k].kind == "date"]
         run = _Run(tokens, items)
@@ -563,9 +589,12 @@ def read(text: str) -> Message:
 
 
 def _plain_number(token: lex.Token) -> bool:
-    """A number with nothing saying it is a day ("15", not "15th")."""
-    return bool(token.readings) and all(
-        {k for k, _ in r} <= {"number", "year"} for r in token.readings
+    """A number in digits with nothing saying it is a day ("15", not
+    "15th"; not "a" or "two", which are rarely amounts)."""
+    return (
+        token.text.isdigit()
+        and bool(token.readings)
+        and all({k for k, _ in r} <= {"number", "year"} for r in token.readings)
     )
 
 
@@ -610,6 +639,7 @@ class Found:
     nodes: tuple[ir.Node, ...]  # one, or more where the words allow more ("kal")
     line: Line
     amount: str | None = None  # a number in it that may be the amount instead (``Phrase``)
+    alone: bool = False  # an ordinary word read as a date only because the model passed it
 
 
 @dataclass(frozen=True)
@@ -624,7 +654,7 @@ def _same(s: lex.Token, m: lex.Token) -> bool:
     """A word of ``said`` against a word of the message: the same, or the
     message word with a case ending left off ("நாள்" for "நாள்ல")."""
     if s.text == m.text:
-        return True
+        return s.kind == m.kind or "clock" not in (s.kind, m.kind)
     return (
         s.kind == "date"
         and len(s.text) >= 3
@@ -691,9 +721,10 @@ def find(said: str, lines: Sequence[str | Line], today: date) -> Found | Refused
     if later is not None:
         return later
     text = lex.normalise(" ".join(said.split()))
+    whole = re.compile(r"(?<![^\W\d_])" + re.escape(text) + r"(?![^\W\d_])")
     for raw in lines:
         line_text = raw.text if isinstance(raw, Line) else raw
-        if text in lex.normalise(" ".join(line_text.split())):
+        if whole.search(lex.normalise(" ".join(line_text.split()))):
             return Refused(
                 f"'{said}' is cut from a longer phrase in the user's message: pass the "
                 "whole phrase.",
@@ -708,12 +739,16 @@ def find(said: str, lines: Sequence[str | Line], today: date) -> Found | Refused
 
 def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) -> Found | Refused:
     toks = message.tokens
+    dated = any(
+        t.kind == "date" and not _plain_number(t) and t.text not in lex.listed("ordinary")
+        for t in toks[lo : hi + 1]
+    )
     others = [t.text for t in toks[lo : hi + 1] if t.kind == "unknown"]
     if others:
         return Refused(
             f"'{said}' has words that aren't part of a date ({', '.join(others)}): pass only "
             "the date words.",
-            True,
+            dated,
         )
     unread = [toks[k].text for k in message.unread if lo <= k <= hi]
     if unread:
@@ -726,10 +761,10 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
     if not inside:
         alone = _alone(lo, hi, message)
         if alone:
-            return Found(said, alone, line)  # "august ka total": the model read it as a date
+            return Found(said, alone, line, alone=True)  # "august ka total"
         return Refused(
             f"'{said}' isn't a date. If it is the user's date, ask them which day they mean.",
-            True,
+            dated,
         )
     if len(inside) > 1:
         return Refused(

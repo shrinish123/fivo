@@ -73,7 +73,9 @@ def _today(info: ValidationInfo) -> date:
 
 
 def _note(info: ValidationInfo, said: str, means: str) -> None:
+    """Record what a date argument meant, once its field has accepted it."""
     ctx = _ctx(info)
+    ctx.setdefault("accepted", []).append(said)
     if "resolved" in ctx:
         ctx["resolved"].append({"said": said, "means": means})
 
@@ -98,8 +100,15 @@ def _describe(result: resolve.Result) -> str:
     return result.reason
 
 
+def _refuse(info: ValidationInfo, said: str, reason: str) -> ValueError:
+    """A refusal of words found in the user's lines: dropping the date is no
+    fix, so the dispatcher blocks the same item coming back without it."""
+    _ctx(info).setdefault("refused_saids", []).append(said)
+    return ValueError(reason)
+
+
 def _checked(
-    value: Any, info: ValidationInfo, *, draft: bool = False
+    value: Any, info: ValidationInfo, *, draft: bool = False, amount: Any = None
 ) -> tuple[str, tuple[ir.Node, ...]]:
     """The user's words for a date and what they read as. ``draft``: the
     field dates something with an amount, so a number that may be the
@@ -114,14 +123,29 @@ def _checked(
             ctx.setdefault("refused_saids", []).append(value)
         raise ValueError(found.reason)
     if not found.nodes:
-        raise ValueError(f"'{value}': ask the user which day they mean.")
-    if draft and found.amount is not None:
-        ctx.setdefault("refused_saids", []).append(value)
-        raise ValueError(
-            f"In '{value}', {found.amount} may be the date or the amount, and the message has no "
-            "other number. Ask the user which they mean."
+        raise _refuse(info, value, f"'{value}': ask the user which day they mean.")
+    if draft and found.alone:
+        raise _refuse(
+            info, value, f"'{value}' may not be a date here. Ask the user which day they mean."
+        )
+    if draft and found.amount is not None and _same_number(amount, found.amount):
+        raise _refuse(
+            info,
+            value,
+            f"In '{value}', {found.amount} may be the date or the amount, and the message has "
+            "no other number. Ask the user which they mean.",
         )
     return value, found.nodes
+
+
+def _same_number(amount: Any, number: str) -> bool:
+    """Whether the draft's amount is the number in the date, or unknown."""
+    if amount is None:
+        return True
+    try:
+        return float(str(amount).replace(",", "")) == float(number)
+    except ValueError:
+        return True
 
 
 def _resolved(
@@ -146,8 +170,8 @@ def _resolved(
         return results[0]
     if results:
         options = " or ".join(_describe(r) for r in results)
-        raise ValueError(f"'{said}' could mean {options}. Ask the user which they mean.")
-    raise ValueError(f"'{said}': {asks[0].reason} Ask the user which date they mean.")
+        raise _refuse(info, said, f"'{said}' could mean {options}. Ask the user which they mean.")
+    raise _refuse(info, said, f"'{said}': {asks[0].reason} Ask the user which date they mean.")
 
 
 def _points_back(said: str) -> bool:
@@ -181,7 +205,8 @@ def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
     def validate(value: Any, info: ValidationInfo) -> Any:
         if value is None or not _from_model(info):
             return value
-        said, nodes = _checked(value, info, draft=True)
+        amount = (info.data or {}).get("amount") if info.data is not None else None
+        said, nodes = _checked(value, info, draft=True, amount=amount)
         if starts:
             nodes = tuple(_as_start(said, n) for n in nodes)
         result = _resolved(said, nodes, info, policy)
@@ -195,7 +220,8 @@ def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
 def _pay_by(value: Any, info: ValidationInfo) -> Any:
     if value is None or not _from_model(info):
         return value
-    said, nodes = _checked(value, info, draft=True)
+    amount = (info.data or {}).get("amount") if info.data is not None else None
+    said, nodes = _checked(value, info, draft=True, amount=amount)
     days: list[date] = []
     asks: list[str] = []
     for node in nodes:
@@ -218,8 +244,10 @@ def _pay_by(value: Any, info: ValidationInfo) -> Any:
     if len(days) != 1:
         if days:
             options = " or ".join(spoken(d) for d in days)
-            raise ValueError(f"'{said}' could mean {options}. Ask the user which they mean.")
-        raise ValueError(f"'{said}': {asks[0]} Ask the user which date they mean.")
+            raise _refuse(
+                info, said, f"'{said}' could mean {options}. Ask the user which they mean."
+            )
+        raise _refuse(info, said, f"'{said}': {asks[0]} Ask the user which date they mean.")
     _note(info, said, spoken(days[0]))
     return days[0].isoformat()
 
@@ -235,22 +263,23 @@ def _month(value: Any, info: ValidationInfo) -> Any:
         if isinstance(n, ir.Month) or (isinstance(n, ir.Calendar) and n.unit == "month")
     ]
     if not whole:
-        raise ValueError(f"'{said}' is not a month. Pass the month the user named.")
-    result = _resolved(said, whole, info, resolve.LOOKUP)
-    assert isinstance(result, resolve.Span)
-    if result.start is None:
-        raise ValueError(
-            f"'{said}' is not one month ({_span(result.start, result.end)}). Pass a month."
-        )
-    if (result.start.year, result.start.month) != (
-        result.end.year,
-        result.end.month,
-    ) or result.start.day != 1:
-        raise ValueError(
-            f"'{said}' is not one month ({_span(result.start, result.end)}). Pass a month."
-        )
-    _note(info, said, f"{result.start:%B %Y}")
-    return f"{result.start:%Y-%m}"
+        raise _refuse(info, said, f"'{said}' is not a month. Pass the month the user named.")
+    firsts = {_month_of(n, _today(info)) for n in whole}
+    if len(firsts) != 1:
+        raise _refuse(info, said, f"'{said}': ask the user which month they mean.")
+    first = firsts.pop()
+    _note(info, said, f"{first:%B %Y}")
+    return f"{first:%Y-%m}"
+
+
+def _month_of(node: ir.Node, today: date) -> date:
+    """The month a month argument names: a calendar month either side of
+    today ("next month"), a named one the latest not after this month."""
+    if isinstance(node, ir.Calendar):
+        return resolve._calendar(today, "month", node.rel, node.back)[0]
+    result = resolve.resolve(node, today, resolve.LOOKUP)
+    assert isinstance(result, resolve.Span) and result.start is not None
+    return result.start
 
 
 _PHRASE_SCHEMA = {"anyOf": [{"type": "string"}, {"type": "null"}], "description": PHRASE}
@@ -310,11 +339,13 @@ def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
                 else parsed.date()
             )
         return today
-    said, nodes = _checked(value, info, draft=True)
+    said, nodes = _checked(value, info, draft=True, amount=data.get("amount"))
     if all(isinstance(n, (ir.Calendar, ir.Month, ir.Range, ir.Year)) for n in nodes):
-        raise ValueError(
+        raise _refuse(
+            info,
+            said,
             f"'{said}' is a stretch, not the day it was bought. If it is the month a spread "
-            "starts, pass it as spread_from; otherwise ask the user which day."
+            "starts, pass it as spread_from; otherwise ask the user which day.",
         )
     result = _resolved(said, nodes, info, resolve.PAST)
     assert isinstance(result, resolve.Day)

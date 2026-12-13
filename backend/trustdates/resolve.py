@@ -91,7 +91,7 @@ def _real(y: int, m: int, d: int) -> date:
 
 
 def _shift(today: date, rel: ir.Rel | None, back: int = 1) -> int:
-    return {"last": -back, "this": 0, "next": 1, None: 0}[rel]
+    return {"last": -back, "this": 0, "next": back, None: 0}[rel]
 
 
 def _calendar(
@@ -399,8 +399,11 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
     if policy == PAST and start > today:
         raise _UnclearError("that hasn't happened yet.")
     if policy in (COMING, PERIOD, DUE) and start < today:
-        if isinstance(node, (ir.Calendar, ir.Month)) and _month_start(today) <= start:
-            start = today  # "from this month": from now
+        if (
+            isinstance(node, (ir.Calendar, ir.Month))
+            and _point(node, today, way, anchor)[1] >= today
+        ):
+            start = today  # "from this month", "starting this week": from now
         else:
             raise _UnclearError("that has already gone.")
     return Day(start)

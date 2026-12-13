@@ -13,6 +13,8 @@ dayon = ["on", "dated"]
 ordinary = ["is", "do", "me", "a", "may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["every", "per", "each"]
+# A number right before these is an hour ("9 baje"), not a day.
+hourmark = ["am", "pm", "a.m", "p.m", "o'clock", "noon", "midnight"]
 clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "o'clock"]
 
 [number]
@@ -152,6 +154,10 @@ mean = [{number = 2, unit = "week"}]
 [[phrase]]
 say = ["last to last", "the one before last", "before last", "last-to-last"]
 mean = [{rel = "last", back = 2}]
+
+[[phrase]]
+say = ["next to next", "next-to-next", "the one after next"]
+mean = [{rel = "next", back = 2}]
 
 [[phrase]]
 say = ["last night"]

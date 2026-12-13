@@ -268,7 +268,7 @@ def _validate(node: Node) -> None:
         )
         _check(node.rel in RELS, "calendar.rel: last, this or next.")
         _int(node.back, 1, 12, "calendar.back")
-        _check(node.back == 1 or node.rel == "last", "calendar.back is only for 'last'.")
+        _check(node.back == 1 or node.rel != "this", "calendar.back is for 'last' or 'next'.")
     elif isinstance(node, Month):
         _int(node.month, 1, 12, "month.month")
         _rel(node.rel, "month.rel")
