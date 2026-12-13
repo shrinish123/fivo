@@ -311,6 +311,11 @@ def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
             )
         return today
     said, nodes = _checked(value, info, draft=True)
+    if all(isinstance(n, (ir.Calendar, ir.Month, ir.Range, ir.Year)) for n in nodes):
+        raise ValueError(
+            f"'{said}' is a stretch, not the day it was bought. If it is the month a spread "
+            "starts, pass it as spread_from; otherwise ask the user which day."
+        )
     result = _resolved(said, nodes, info, resolve.PAST)
     assert isinstance(result, resolve.Day)
     now = _ctx(info)["now"]

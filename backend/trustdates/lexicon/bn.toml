@@ -62,6 +62,17 @@ next = ["আগামী", "পরের", "সামনের"]
 past = ["আগে"]
 future = ["পরে"]
 
+# The Nth week of a month ("first week of november").
+[nth]
+1 = ["প্রথম"]
+2 = ["দ্বিতীয়"]
+3 = ["তৃতীয়"]
+4 = ["চতুর্থ"]
+
+[edge]
+start = ["শুরু", "শুরুতে"]
+end = ["শেষ"]
+
 [link]
 since_after = ["থেকে"]
 until_after = ["পর্যন্ত"]

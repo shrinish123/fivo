@@ -69,6 +69,7 @@ class Edge:
     unit: Literal["week", "month", "quarter", "year", "fy"]
     rel: Rel | None = None
     month: int | None = None
+    shift: int = 0  # days after the edge: -6 for the start of a month's last week
 
 
 @dataclass(frozen=True)
@@ -254,6 +255,9 @@ def _validate(node: Node) -> None:
             "edge.unit: week, month, quarter, year or fy.",
         )
         _rel(node.rel, "edge.rel")
+        _check(
+            isinstance(node.shift, int) and -27 <= node.shift <= 0, "edge.shift: -27 to 0 days."
+        )
         if node.month is not None:
             _int(node.month, 1, 12, "edge.month")
             _check(node.unit == "month" and node.rel is None, "edge.month: a named month only.")
