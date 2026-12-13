@@ -185,7 +185,7 @@ def _year_said(said: Said, year: int, text: str) -> None:
     raise YearNotSaidError(
         f"'{text}' has a year the user didn't say. Pass the words they used for it, "
         "unchanged ('last friday', 'day before yesterday', 'june'); the date is worked out "
-        "for you."
+        "for you. If they do mean that year, ask them to say it ('in 2024')."
     )
 
 
@@ -208,6 +208,8 @@ _YEAR_WORD = re.compile(r"\b(last|previous|this|next) year\b", re.IGNORECASE)
 # month, inside a written date, after a word like "in", or as the whole
 # message. "Paid 2025 for shoes" and "spent 2000 on groceries" are amounts.
 _A_YEAR = r"((?:19|20)\d{2})"
+# What follows an amount, not a year.
+_NOT_A_YEAR = "on|for|rs|rupees?|inr|bucks|each|per|worth|only|ka|ki|ke|mein|k|/-"
 _YEAR_IN_DATE = re.compile(
     "|".join(
         [
@@ -217,8 +219,10 @@ _YEAR_IN_DATE = re.compile(
             # "3/12/2025"
             rf"\b\d{{1,2}}[/-]\d{{1,2}}[/-]{_A_YEAR}(?!\d)",
             # "in 2025", "since 2025", "the year 2025", "show 2025"
-            r"\b(?:in|during|since|year|show) (?:the )?(?:year )?"
-            rf"{_A_YEAR}(?!\d|[.,/-]\d)",
+            # ("spending for 2025", "what about 2024", "from 2024 to 2025"),
+            # but not an amount ("about 2025 on shoes", "of 2024 rupees")
+            r"\b(?:in|during|since|year|show|me|for|of|from|to|till|until|about|vs|versus|and)"
+            rf" (?:the )?(?:year )?{_A_YEAR}(?!\d|[.,/-]\d| ?(?:{_NOT_A_YEAR})\b)",
             # "2025-03", "2025 march"
             rf"(?<![\d.,/-]){_A_YEAR}(?:-\d{{1,2}}\b|,? (?:{_MONTH})\b)",
             # the whole message
@@ -266,6 +270,7 @@ _DAY_MONTH_OF_YEAR = re.compile(
     rf"(?:(\d{{1,2}}) ({_MONTH})|({_MONTH}) (\d{{1,2}})) ({_BEFORE}|this|{_AFTER}) year"
 )
 _MONTH_DAY = re.compile(rf"({_MONTH}) (\d{{1,2}})(?: (\d{{4}}))?")
+_MONTH_STARTS = ("start", "beginning", "first day")
 _EDGE = re.compile(
     rf"(start|beginning|first day|end|last day)(?: ({_BEFORE}|this|{_AFTER}|current))? month"
 )
@@ -302,32 +307,40 @@ def _weekday(today: date, weekday: int, modifier: str | None, direction: Directi
 
 
 def _day_of_month(today: date, day: int, direction: Direction, text: str) -> date:
-    """The nearest such day of a month, today included, in the direction."""
+    """The nearest such day of a month, today included, in the direction:
+    this month's or the one beside it. "The 31st", said in early December
+    of something that happened, would be November's, which has none: it is
+    refused, not taken from October."""
     if not 1 <= day <= 31:
         raise DateError(f"'{text}' isn't a day of the month.")
     month = _month_start(today)
-    for _ in range(13):
+    for _ in range(2):
         if day <= calendar.monthrange(month.year, month.month)[1]:
             found = month.replace(day=day)
             if (found <= today) if direction == "back" else (found >= today):
                 return found
+        elif month != _month_start(today) or direction == "back":
+            break
         month = _add_months(month, -1 if direction == "back" else 1)
-    raise DateError(f"'{text}' isn't a day of the month.")  # unreachable for 1-31
+    raise DateError(f"'{text}': {month:%B} has no day {day}. Ask the user which date they meant.")
 
 
 def _day_and_month(today: date, day: int, month: int, direction: Direction, text: str) -> date:
-    """The nearest such date, today included, in the direction (29 Feb
-    looks as far as the nearest leap year)."""
+    """The nearest such date, today included, in the direction: this
+    year's or the one beside it. "29 feb" with no leap year that near is
+    refused, not taken from years away."""
     if not 1 <= day <= calendar.monthrange(2000, month)[1]:  # 2000 is a leap year
         raise DateError(f"'{text}' isn't a real date. Ask the user which date they meant.")
     step = -1 if direction == "back" else 1
-    for offset in range(9):
+    for offset in range(2):
         year = today.year + step * offset
         if day <= calendar.monthrange(year, month)[1]:
             found = date(year, month, day)
             if (found <= today) if direction == "back" else (found >= today):
                 return found
-    raise DateError(f"'{text}' isn't a real date.")  # unreachable
+    raise DateError(
+        f"'{text}' isn't a date in a year near this one. Ask the user which year they meant."
+    )
 
 
 def _named_month_start(today: date, modifier: str | None) -> date:
@@ -412,6 +425,24 @@ def _try_day(text: str, said: Said, direction: Direction, starts: Starts = None)
 _DAY_FORMS = "'today', 'yesterday', 'last friday', 'the 5th', '3 nov', '2 days ago'"
 
 
+def _not_just_gone(cleaned: str, found: date, said: Said, starts: Starts, text: str) -> None:
+    """ "Gym every month since november", said in December, was drafted to
+    start next November. A date or month with no year that is more than
+    half a year ahead, when the same words were true within the last half
+    year, is the one just gone: refused, so the user is asked."""
+    if (found - said.today).days <= 183:
+        return
+    try:
+        behind = _try_day(cleaned, said, "back", starts) or _try_month(cleaned, said, "back", None)
+    except DateError:
+        return
+    if behind is not None and 0 < (said.today - behind).days <= 183:
+        raise DateError(
+            f"'{text}' has just gone ({behind:%-d %b %Y}); the next one is {found:%-d %b %Y}. "
+            "Ask the user which they mean."
+        )
+
+
 def day(
     text: str,
     said: Said,
@@ -437,10 +468,14 @@ def day(
         with_year = re.search(r"\b(?:19|20)\d{2}\b", cleaned) is not None
         if direction == "forward" and found < floor and not with_year:
             raise DateError(f"'{text}' has already gone. Ask the user which day they mean.")
+        if direction == "forward" and not with_year:
+            _not_just_gone(cleaned, found, said, starts, text)
         return found
     if month_ok:
         first = _try_month(cleaned, said, direction, None)
         if first is not None:
+            if direction == "forward":
+                _not_just_gone(cleaned, first, said, starts, text)
             this_month = _month_start(said.today)
             if direction == "forward" and first < this_month:
                 # "Last month", "last december": gone, as "2 months ago" is.
@@ -650,6 +685,17 @@ def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | N
     today = said.today
     if _DAY_ONLY.fullmatch(head) and (_AGO.fullmatch(tail) or _AHEAD.fullmatch(tail)):
         return None  # "5 to 10 days ago": the 5 is a count, not the 5th
+    if _DAY_ONLY.fullmatch(head) and _names_its_month(tail):
+        # "25 to 2 jan", asked on 30 Dec: the 25th just gone, to the 2 Jan
+        # after it. Only when the end's month is the next one along.
+        try:
+            latest = _day_of_month(today, int(head), "back", text)
+        except DateError:
+            latest = None
+        if latest is not None:
+            beyond = _whole(tail, Said(_at(said, latest), said.years, said.known), "forward")
+            if beyond is not None and beyond[0] > today and 0 < (beyond[1] - latest).days <= 31:
+                return latest, beyond[1]
     if _DAY_ONLY.fullmatch(head):
         if _DAY_ONLY.fullmatch(tail):
             # "Between 5 and 10": the latest month in which the 5th has
@@ -679,6 +725,24 @@ def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | N
             if first <= today:
                 return first, end[1]
         return None
+    # "Monday to friday last week", "june to august last year": a
+    # qualifier said once, at the end, belongs to both ends.
+    shared = re.fullmatch(rf"(.+) ((?:{_BEFORE}|this|{_AFTER}) (?:week|year))", tail)
+    if shared and (
+        (shared[2].endswith("week") and _WEEKDAY_DAY.fullmatch(head))
+        or (shared[2].endswith("year") and _names_its_month(head))
+    ):
+        both = _end_point(f"{head} {shared[2]}", said), _end_point(tail, said)
+        if both[0] is None or both[1] is None or both[0][0] > both[1][1]:
+            return None
+        return both[0][0], both[1][1]
+    # "15 nov to end of month": the end of the month just named.
+    edge = _EDGE.fullmatch("end month" if tail == "month end" else tail)
+    if edge and edge[2] is None and _names_its_month(head):
+        named = _end_point(head, said)
+        if named is None:
+            return None
+        return named[0], named[0] if edge[1] in _MONTH_STARTS else _month_end(named[0])
     has_year = re.compile(r"\b(?:19|20)\d{2}\b")
     if has_year.search(tail) and _names_its_month(head) and not has_year.search(head):
         # "June to august 2025", "1 nov to 15 nov 2025": the year is said
@@ -696,10 +760,23 @@ def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | N
         # a stretch that is over ("last month to the 15th"); inside one
         # still running ("this month till the 10th").
         after = start[0] if start[1] >= today else start[1]
+        if start[0] == start[1] and int(tail) >= start[0].day:
+            # "Nov 1 to 31": in the start's own month, which has no 31st.
+            return start[0], _real(start[0].year, start[0].month, int(tail), text)
         return start[0], _day_of_month(after, int(tail), "forward", text)
     end = _end_point(tail, said)
     if end is None:
         return None
+    bare_weekdays = [_WEEKDAY_DAY.fullmatch(w) for w in (head, tail)]
+    if (
+        all(m is not None and m[1] is None for m in bare_weekdays)
+        and start[0] == today
+        and head != tail
+    ):
+        # "Monday to friday", asked on a Monday: last week's, as "this
+        # weekend" asked before Saturday is the one gone. A lookup has
+        # nothing to find in the days to come.
+        start = (start[0] - timedelta(days=7), start[1] - timedelta(days=7))
     # A tail fixed on the calendar ("20 dec", "friday") can be read again
     # as the first one after the start. Words measured from today
     # ("yesterday", "kal", "3 days ago") mean what they mean.
@@ -716,16 +793,18 @@ def _range(head: str, tail: str, said: Said, text: str) -> tuple[date, date] | N
             if later[1] > today + timedelta(days=366):
                 return None  # "last year to 29 feb": no reading within reach
             end = later
-        elif _names_its_month(head) and _names_its_month(tail):
-            return None  # two dates fixed on the calendar are never swapped
+        elif (_names_its_month(head) and _names_its_month(tail)) or (
+            _WEEKDAY_DAY.fullmatch(head) and _WEEKDAY_DAY.fullmatch(tail)
+        ):
+            return None  # two months, dates or weekdays are never swapped
         else:
             start, end = end, start
     elif _names_its_month(head) and (end[1] - start[0]).days > 366:
         # "29 feb to 5 march": the start is the latest 29 Feb, two years
         # back, and the end must follow it, not today.
         later = _end_point(tail, from_start, "forward") if fixed_tail else None
-        if later is None or (later[1] - start[0]).days > 366:
-            return None
+        if later is None or (later[1] - start[0]).days > 366 or later[0] <= start[1]:
+            return None  # "last december to december": more than a year
         end = later
     # With an end fixed on the calendar, no sensible range runs past a
     # year ("1 nov to last year", "1 nov to 29 feb"): refused, not guessed.

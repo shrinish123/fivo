@@ -261,6 +261,7 @@ def _promised_day(text: str, now: datetime) -> str | None:
             text = re.sub(rf"\b(?:12 )?{word}\b", " ", text)
     part = re.search(rf"\b({_PART})\b", text)
     said_a_time = part is not None or re.search(r"\bat\b", text) is not None
+    said_by = re.search(r"\bby\b", text) is not None
     text = re.sub(rf"\b(?:on or before|by|before|at|early|late|the|{_PART})\b", " ", text)
     words = re.sub(r"\bin\s*$|\bin (?=\s|$)", " ", text).split()  # "5 in the [evening]"
     numbers = [w for w in words if w.isdigit()]
@@ -268,7 +269,14 @@ def _promised_day(text: str, now: datetime) -> str | None:
     # A bare number from 1 to 12 beside a time word is an hour, as for a
     # moment ("by 5 in the evening", "friday at 5"), unless it sits with a
     # month ("5 dec"). "By 20 evening" is the 20th.
-    if (
+    if said_by and not said_a_time and len(numbers) == 1 and 1 <= int(numbers[0]) <= 12:
+        # "Today by 5", "by 9 tonight": an hour. "By 5" alone could be the
+        # hour or the 5th: no day is kept, not a guess three weeks out.
+        if not others:
+            return None
+        if not any(_MONTH_WORD.fullmatch(w) for w in others):
+            words = others
+    elif (
         said_a_time
         and len(numbers) == 1
         and 1 <= int(numbers[0]) <= 12

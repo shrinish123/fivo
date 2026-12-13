@@ -503,6 +503,20 @@ def test_a_promise_to_pay_names_its_day_in_words() -> None:
             {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
         )
         assert kept.pay_by == day, words
+    # "By 5" with a day is an hour; alone it could be the 5th, so no day.
+    for words, day in (
+        ("today by 5", "2026-12-12"),
+        ("tomorrow by 5", "2026-12-13"),
+        ("friday by 5", "2026-12-18"),
+        ("by 9 tonight", "2026-12-12"),
+        ("by 5 this evening", "2026-12-12"),
+        ("by 5", None),
+        ("by the 5th", "2027-01-05"),
+    ):
+        kept = calls.RecordPromiseArgs.model_validate(
+            {"which": 1, "intent": "will_pay", "pay_by": words}, context=when.context(now, [])
+        )
+        assert kept.pay_by == day, words
     # Not a single day: the promise is still recorded, without one.
     for words in ("next week", "after salary", "soon"):
         loose = calls.RecordPromiseArgs.model_validate(

@@ -351,10 +351,45 @@ def test_two_ways_of_saying_a_range_agree(now: datetime) -> None:
         except DateError:
             continue  # "june to 5 march 2025" starts the June before: not the same words
         assert once == twice, (head, tail)
+    # A qualifier said once, at the end, is said for both ends.
+    for first, last in itertools.product(("monday", "tuesday", "friday"), ("wednesday", "friday")):
+        for which in ("last week", "this week"):
+            try:
+                once = dates.period(f"{first} to {last} {which}", said)
+                twice = dates.period(f"{first} {which} to {last} {which}", said)
+            except DateError:
+                continue
+            assert once == twice, (first, last, which)
+    # A bare end is in the start's month, or refused where it has no such day.
+    for month, last in itertools.product(("nov", "june", "feb", "dec"), (15, 28, 30, 31)):
+        try:
+            written = dates.period(f"1 {month} to {last} {month}", said)
+        except DateError:
+            with pytest.raises(DateError):
+                dates.period(f"1 {month} to {last}", said)
+            continue
+        assert dates.period(f"1 {month} to {last}", said) == written, (month, last)
     # "Till X" ends where "since X" starts.
     for counted in ("a month ago", "3 months ago", "2 weeks ago", "10 days ago", "a year ago"):
         since = dates.period(f"since {counted}", said)
         assert dates.open_period(f"till {counted}", said) == (None, since[0]), counted
+
+
+@pytest.mark.parametrize("now", NOWS, ids=lambda n: f"{n:%a-%d-%b-%Y-%H%M}")
+def test_a_promise_that_names_a_day_lands_on_that_day(now: datetime) -> None:
+    """ "Tomorrow by 5" lost its day; "by 5" alone became the 5th."""
+    from app.agent.tools import calls, when
+
+    days = {"today": now.date(), "tomorrow": now.date() + timedelta(days=1)}
+    for (words, day), hour in itertools.product(
+        days.items(), ("", " at 5", " by 5", " by 5pm", " at 10:30", " evening", " by noon")
+    ):
+        for phrase in (f"{words}{hour}", f"by {words}{hour}"):
+            args = calls.RecordPromiseArgs.model_validate(
+                {"which": 1, "intent": "will_pay", "pay_by": phrase},
+                context=when.context(now, []),
+            )
+            assert args.pay_by == day.isoformat(), phrase
 
 
 COUNTS = [1, 2, 3, 10, 18, 36, 100, 400, 999]
@@ -423,6 +458,10 @@ PROMISES = [
     "at 5 tomorrow",
     "by 5pm",
     "by 12 noon",
+    "by 5",
+    "today by 5",
+    "by 9 tonight",
+    "by the 31st",
 ]
 
 

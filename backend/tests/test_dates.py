@@ -70,16 +70,15 @@ D = date
         ("the 5th", D(2026, 12, 5), D(2027, 1, 5)),
         ("12", D(2026, 12, 12), D(2026, 12, 12)),
         ("on the 28th", D(2026, 11, 28), D(2026, 12, 28)),
-        ("31st", D(2026, 10, 31), D(2026, 12, 31)),  # November has no 31st
         ("5th of last month", D(2026, 11, 5), D(2026, 11, 5)),
         ("1st of next month", D(2027, 1, 1), D(2027, 1, 1)),
         # A day and a month, no year.
-        ("3 nov", D(2026, 11, 3), D(2027, 11, 3)),
-        ("November 3rd", D(2026, 11, 3), D(2027, 11, 3)),
+        # A date just gone is not taken as next year's start: refused.
+        ("3 nov", D(2026, 11, 3), None),
+        ("November 3rd", D(2026, 11, 3), None),
         ("12 december", D(2026, 12, 12), D(2026, 12, 12)),
         ("20 dec", D(2025, 12, 20), D(2026, 12, 20)),
         ("1 jan", D(2026, 1, 1), D(2027, 1, 1)),
-        ("29 feb", D(2024, 2, 29), D(2028, 2, 29)),
         # Edges of a month.
         ("start of this month", D(2026, 12, 1), D(2026, 12, 1)),
         ("end of the month", D(2026, 12, 31), D(2026, 12, 31)),
@@ -88,9 +87,12 @@ D = date
         ("beginning of next month", D(2027, 1, 1), D(2027, 1, 1)),
     ],
 )
-def test_a_day_from_the_users_words(words: str, back: date, forward: date) -> None:
+def test_a_day_from_the_users_words(words: str, back: date, forward: date | None) -> None:
     assert dates.day(words, SAID, "back") == back
-    if forward < NOW.date():
+    if forward is None:
+        with pytest.raises(DateError, match="just gone"):
+            dates.day(words, SAID, "forward")
+    elif forward < NOW.date():
         # Words for a day already gone are refused where a day to come is
         # wanted (a promise to pay "yesterday").
         with pytest.raises(DateError, match="already gone"):
@@ -176,7 +178,20 @@ def test_days_at_the_edges_of_the_calendar() -> None:
     assert dates.day("29 feb", leap, "back") == D(2028, 2, 29)
     assert dates.day("a month ago", on(2026, 3, 31), "back") == D(2026, 2, 28)
     assert dates.day("in 1 month", on(2026, 1, 31), "forward") == D(2026, 2, 28)
-    assert dates.day("31", on(2026, 3, 1), "back") == D(2026, 1, 31)
+    # A day the month beside this one doesn't have is refused, not looked
+    # for further off: "the 31st" on 1 March would be February's.
+    with pytest.raises(DateError, match="has no day 31"):
+        dates.day("31", on(2026, 3, 1), "back")
+    with pytest.raises(DateError, match="has no day 31"):
+        dates.day("the 31st", SAID, "back")  # 12 Dec: November has 30
+    assert dates.day("the 31st", SAID, "forward") == D(2026, 12, 31)
+    assert dates.day("the 30th", SAID, "back") == D(2026, 11, 30)
+    # 29 Feb only where a leap year is this year's or the one beside it.
+    for way in ("back", "forward"):
+        with pytest.raises(DateError, match="near this one"):
+            dates.day("29 feb", SAID, way)  # type: ignore[arg-type]
+    assert dates.day("29 feb", on(2028, 3, 5), "back") == D(2028, 2, 29)
+    assert dates.day("29 feb", on(2027, 3, 5), "forward") == D(2028, 2, 29)
 
 
 # ---------------------------------------------------------------------------
@@ -553,9 +568,6 @@ def test_range_ends_keep_their_own_meaning() -> None:
         ("since a month ago", D(2026, 11, 12), D(2026, 12, 12)),
         ("from 3 months ago to today", D(2026, 9, 12), D(2026, 12, 12)),
         ("since 3 weeks ago", D(2026, 11, 21), D(2026, 12, 12)),
-        # The end follows a start fixed on the calendar.
-        ("29 feb to 5 march", D(2024, 2, 29), D(2024, 3, 5)),
-        ("29 feb to june", D(2024, 2, 29), D(2024, 6, 30)),
         # Words measured from today are swapped, not moved.
         ("kal to parso", D(2026, 12, 10), D(2026, 12, 11)),
         ("tomorrow to today", D(2026, 12, 12), D(2026, 12, 13)),
@@ -602,6 +614,70 @@ def test_the_twelfth_at_noon_is_the_twelfth() -> None:
     assert dates.moment("on the 12th at midnight", then) == at(2026, 12, 12, 0)
     assert dates.moment("12 noon", then) == at(2026, 12, 13, 12)
     assert dates.moment("yesterday 12 noon", then) == at(2026, 12, 12, 12)
+
+
+def test_a_qualifier_said_once_at_the_end_of_a_range_is_both_ends() -> None:
+    """ "Monday to friday last week" came back as last Friday to this Monday."""
+    wednesday = on(2026, 12, 9)
+    assert dates.period("monday to friday last week", wednesday) == (
+        D(2026, 11, 30),
+        D(2026, 12, 4),
+    )
+    assert dates.period("monday to friday last week", on(2026, 12, 14)) == (
+        D(2026, 12, 7),
+        D(2026, 12, 11),
+    )
+    said = Said(NOW, dates.years_in(["how was last year"], NOW.date()))
+    assert dates.period("june to august last year", said) == (D(2025, 6, 1), D(2025, 8, 31))
+    assert dates.period("1 nov to 15 nov last year", said) == (D(2025, 11, 1), D(2025, 11, 15))
+    # Two weekdays out of order are refused, not swapped.
+    with pytest.raises(DateError):
+        dates.period("last monday to last friday", wednesday)
+    # A weekday range asked on its first day is last week's.
+    assert dates.period("monday to friday", on(2026, 12, 14)) == (D(2026, 12, 7), D(2026, 12, 11))
+    assert dates.period("monday to friday", SAID) == (D(2026, 12, 7), D(2026, 12, 11))
+
+
+def test_ranges_that_stay_in_the_month_they_name() -> None:
+    # November has no 31st: refused, not run on into December.
+    for words in ("nov 1 to 31", "1 nov to 31st", "between nov 1 and 31", "feb 1 to 29"):
+        with pytest.raises(DateError):
+            dates.period(words, SAID)
+    assert dates.period("nov 1 to 30", SAID) == (D(2026, 11, 1), D(2026, 11, 30))
+    assert dates.period("15 nov to end of month", SAID) == (D(2026, 11, 15), D(2026, 11, 30))
+    assert dates.period("15 nov to month end", SAID) == (D(2026, 11, 15), D(2026, 11, 30))
+    # More than a year, from a month to the same month: refused.
+    for words in ("last december to december", "last december to this december"):
+        with pytest.raises(DateError):
+            dates.period(words, SAID)
+    # Across a month end with a bare first day: the one just gone.
+    assert dates.period("25 to 2 jan", on(2026, 12, 30)) == (D(2026, 12, 25), D(2027, 1, 2))
+    assert dates.period("25 to 2 jan", SAID) == (D(2025, 12, 25), D(2026, 1, 2))
+
+
+def test_a_month_just_gone_is_not_next_years_start() -> None:
+    """ "Gym every month since november", said in December, was drafted to
+    start in November of next year."""
+    for words in ("november", "28 nov", "october"):
+        with pytest.raises(DateError, match="just gone"):
+            dates.day(words, SAID, "forward", month_ok=True, starts="named")
+    assert dates.day("january", SAID, "forward", month_ok=True, starts="named") == D(2027, 1, 1)
+    assert dates.day("june", SAID, "forward", month_ok=True, starts="named") == D(2027, 6, 1)
+    assert dates.day("28 nov 2027", Said(NOW, frozenset({2027})), "forward") == D(2027, 11, 28)
+
+
+def test_a_year_the_user_typed_is_theirs() -> None:
+    """ "What about 2024?" was refused on every retry."""
+    for line, year in (
+        ("spending for 2025", 2025),
+        ("what about 2024?", 2024),
+        ("show me 2025", 2025),
+        ("compare 2024 vs 2025", 2025),
+    ):
+        assert year in dates.years_in([line], NOW.date()), line
+    assert dates.years_in(["from 2024 to 2025"], NOW.date()) == {2024, 2025}
+    with pytest.raises(dates.YearNotSaidError, match="ask them to say it"):
+        dates.period("2024", SAID)
 
 
 def test_a_month_is_a_name_not_a_number() -> None:
@@ -686,7 +762,8 @@ def test_a_day_and_month_typed_with_a_dot_is_not_a_time() -> None:
 def test_something_that_starts_may_count_this_month_from_its_first_day() -> None:
     """Set up on the 12th, "a budget from 1 december" is this December's,
     not next year's."""
-    assert dates.day("1 dec", SAID, "forward") == D(2027, 12, 1)
+    with pytest.raises(DateError, match="just gone"):
+        dates.day("1 dec", SAID, "forward")
     assert dates.day("1 dec", SAID, "forward", starts="named") == D(2026, 12, 1)
     assert dates.day("december", SAID, "forward", month_ok=True, starts="named") == D(2026, 12, 1)
     assert dates.day("january", SAID, "forward", month_ok=True, starts="named") == D(2027, 1, 1)
