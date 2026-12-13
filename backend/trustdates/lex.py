@@ -88,8 +88,8 @@ class _Lexicon:
     fillers: frozenset[str]
     clocks: frozenset[str]
     lists: dict[str, frozenset[str]]
-    # Single date words of six letters or more, by each form with one
-    # letter dropped: "yesterdy" finds "yesterday" in a lookup or two.
+    # The listed ``typo`` words, by each form with one letter dropped:
+    # "yesterdy" finds "yesterday" in a lookup or two.
     near: dict[str, frozenset[str]]
 
 
@@ -151,7 +151,7 @@ def _lexicon() -> _Lexicon:
         )
         fillers.update(normalise(w) for w in data.get("fillers", []))
         clocks.update(normalise(w) for w in data.get("clock", []))
-        for key in ("ordinary", "back", "during", "dayon", "hourmark"):
+        for key in ("ordinary", "back", "during", "dayon", "hourmark", "typo"):
             lists.setdefault(key, set()).update(normalise(w) for w in data.get(key, []))
         for say in data.get("daymark", []):
             add(say, {"daymark": True}, stem, endings)
@@ -193,15 +193,10 @@ def _lexicon() -> _Lexicon:
         key=lambda x: -len(x[0]),
     )
     near: dict[str, set[str]] = {}
-    for said, entry in phrases.items():
-        if (
-            len(said) == 1
-            and len(said[0]) >= _NEAR_MIN
-            and not any(
-                ("link", v) in r for r in entry.readings for v in ("since_after", "until_after")
-            )
-        ):
-            word = said[0]
+    for word in {normalise(w) for w in lists.get("typo", set())}:
+        # Only listed words: long date words with no ordinary word one slip
+        # away ("person" is not "parson", "manual" not "mangal").
+        if (word,) in phrases and len(word) >= _NEAR_MIN:
             for variant in {word, *_drops(word)}:
                 near.setdefault(variant, set()).add(word)
     return _Lexicon(
@@ -251,6 +246,11 @@ def _typo(word: str, lex: _Lexicon) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
+def words(text: str) -> list[str]:
+    """The words of a text, normalised, as the tokeniser splits them."""
+    return [w for w, _, _ in _split(normalise(text))]
+
+
 def listed(key: str) -> frozenset[str]:
     """A top-level word list, across languages: ``ordinary`` (a date word
     that is often an ordinary word: "may", "ye"), ``back`` (a start that
@@ -270,6 +270,8 @@ def _number(word: str) -> tuple[Reading, ...] | None:
         d, mo = int(m[1]), int(m[2])
         if not (1 <= d <= 31 and 1 <= mo <= 12):
             return None
+        if not m[3] and len(m[1]) == len(m[2]) == 1 and "/" in word:
+            return None  # "1/2", "3/4": a fraction; a date is "01/02" or "1 feb"
         reading = {("number", d), ("month", mo), ("ordinal", True)}
         if m[3]:
             y = int(m[3])
@@ -298,7 +300,12 @@ def tokens(text: str) -> tuple[Token, ...]:
         # The longest phrase from the lexicon that starts here.
         for size in range(min(_MAX_PHRASE, len(words) - i), 1, -1):
             key = tuple(w for w, _, _ in words[i : i + size])
-            if key in lex.phrases:
+            # A phrase never spans punctuation: "last week, of which" is not
+            # "last week of".
+            joined = all(
+                not norm[words[k][2] : words[k + 1][1]].strip() for k in range(i, i + size - 1)
+            )
+            if joined and key in lex.phrases:
                 out.append(
                     Token(
                         " ".join(key),

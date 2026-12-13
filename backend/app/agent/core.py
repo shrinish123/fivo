@@ -48,6 +48,7 @@ from app.agent.tool_schemas import tool_definitions
 from app.core import llm_usage
 from app.guardrails import Verdict, classifier, identity, policy, rules, write_safety
 from app.models.user import User
+from trustdates import lex
 from trustdates.read import Line
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ class Turn:
     # the call's own brief put to the user (``past``).
     said: list[Line] | None = None
     # Dates refused this turn, by draft tool (tool_registry.dispatch).
-    refused: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
+    refused: dict[str, set[tool_registry.Refusal]] = field(default_factory=dict)
     # Every date the model passed this turn, in any tool call.
     carried: set[str] = field(default_factory=set)
     # On a voice call: the call's row, handed to the tools only a call has.
@@ -700,12 +701,14 @@ def _lines(turn: Turn) -> list[str | Line]:
     not read as today's. On a call, the call's offered words come first,
     so they are used only when the user said no date of their own."""
     dated = [line for line in turn.said or () if not line.past]
-    spoken = next(
-        (m["content"].lower() for m in reversed(turn.history) if m["role"] == "assistant"), ""
-    )
-    # The call's offer of yesterday stands once the agent has put it.
+    # The call's offer of yesterday stands once the agent has put it, in
+    # any of its lines so far: as a word of its own, not inside another
+    # ("কাল" is not in "সকাল").
+    spoken = {w for m in turn.history if m["role"] == "assistant" for w in lex.words(m["content"])}
     offered: list[str | Line] = [
-        line for line in turn.said or () if line.past and line.text.lower() in spoken
+        line
+        for line in turn.said or ()
+        if line.past and set(lex.words(line.text)) <= spoken and lex.words(line.text)
     ]
     if dated:
         return [*offered, *dated]

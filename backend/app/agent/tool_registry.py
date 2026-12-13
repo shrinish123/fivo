@@ -557,53 +557,62 @@ def _takes_dates(model: type[BaseModel]) -> bool:
     return dated.MARK in json.dumps(model.model_json_schema())
 
 
-def _fingerprint(item: dict[str, Any], field: str) -> str:
-    """What identifies a draft item apart from one date field and its
-    free-text description: the same item tried again."""
+# A refused date: the path to its draft item, the field, and what the
+# item holds apart from that field and its description.
+Refusal = tuple[tuple[str | int, ...], str, str]
+
+
+def _rest(item: dict[str, Any], field: str) -> str:
     rest = {k: v for k, v in item.items() if k not in (field, "description")}
     return json.dumps(rest, sort_keys=True, default=str)
 
 
-def _items(value: Any) -> Iterator[dict[str, Any]]:
+def _at(args: Any, path: tuple[str | int, ...]) -> Any:
+    for part in path:
+        try:
+            args = args[part]
+        except (KeyError, IndexError, TypeError):
+            return None
+    return args
+
+
+def _items(
+    value: Any, path: tuple[str | int, ...] = ()
+) -> Iterator[tuple[tuple[str | int, ...], dict[str, Any]]]:
     if isinstance(value, dict):
-        yield value
-        for v in value.values():
-            yield from _items(v)
+        yield path, value
+        for k, v in value.items():
+            yield from _items(v, (*path, k))
     elif isinstance(value, list):
-        for v in value:
-            yield from _items(v)
+        for k, v in enumerate(value):
+            yield from _items(v, (*path, k))
 
 
-def _refused_items(
-    exc: ValidationError, args: dict[str, Any], theirs: list[str]
-) -> set[tuple[str, str]]:
-    """(field, item) for each date in the user's own words that was refused."""
-    out: set[tuple[str, str]] = set()
+def _refusals(exc: ValidationError, args: dict[str, Any], refused: list[Any]) -> set[Refusal]:
+    """Each refused date argument: where it sat, and its item. A field's
+    own error points at the field; a model validator's error points at the
+    item, whose fields are searched for the refused value."""
+    out: set[Refusal] = set()
     for error in exc.errors():
-        value = error.get("input")
-        if isinstance(value, str) and value in theirs:
-            parent: Any = args
-            for part in error["loc"][:-1]:
-                try:
-                    parent = parent[part]
-                except (KeyError, IndexError, TypeError):
-                    parent = None
-                    break
-            if isinstance(parent, dict):
-                out.add((str(error["loc"][-1]), _fingerprint(parent, str(error["loc"][-1]))))
-        elif isinstance(value, dict):  # a model validator's error: the whole item
-            for field, v in value.items():
-                if isinstance(v, str) and v in theirs:
-                    out.add((field, _fingerprint(value, field)))
+        value, loc = error.get("input"), tuple(error["loc"])
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if v is not None and v in refused:
+                    out.add((loc, str(k), _rest(value, str(k))))
+        elif loc and value is not None and value in refused:
+            item = _at(args, loc[:-1])
+            if isinstance(item, dict):
+                out.add((loc[:-1], str(loc[-1]), _rest(item, str(loc[-1]))))
     return out
 
 
-def _dropped(args: dict[str, Any], refused: set[tuple[str, str]]) -> bool:
-    """Whether an item whose date was refused is back without that date."""
+def _dropped(args: dict[str, Any], refused: set[Refusal]) -> bool:
+    """Whether a draft item whose date was refused is back without that
+    date: at the same place, or the same item at another place."""
     return any(
-        not item.get(field) and _fingerprint(item, field) == print_
-        for item in _items(args)
-        for field, print_ in refused
+        not item.get(field) and (path == where or _rest(item, field) == rest)
+        for path, item in _items(args)
+        for where, field, rest in refused
     )
 
 
@@ -627,7 +636,7 @@ async def dispatch(
     surface: str = CHAT,
     call: VoiceCall | None = None,
     said: Iterable[str | Line] | None = None,
-    refused: dict[str, set[tuple[str, str]]] | None = None,
+    refused: dict[str, set[Refusal]] | None = None,
     carried: set[str] | None = None,
 ) -> dict[str, Any]:
     """Validate args + run the handler. Returns ``{"ok": bool, ...}``.
@@ -644,12 +653,13 @@ async def dispatch(
     ``session_id`` is the conversation a draft belongs to; ``call`` is the
     call's row, handed to the tools that run only on a call.
 
-    ``refused`` is kept for one turn: for each draft tool, the items whose
-    date in the user's own words was refused. The same item tried again
-    without that date is refused too, or the draft would fall back to
-    today. (A date the user never said may be dropped: that is the fix.)
-    ``carried`` is every date the model passed this turn: a day in the
-    user's message must be carried by one of them, in any tool call.
+    ``refused`` is kept for one turn: for each draft tool, where a date was
+    refused (the draft item, by its place, and the field). The same item
+    tried again without that date is refused too, or the draft would fall
+    back to today; the model asks instead. Only a message with no date
+    words at all lets a refused date go.
+    ``carried`` is every date accepted this turn, in a call that succeeded:
+    a day in the user's message must be carried by one of them.
     """
     spec = REGISTRY.get(name)
     if spec is None or surface not in spec.surfaces:
@@ -669,18 +679,20 @@ async def dispatch(
     try:
         parsed = spec.args_model.model_validate(args, context=dates_said)
     except ValidationError as exc:  # bubble as data
-        if carried is not None:
-            carried.update(dates_said.get("accepted", []))
-        if takes_dates and refused is not None and dates_said["refused_saids"]:
-            refused.setdefault(name, set()).update(
-                _refused_items(exc, args, dates_said["refused_saids"])
-            )
+        if takes_dates and refused is not None and dates_said["refused"]:
+            refused.setdefault(name, set()).update(_refusals(exc, args, dates_said["refused"]))
         return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}
-    if carried is not None:
-        carried.update(dates_said.get("accepted", []))
-    if takes_dates and refused is not None and _dropped(args, refused.get(name, set())):
+    latest = None
+    if lines:
+        latest = lines[-1].text if isinstance(lines[-1], Line) else lines[-1]
+    if (
+        takes_dates
+        and refused is not None
+        and _dropped(args, refused.get(name, set()))
+        and (not lines or any(read.has_dates(x.text if isinstance(x, Line) else x) for x in lines))
+    ):
         return {
             "ok": False,
             "error": (
@@ -688,8 +700,7 @@ async def dispatch(
                 "their words for it, or ask them which day they mean; don't leave it out."
             ),
         }
-    if takes_dates and lines:
-        latest = lines[-1].text if isinstance(lines[-1], Line) else lines[-1]
+    if takes_dates and latest is not None:
         passed = [*dates_said.get("accepted", []), *(carried or ())]
         if left := read.left_out(latest, passed):
             # A draft with no date is dated today, and a rule with no start
@@ -732,6 +743,8 @@ async def dispatch(
     if result.get("ok") is False:
         return result
     result = {"ok": True, **result}
+    if carried is not None:
+        carried.update(dates_said.get("accepted", []))
     if used := dated.resolved(dates_said):
         # What each date argument meant, weekday included: the reply is
         # written from these, never from a date the model worked out.

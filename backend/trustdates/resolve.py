@@ -298,12 +298,25 @@ def _fixed(p: ir.Point) -> bool:
 
 def _range(node: ir.Range, today: date) -> tuple[date, date]:
     start_p, end_p = _share(node.start, node.end)
-    start = _point(start_p, today, "back", today)[0]
-    end_span = _point(end_p, today, "back", today)
-    if _fixed(end_p) and end_span[1] < start:
-        # A range runs forward from its start: "25 dec to 2 jan".
-        end_span = _point(end_p, start, "forward", start)
-    end = end_span[1]
+    s, e = node.start, node.end
+    if (
+        isinstance(s, ir.Date)
+        and s.month is None
+        and s.month_rel is None
+        and isinstance(e, ir.Date)
+        and s.day > e.day
+    ):
+        # "28 to 3 nov": the 28th borrowed November, but runs from October's.
+        end = _point(end_p, today, "back", today)[1]
+        before = _add_months(_month_start(end), -1)
+        start = _real(before.year, before.month, s.day)
+    else:
+        start = _point(start_p, today, "back", today)[0]
+        end_span = _point(end_p, today, "back", today)
+        if _fixed(end_p) and end_span[1] < start:
+            # A range runs forward from its start: "25 dec to 2 jan".
+            end_span = _point(end_p, start, "forward", start)
+        end = end_span[1]
     if start > end:
         raise _UnclearError("it ends before it starts.")
     if end - start > timedelta(days=366):
@@ -333,7 +346,8 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             start, end = _range(node, today)
             end = min(end, today) if start <= today else end  # "last month to this month"
         elif isinstance(node, ir.Since):
-            start, end = _point(node.start, today, "back", today)[0], today
+            first, last = _point(node.start, today, "back", today)
+            start, end = (last + timedelta(days=1) if node.after else first), today
         elif isinstance(node, ir.Until):
             first, last = _point(node.end, today, "back", today)
             end = first - timedelta(days=1) if node.before else last
@@ -368,6 +382,12 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             return MonthOf(_month_start(_point(node, today, "back", anchor)[0]))
         raise _UnclearError("a spread starts in a month: ask which month.")
 
+    if policy in (COMING, PERIOD, DUE) and isinstance(node, ir.Since) and node.after:
+        # "After the 20th": the day after it, still to come.
+        start = _point(node.start, today, "forward", anchor)[1] + timedelta(days=1)
+        if policy == DUE or start < today:
+            raise _UnclearError("that has already gone." if start < today else "ask which day.")
+        return Day(start)
     if policy in (COMING, PERIOD, DUE) and isinstance(node, ir.Since):
         # "Since the 1st": a start already behind, said as such.
         start = _point(node.start, today, "back", anchor)[0]
@@ -393,6 +413,20 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             raise _UnclearError("that has already gone.")
         return Day(first)  # "from this month": from its first day
     way: Way = "back" if policy == PAST else "forward"
+    if (
+        way == "forward"
+        and isinstance(node, ir.Date)
+        and node.month is not None
+        and node.year is None
+        and node.year_rel is None
+        and _point(node, today, "near", today)[0] < today
+    ):
+        # "From 5 nov", said on 14 Dec: most likely a date gone by, not next
+        # November. Only the user knows.
+        raise _UnclearError(
+            f"{node.day} {calendar.month_abbr[node.month]} has gone this year; ask whether they "
+            "mean next year."
+        )
     if policy == PAST and isinstance(node, (ir.Calendar, ir.Month)):
         raise _UnclearError("this needs one day, not a whole stretch: ask which day.")
     start, _ = _point(node, today, way, anchor)

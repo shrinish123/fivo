@@ -217,7 +217,7 @@ def _piece(code: str, month: ir.Node) -> ir.Range | None:
             ir.Edge("end", "month", month=m, shift=-6) if code == "wl" else ir.Date(first, m)
         )
         return ir.Range(start, end)
-    if isinstance(month, ir.Calendar) and month.unit == "month":
+    if isinstance(month, ir.Calendar) and month.unit == "month" and month.back == 1:
         rel = month.rel
         end = ir.Date(last, month_rel=rel) if last else ir.Edge("end", "month", rel)
         start = (
@@ -438,8 +438,14 @@ class _Run:
             # Before the point: "since monday", "from the 10th", "till friday".
             if b - a >= 2:
                 for p in self._bounded(
-                    a + 1, b, leading_since="since" in first and not first & {"until", "before"}
+                    a + 1,
+                    b,
+                    leading_since=bool(first & {"since", "after"})
+                    and not first & {"until", "before"},
                 ):
+                    if "after" in first and isinstance(p.node, ir._POINTS):
+                        # "after the 10th": from the 11th
+                        out.append(Parse(ir.Since(p.node, after=True), (self.items[a], p.core[1])))
                     if "since" in first:
                         if during and isinstance(p.node, _STRETCH_NODES):
                             out.append(p)  # "orders from last week": during it
@@ -515,8 +521,8 @@ class _Run:
                     continue
                 if j - i == 1 and self.tok(i).text in lex.listed("ordinary"):
                     before = self.items[i] - 1
-                    if before < 0 or self.tokens[before].kind != "filler":
-                        continue  # "I may have": alone, an ordinary word is no date; "on sat" is
+                    if before < 0 or self.tokens[before].text not in lex.listed("dayon"):
+                        continue  # "the sun hat", "at the march": no date; "on sat" is
                 s2, sp2, un2, how2 = best[j]
                 # Ordinary words ("a", "do") count only to break a tie: "do navambar"
                 # keeps its day, but "nov on a" never beats "15 nov".
@@ -536,6 +542,17 @@ class _Run:
 # A segmentation: (score, phrases, unread words, how-long words).
 _Best = tuple[tuple[int, int, int, int], list[tuple[int, int]], list[int], set[int]]
 _SENTENCE_END = re.compile(r"[.!?;\n]")
+_YEAR = re.compile(r"\d{4}")
+
+
+def _breaks(norm: str, before: lex.Token, after: lex.Token) -> bool:
+    """Whether the text between two words ends a run of date words: a
+    sentence end, or a comma ("last week, of which") unless a year follows
+    it ("nov 5, 2025")."""
+    gap = norm[before.end : after.start]
+    return bool(_SENTENCE_END.search(gap)) or ("," in gap and not _YEAR.fullmatch(after.text))
+
+
 _STRETCH_NODES = (ir.Calendar, ir.Month, ir.Year, ir.Offset, ir.Rolling)
 
 
@@ -555,7 +572,7 @@ def read(text: str) -> Message:
         while (
             j < len(tokens)
             and tokens[j].kind in ("date", "filler", "clock")
-            and (j == i or not _SENTENCE_END.search(norm[tokens[j - 1].end : tokens[j].start]))
+            and (j == i or not _breaks(norm, tokens[j - 1], tokens[j]))
         ):
             j += 1
         items = [k for k in range(i, j) if tokens[k].kind == "date"]
@@ -645,9 +662,6 @@ class Found:
 @dataclass(frozen=True)
 class Refused:
     reason: str
-    # The words are the user's: leaving the date out is no fix, since a
-    # draft with no date is dated today.
-    theirs: bool
 
 
 def _same(s: lex.Token, m: lex.Token) -> bool:
@@ -672,27 +686,37 @@ def _trim(tokens: Sequence[lex.Token]) -> list[lex.Token]:
     return out
 
 
-def _relative(node: ir.Node, other_month: bool) -> bool:
-    """Whether a node's days may depend on the day it was said. A day and
-    month with no year ("2 jan") takes its year from that day, so it counts
-    when it was said in another month (30 Dec, read on 5 Jan)."""
+def _fixed(node: ir.Node) -> bool:
+    """A node of named days only, counted from no day: "5 dec", "june",
+    "end of november", "1 to 15 nov"."""
     if isinstance(node, ir.Range):
-        return _relative(node.start, other_month) or _relative(node.end, other_month)
+        return _fixed(node.start) and _fixed(node.end)
     if isinstance(node, ir.Since):
-        return _relative(node.start, other_month)
+        return _fixed(node.start)
     if isinstance(node, ir.Until):
-        return _relative(node.end, other_month)
+        return _fixed(node.end)
     if isinstance(node, ir.Date):
-        if node.month is None or node.month_rel is not None or node.year_rel is not None:
-            return True
-        return node.year is None and other_month
+        return node.month is not None and node.year_rel is None
     if isinstance(node, ir.Month):
-        if node.rel is not None or node.year_rel is not None:
-            return True
-        return node.year is None and other_month
+        return node.rel is None and node.year_rel is None
     if isinstance(node, ir.Edge):
-        return node.month is None or other_month
-    return not isinstance(node, ir.Year)
+        return node.month is not None
+    return isinstance(node, ir.Year)
+
+
+_POLICIES = (resolve.LOOKUP, resolve.PAST, resolve.COMING, resolve.PERIOD, resolve.DUE)
+
+
+def _relative(node: ir.Node, said_on: date, today: date) -> bool:
+    """Whether a node's days may differ between the day it was said and
+    today. Words counted from a day ("kal", "last week") always may. Named
+    days may when their year moves: "10 dec", said on 3 Dec, was coming;
+    read on 14 Dec it has gone."""
+    if not _fixed(node):
+        return True
+    return any(
+        resolve.resolve(node, said_on, p) != resolve.resolve(node, today, p) for p in _POLICIES
+    )
 
 
 def _occurrences(span: list[lex.Token], message: Message) -> Iterator[tuple[int, int]]:
@@ -708,18 +732,20 @@ def find(said: str, lines: Sequence[str | Line], today: date) -> Found | Refused
     user's words, aren't a whole date phrase, or can't be read."""
     span = _trim(lex.tokens(said))
     if not span:
-        return Refused("'said' is empty: copy the user's words for the date.", False)
-    later: Refused | None = None
+        return Refused("'said' is empty: copy the user's words for the date.")
     for raw in reversed(lines):
         line = raw if isinstance(raw, Line) else Line(raw)
         message = read(line.text)
+        refused: Refused | None = None
         for lo, hi in _occurrences(span, message):
             outcome = _at(said, lo, hi, message, line, today)
             if isinstance(outcome, Found):
                 return outcome
-            later = later or outcome
-    if later is not None:
-        return later
+            refused = refused or outcome
+        if refused is not None:
+            # The latest line with the words decides: an older copy of them
+            # may be about something else.
+            return refused
     text = lex.normalise(" ".join(said.split()))
     whole = re.compile(r"(?<![^\W\d_])" + re.escape(text) + r"(?![^\W\d_])")
     for raw in lines:
@@ -727,35 +753,27 @@ def find(said: str, lines: Sequence[str | Line], today: date) -> Found | Refused
         if whole.search(lex.normalise(" ".join(line_text.split()))):
             return Refused(
                 f"'{said}' is cut from a longer phrase in the user's message: pass the "
-                "whole phrase.",
-                True,
+                "whole phrase."
             )
     return Refused(
         f"'{said}' isn't in the user's messages. Copy their own words for the date exactly; "
-        "never write a date yourself.",
-        False,
+        "never write a date yourself."
     )
 
 
 def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) -> Found | Refused:
     toks = message.tokens
-    dated = any(
-        t.kind == "date" and not _plain_number(t) and t.text not in lex.listed("ordinary")
-        for t in toks[lo : hi + 1]
-    )
     others = [t.text for t in toks[lo : hi + 1] if t.kind == "unknown"]
     if others:
         return Refused(
             f"'{said}' has words that aren't part of a date ({', '.join(others)}): pass only "
-            "the date words.",
-            dated,
+            "the date words."
         )
     unread = [toks[k].text for k in message.unread if lo <= k <= hi]
     if unread:
         return Refused(
             f"'{said}' can't be read as a date ({', '.join(unread)} isn't understood there). "
-            "Ask the user which day they mean.",
-            True,
+            "Ask the user which day they mean."
         )
     inside = [p for p in message.phrases if p.first <= hi and lo <= p.last]
     if not inside:
@@ -763,46 +781,40 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
         if alone:
             return Found(said, alone, line, alone=True)  # "august ka total"
         return Refused(
-            f"'{said}' isn't a date. If it is the user's date, ask them which day they mean.",
-            dated,
+            f"'{said}' isn't a date. If it is the user's date, ask them which day they mean."
         )
     if len(inside) > 1:
         return Refused(
             f"'{said}' holds more than one date ({'; '.join(p.text for p in inside)}): pass each "
-            "in the field it belongs to, or ask the user.",
-            True,
+            "in the field it belongs to, or ask the user."
         )
     phrase = inside[0]
     parses = [p for p in phrase.parses if lo <= p.core[0] and p.core[1] <= hi]
     if not (phrase.first <= lo and hi <= phrase.last):
         return Refused(
-            f"'{said}' has more than the date ('{phrase.text}'): pass only the date words.", True
+            f"'{said}' has more than the date ('{phrase.text}'): pass only the date words."
         )
     if not parses:
         half = _half(lo, hi, phrase, today)
         if half is None:
-            return Refused(
-                f"'{said}' is part of '{phrase.text}': pass exactly '{phrase.text}'.", True
-            )
+            return Refused(f"'{said}' is part of '{phrase.text}': pass exactly '{phrase.text}'.")
         parses = half
     if phrase.tainted is not None:
         return Refused(
             f"'{said}' sits right next to '{phrase.tainted}', which can't be read with it. Ask "
-            "the user which day they mean.",
-            True,
+            "the user which day they mean."
         )
     nodes = tuple(dict.fromkeys(p.node for p in parses))
     if line.past:
         nodes = tuple(n for n in nodes if not (isinstance(n, ir.Offset) and n.dir == "future"))
-    other_month = line.day is not None and (line.day.year, line.day.month) != (
-        today.year,
-        today.month,
-    )
-    if line.day is not None and line.day < today and any(_relative(n, other_month) for n in nodes):
+    if (
+        line.day is not None
+        and line.day < today
+        and any(_relative(n, line.day, today) for n in nodes)
+    ):
         return Refused(
             f"'{said}' was said on {line.day:%a} {line.day.day} {line.day:%b}, so it may not mean "
-            "the same day now. Ask the user which day they mean.",
-            True,
+            "the same day now. Ask the user which day they mean."
         )
     return Found(said, nodes, line, phrase.amount)
 
@@ -868,7 +880,9 @@ def _day_like(node: ir.Node) -> bool:
 def left_out(text: str, saids: Sequence[str]) -> list[str]:
     """Day phrases in ``text`` that none of ``saids`` touches: a date the
     model left out of a draft. A whole stretch ("last week", "november")
-    is not counted; it rarely dates one thing."""
+    is not counted; it rarely dates one thing. A unit of time that nothing
+    could read ("the other day", "few days back") is counted: the user said
+    when, and only they can say which day."""
     message = read(text)
     touched: set[int] = set()
     for said in saids:
@@ -876,9 +890,21 @@ def left_out(text: str, saids: Sequence[str]) -> list[str]:
         if span:
             for lo, hi in _occurrences(span, message):
                 touched.update(range(lo, hi + 1))
-    return [
+    out = [
         p.text
         for p in message.phrases
         if any(_day_like(q.node) for q in p.parses)
         and not touched & set(range(p.first, p.last + 1))
     ]
+    for k in message.unread:
+        token = message.tokens[k]
+        if k not in touched and any({key for key, _ in r} == {"unit"} for r in token.readings):
+            out.append(token.text)
+    return out
+
+
+def has_dates(text: str) -> bool:
+    """Whether a text has any date words a phrase holds or nothing could
+    read: if not, a draft from it has no date to lose."""
+    message = read(text)
+    return bool(message.phrases or message.unread)

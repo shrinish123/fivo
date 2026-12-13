@@ -120,9 +120,11 @@ class Range:
 
 @dataclass(frozen=True)
 class Since:
-    """From a point up to today: "since monday", "from the 10th onwards"."""
+    """From a point up to today: "since monday", "from the 10th onwards".
+    With ``after``, from the day after it: "after the 10th" starts on the 11th."""
 
     start: Point
+    after: bool = False
 
 
 @dataclass(frozen=True)

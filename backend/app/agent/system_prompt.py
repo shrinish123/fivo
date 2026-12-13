@@ -114,7 +114,8 @@ DATES
 A date argument is the user's own words for it, copied exactly from their message, in
 their language and script: "last friday", "pichle mahine", "5 to 10 nov". The whole
 phrase and nothing around it. Never write a date or a year yourself, and never reword
-theirs: code reads their words and works out the days.
+theirs: code reads their words and works out the days. If they said one date in two
+places ("agle mahine se ... 10 tareekh ko"), pass each piece's words in a list.
 The tool result says what each date meant, with its weekday: write your reply from
 that. If a date is refused, the result says why: pass the user's exact words, or ask
 them which day they mean.
