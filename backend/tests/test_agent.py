@@ -4049,3 +4049,41 @@ async def test_a_fixed_date_does_not_block_a_later_draft(auth_client) -> None:
         auth_client, "propose_create_transaction", {"items": [coffee]}, lines, refused, carried
     )
     assert later.get("ok") is not False, later
+
+
+@pytest.mark.asyncio
+async def test_a_month_moved_to_the_spread_start_is_not_a_dropped_date(auth_client) -> None:
+    lines = ["manali trip 9k last month hua, use teen hisso me daal do usi mahine se"]
+    refused: dict = {}
+    item = {"merchant": "Manali", "amount": 9000, "category": "Travel", "spread_months": 3}
+    first = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "occurred_at": "last month"}]},
+        lines,
+        refused,
+    )
+    assert first["ok"] is False and "stretch" in first["error"]
+    moved = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**item, "spread_from": ["last month"]}]},
+        lines,
+        refused,
+    )
+    assert moved.get("ok") is not False, moved
+
+
+def test_a_lone_first_beside_a_date_does_not_spoil_it() -> None:
+    from trustdates import read
+
+    message = read.read("विम्याचे 12000 — चार हप्ते, पहिला पुढच्या महिन्यात")
+    assert [(p.text, p.tainted) for p in message.phrases] == [("पुढच्या महिन्यात", None)]
+
+
+def test_only_listed_vague_dates_count_as_left_out() -> None:
+    from trustdates import read
+
+    assert read.left_out("spent 200 the other day", []) == ["the other day"]
+    assert read.left_out("kuch din pehle 500 ka petrol", []) == ["kuch din pehle"]
+    assert read.left_out("புது TV 48k — மாசம் 6000 வீதம் போடு", []) == []

@@ -259,8 +259,9 @@ def _safe_to_leave(token: lex.Token) -> bool:
     day marker on its own."""
     if token.text in lex.listed("ordinary") or token.optional:
         return True
-    if all({k for k, _ in r} in ({"rel"}, {"dir"}) for r in token.readings):
-        return True  # "came back yesterday": a qualifier with nothing to qualify
+    if all({k for k, _ in r} in ({"rel"}, {"dir"}, {"nth"}) for r in token.readings):
+        # "came back yesterday", "पहिला हप्ता": a qualifier with nothing to qualify
+        return True
     return all(
         {k for k, _ in r} <= {"number", "year"}
         or {k for k, _ in r} <= {"link", "daymark", "every"}
@@ -880,9 +881,9 @@ def _day_like(node: ir.Node) -> bool:
 def left_out(text: str, saids: Sequence[str]) -> list[str]:
     """Day phrases in ``text`` that none of ``saids`` touches: a date the
     model left out of a draft. A whole stretch ("last week", "november")
-    is not counted; it rarely dates one thing. A unit of time that nothing
-    could read ("the other day", "few days back") is counted: the user said
-    when, and only they can say which day."""
+    is not counted; it rarely dates one thing. A listed vague date ("the
+    other day", "kuch din pehle") is counted: the user said when, and only
+    they can say which day."""
     message = read(text)
     touched: set[int] = set()
     for said in saids:
@@ -898,8 +899,8 @@ def left_out(text: str, saids: Sequence[str]) -> list[str]:
     ]
     for k in message.unread:
         token = message.tokens[k]
-        if k not in touched and any({key for key, _ in r} == {"unit"} for r in token.readings):
-            out.append(token.text)
+        if k not in touched and any(("vague", True) in r for r in token.readings):
+            out.append(token.text)  # "the other day": only the user can say which
     return out
 
 

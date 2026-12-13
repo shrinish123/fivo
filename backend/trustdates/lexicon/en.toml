@@ -13,6 +13,9 @@ dayon = ["on", "dated"]
 ordinary = ["is", "do", "me", "a", "may", "sun", "sat", "wed", "mon", "jan", "mar", "march", "aug", "august", "dec"]
 # Words read through one slip ("yesterdy", "wendesday"): long date words
 # with no English word one slip away ("sunday" is left out: "sundae").
+# Dates no rule can pin down: read as a date, never as a day, so a draft
+# can't drop them and the model asks.
+vague = ["the other day", "other day", "a few days ago", "few days ago", "a few days back", "few days back", "some days ago", "recently", "a while ago", "the other week"]
 typo = ["yesterday", "tomorrow", "fortnight", "weekend", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "january", "february", "september", "october", "november", "december", "tonight", "beginning"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["every", "per", "each"]
