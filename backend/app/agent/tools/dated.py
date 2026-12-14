@@ -102,12 +102,15 @@ def _describe(result: resolve.Result) -> str:
     return result.reason
 
 
-def _refuse(info: ValidationInfo, said: str, reason: str) -> ValueError:
+def _refuse(info: ValidationInfo, said: str, reason: str, *, hold: bool = True) -> ValueError:
     """A refused date argument. The dispatcher then blocks the same draft
     item coming back without it this turn: a draft with no date is dated
-    today, so dropping a date is never the fix for one refused."""
+    today, so dropping a date is never the fix for one refused. Unless not
+    ``hold``: a day still to come, for spending, may belong to something
+    else in the message ("snacks for tomorrow's party")."""
     ctx = _ctx(info)
-    ctx.setdefault("refused", []).append(ctx.get("raw"))
+    if hold:
+        ctx.setdefault("refused", []).append(ctx.get("raw"))
     ctx.setdefault("refused_why", []).append((ctx.get("raw"), reason))
     return ValueError(reason)
 
@@ -243,6 +246,16 @@ def _resolved(
     if results:
         options = " or ".join(_describe(r) for r in results)
         raise _refuse(info, said, f"'{said}' could mean {options}. Ask the user which they mean.")
+    if policy == resolve.PAST and all(a.reason == resolve.NOT_YET for a in asks):
+        raise _refuse(
+            info,
+            said,
+            f"'{said}' hasn't happened yet, so it can't date spending. If it is the day of "
+            "something else in the message (an event this was bought for), leave it out and "
+            "the draft is dated today. If the user means a payment still to come, tell them "
+            "only past spending can be logged.",
+            hold=False,
+        )
     raise _refuse(info, said, f"'{said}': {asks[0].reason} Ask the user which date they mean.")
 
 

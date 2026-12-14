@@ -1009,12 +1009,14 @@ def _day_like(node: ir.Node) -> bool:
     return isinstance(node, (ir.Weekday, ir.Date, ir.Edge))
 
 
-def left_out(text: str, saids: Sequence[str]) -> list[str]:
+def left_out(text: str, saids: Sequence[str], *, past: bool = False) -> list[str]:
     """Day phrases in ``text`` that none of ``saids`` touches: a date the
     model left out of a draft. A whole stretch ("last week", "november")
     is not counted; it rarely dates one thing. A listed vague date ("the
     other day", "kuch din pehle") is counted: the user said when, and only
-    they can say which day."""
+    they can say which day. With ``past`` (a draft of spending), a day
+    that can only be still to come ("tomorrow's party") is not counted:
+    it can't date what was spent, so it belongs to something else."""
     message = read(text)
     touched: set[int] = set()
     for said in saids:
@@ -1027,6 +1029,7 @@ def left_out(text: str, saids: Sequence[str]) -> list[str]:
         for p in message.phrases
         if any(_day_like(q.node) for q in p.parses)
         and not touched & set(range(p.first, p.last + 1))
+        and not (past and all(_ahead(q.node) for q in p.parses))
     ]
     for k in message.unread:
         token = message.tokens[k]
@@ -1035,6 +1038,13 @@ def left_out(text: str, saids: Sequence[str]) -> list[str]:
         if any(("vague", True) in r for r in token.readings) or _vague_count(k, message):
             out.append(token.text)  # "the other day", "a few days ago": only the user knows
     return out
+
+
+def _ahead(node: ir.Node) -> bool:
+    """A day that can only be still to come: "tomorrow", "in 3 days"."""
+    if isinstance(node, ir.Since):
+        return _ahead(node.start)
+    return isinstance(node, ir.Offset) and node.dir == "future" and node.count > 0
 
 
 def _vague_count(k: int, message: Message) -> bool:

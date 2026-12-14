@@ -60,6 +60,10 @@ class Ask:
 Result = Day | Span | MonthOf | Ask
 
 
+# Why a past-only field refuses a day still to come.
+NOT_YET = "that hasn't happened yet."
+
+
 class _UnclearError(Exception):
     pass
 
@@ -137,7 +141,7 @@ def _pick(candidates: list[date], today: date, way: Way, anchor: date) -> date:
     if way == "back":
         past = [c for c in candidates if c <= today]
         if not past:
-            raise _UnclearError("that hasn't happened yet.")
+            raise _UnclearError(NOT_YET)
         return max(past)
     if way == "forward":
         ahead = [c for c in candidates if c >= today]
@@ -460,7 +464,7 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
         raise _UnclearError("this needs one day, not a whole stretch: ask which day.")
     start, _ = _point(node, today, way, anchor)
     if policy == PAST and start > today:
-        raise _UnclearError("that hasn't happened yet.")
+        raise _UnclearError(NOT_YET)
     if policy in (COMING, PERIOD, DUE) and start < today:
         if (
             isinstance(node, (ir.Calendar, ir.Month))
