@@ -655,7 +655,9 @@ def _settle(args: dict[str, Any], refused: set[Refusal]) -> None:
 
 # Refusals that mean part of the user's phrase couldn't be read: the rest
 # of it alone is a different date ("15 tarikh" of "15 tarikh ke baad").
-_UNREAD = ("aren't part of a date", "has more than the date", "can't be read as a date")
+# Words the user gave that aren't dates ("food last month") may be dropped: that
+# is the fix the refusal asks for.
+_UNREAD = ("can't be read as a date", "sits right next to")
 _LOOKUPS = "*lookups"
 
 

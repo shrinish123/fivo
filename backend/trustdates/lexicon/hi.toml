@@ -3,7 +3,7 @@ lang = "hi"
 stems = true
 endings = ["े", "ों", "ी", "ा", "ें", "से", "तक"]
 
-fillers = ["बीच", "का", "की", "के", "को", "में", "मे", "वाला", "वाले", "वाली", "तारीख", "तारीख़"]
+fillers = ["का", "की", "के", "को", "में", "मे", "वाला", "वाले", "वाली", "तारीख", "तारीख़"]
 daymark = ["तारीख", "तारीख़"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["हर", "प्रति", "प्रत्येक"]
@@ -120,11 +120,11 @@ ir = { type = "weekday", day = "{weekday}", rel = "last" }
 
 [[phrase]]
 say = ["पहली", "पहला"]
-mean = [{nth = 1}, {number = 1, ordinal = true}]
+mean = [{nth = 1}, {number = 1, ordword = true}]
 
 [[phrase]]
 say = ["दसवीं", "दसवी"]
-mean = [{number = 10, ordinal = true}]
+mean = [{number = 10, ordword = true}]
 
 [[phrase]]
 say = ["आज ही"]

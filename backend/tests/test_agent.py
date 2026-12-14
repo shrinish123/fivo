@@ -4087,3 +4087,61 @@ def test_only_listed_vague_dates_count_as_left_out() -> None:
     assert read.left_out("spent 200 the other day", []) == ["the other day"]
     assert read.left_out("kuch din pehle 500 ka petrol", []) == ["kuch din pehle"]
     assert read.left_out("புது TV 48k — மாசம் 6000 வீதம் போடு", []) == []
+
+
+# --- fifth review: start words, spread start, narrowing ------------------------
+
+
+def test_a_start_word_may_be_left_off_only_if_the_day_is_the_same() -> None:
+    from pydantic import ValidationError
+
+    from app.agent.tools import writes
+
+    base = {"merchant": "Gym", "amount": 2000, "frequency": "monthly"}
+    with pytest.raises(ValidationError, match="part of"):
+        _validated(
+            writes.ProposeCreateRecurringArgs,
+            {**base, "start_date": "the 1st"},
+            ["gym 2000 monthly since the 1st"],
+        )
+    args, _ = _validated(
+        writes.ProposeCreateRecurringArgs,
+        {**base, "start_date": "next month"},
+        ["gym 2000 monthly starting next month"],
+    )
+    assert str(args.start_date) == "2027-01-01"
+
+
+def test_a_purchase_day_that_repeats_the_spread_start_is_kept() -> None:
+    from app.agent.tools import writes
+
+    args, _ = _validated(
+        writes.ProposeCreateTransactionArgs,
+        {
+            "items": [
+                {
+                    "merchant": "Laptop",
+                    "amount": 60000,
+                    "occurred_at": "30 nov",
+                    "spread_from": "30 nov",
+                    "spread_months": 6,
+                }
+            ]
+        },
+        ["bought a laptop for 60000 on 30 nov, spread it over 6 months"],
+    )
+    assert args.items[0].occurred_at.astimezone().date().isoformat() == "2026-11-30"
+
+
+@pytest.mark.asyncio
+async def test_dropping_words_that_are_not_dates_is_allowed(auth_client) -> None:
+    refused: dict = {}
+    lines = ["food last month"]
+    first = await _dispatch_as(
+        auth_client, "list_transactions", {"period": "food last month"}, lines, refused
+    )
+    assert first["ok"] is False
+    retry = await _dispatch_as(
+        auth_client, "list_transactions", {"period": "last month"}, lines, refused
+    )
+    assert retry.get("ok") is not False, retry

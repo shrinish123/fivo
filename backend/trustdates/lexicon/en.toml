@@ -7,6 +7,8 @@ fillers = ["the", "of", "on", "at", "onward", "over", "during"]
 measure = ["kg", "kgs", "kilo", "kilos", "g", "gm", "gms", "l", "ltr", "litre", "liter", "ml", "dozen", "plate", "plates", "cup", "cups", "packet", "of"]
 during = ["from"]
 back = ["since"]
+# Since-words that only look forward: "3 months onwards" is no count to today.
+forward = ["onwards", "onward"]
 daymark = ["date"]
 # A bare day number right after these is a day: "paid 999 for gym on 5".
 dayon = ["on", "dated"]
@@ -344,3 +346,8 @@ mean = [{quarter_n = 4}]
 [[phrase]]
 say = ["last day of every month", "last day of each month", "last day of the month", "end of every month", "end of each month", "every month end", "month end", "month-end"]
 mean = [{edge = "end", unit = "month"}]
+
+# "FY2024-25", written as the year it starts in (lex.normalise).
+[[phrase]]
+say = ["fyfrom"]
+mean = [{unit = "fy", fystart = true}]
