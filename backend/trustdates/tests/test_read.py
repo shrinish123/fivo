@@ -637,3 +637,10 @@ def test_beech_is_not_a_filler_any_more() -> None:
     assert isinstance(
         read.find("december ke beech", ["december ke beech mein kitna"], T), read.Refused
     )
+
+
+def test_a_day_still_to_come_is_not_left_out_of_spending() -> None:
+    message = "got snacks worth 900 for tomorrow's party"
+    assert read.left_out(message, [], past=True) == []
+    assert read.left_out(message, []) == ["tomorrow"]
+    assert read.left_out("chai 20 yesterday", [], past=True) == ["yesterday"]

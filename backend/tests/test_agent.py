@@ -4145,3 +4145,58 @@ async def test_dropping_words_that_are_not_dates_is_allowed(auth_client) -> None
         auth_client, "list_transactions", {"period": "last month"}, lines, refused
     )
     assert retry.get("ok") is not False, retry
+
+
+@pytest.mark.asyncio
+async def test_a_dated_spending_draft_is_not_blocked_by_another_thing_s_day(auth_client) -> None:
+    # The 25th is the trip's day, not the day the tickets were bought.
+    flight = {"merchant": "Flight tickets", "amount": 12000, "category": "Travel"}
+    lines = ["booked flight tickets for 12000 today, the trip is on the 25th"]
+    dated = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**flight, "occurred_at": "today"}]},
+        lines,
+        {},
+        set(),
+    )
+    assert dated["ok"] is True, dated
+    undated = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [flight]}, lines, {}, set()
+    )
+    assert "no date argument" in undated["error"]
+
+
+@pytest.mark.asyncio
+async def test_two_items_keep_the_left_out_check_though_one_is_dated(auth_client) -> None:
+    milk = {"merchant": "Milk", "amount": 50, "category": "Groceries", "occurred_at": "today"}
+    bread = {"merchant": "Bread", "amount": 40, "category": "Groceries"}
+    result = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [milk, bread]},
+        ["milk 50 today and bread 40 on the 10th"],
+        {},
+        set(),
+    )
+    assert "no date argument" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_day_still_to_come_may_be_left_out_of_spending(auth_client) -> None:
+    refused: dict[str, set[tuple[str, str]]] = {}
+    snacks = {"merchant": "Snacks", "amount": 900, "category": "Food & Dining"}
+    lines = ["got snacks worth 900 for tomorrow's party"]
+    first = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**snacks, "occurred_at": "tomorrow"}]},
+        lines,
+        refused,
+        set(),
+    )
+    assert first["ok"] is False and "can't date spending" in first["error"]
+    retry = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [snacks]}, lines, refused, set()
+    )
+    assert retry["ok"] is True, retry
