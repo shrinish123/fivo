@@ -191,7 +191,33 @@ def _point(p: ir.Point, today: date, way: Way, anchor: date) -> tuple[date, date
     if isinstance(p, ir.Month):
         first = _month(p, today, way, anchor)
         return first, _month_end(first)
+    if isinstance(p, ir.Quarter):
+        return _quarter(p, today, way)
+    if p.fy:
+        return date(p.year, 4, 1), date(p.year + 1, 3, 31)
     return date(p.year, 1, 1), date(p.year, 12, 31)
+
+
+def _quarter(p: ir.Quarter, today: date, way: Way) -> tuple[date, date]:
+    """Quarter n of a financial year (from April) or a calendar year. With
+    no "this" or "last", the latest one that has started, for a lookup."""
+    if p.fy is None:
+        raise _UnclearError("a financial-year or a calendar-year quarter? Ask which.")
+    first_month = 4 if p.fy else 1
+    this_year = (
+        (today.year if today.month >= first_month else today.year - 1) if p.fy else today.year
+    )
+
+    def span(year: int) -> tuple[date, date]:
+        start = _add_months(date(year, first_month, 1), 3 * (p.n - 1))
+        return start, _month_end(_add_months(start, 2))
+
+    if p.rel is not None:
+        return span(this_year + _shift(today, p.rel))
+    start, end = span(this_year)
+    if way == "back" and start > today:
+        start, end = span(this_year - 1)
+    return start, end
 
 
 def _year_of(rel: ir.Rel | None, year: int | None, today: date) -> int | None:
@@ -363,7 +389,10 @@ def _resolve(node: ir.Node, today: date, policy: Policy, anchor: date) -> Result
             return Span(begin, min(end, today))
         else:
             start, end = _point(node, today, "back", today)
-            if isinstance(node, (ir.Calendar, ir.Month, ir.Year)) and start <= today <= end:
+            if (
+                isinstance(node, (ir.Calendar, ir.Month, ir.Year, ir.Quarter))
+                and start <= today <= end
+            ):
                 end = today  # a stretch in progress stops at today
         if start > today:
             raise _UnclearError("that hasn't started yet: there is nothing to look up.")

@@ -112,8 +112,17 @@ def normalise(text: str) -> str:
     text = "".join(_DIGITS.get(ch, ch) for ch in text)
     for pattern, full in _SHORTHAND:
         text = pattern.sub(full, text)
+    # "FY2024-25", "fy 24-25": the financial year by the year it starts in.
+    text = _FY.sub(lambda m: f"fy {_full_year(m[1])}", text)
     # "5-nov", "05-nov-2025": a dash between a number and a word is a space.
     return _DASHED.sub(" ", text)
+
+
+_FY = re.compile(r"\bfy\s*'?(\d{4}|\d{2})\s*[-–/]\s*(\d{2,4})\b")
+
+
+def _full_year(y: str) -> int:
+    return int(y) if len(y) == 4 else 2000 + int(y)
 
 
 def _split(text: str) -> list[tuple[str, int, int]]:

@@ -3,7 +3,7 @@
 lang = "hi_latn"
 stems = false
 
-fillers = ["beech", "bich", "lekar", "ka", "ki", "ke", "ko", "mein", "me", "pe", "par", "wala", "wale", "wali", "waala", "waale", "tareekh", "tarikh", "tarik", "tareek"]
+fillers = ["beech", "bich", "lekar", "ka", "ki", "ke", "ko", "mein", "me", "pe", "par", "wala", "wale", "wali", "waala", "waale", "tareekh", "tarikh", "tarik", "tareek", "wale", "waale", "wala"]
 daymark = ["tareekh", "tarikh", "tarik", "tareek"]
 # Ordinary words that are also date words: left out of a date when they
 # can't join it ("I may", "ye kal wala").
@@ -149,3 +149,52 @@ ir = { type = "weekday", day = "{weekday}" }
 [[template]]
 say = "{number:1-14} se {number2:15-28} {month} tak"
 ir = { type = "range", start = { type = "date", day = "{number}" }, end = { type = "date", day = "{number2}", month = "{month}" } }
+
+# Ordinal words as days of the month: "pehli se dasvi tarikh tak".
+[[phrase]]
+say = ["pehli", "pahli", "pehla", "pahla"]
+mean = [{nth = 1}, {number = 1, ordinal = true}]
+
+[[phrase]]
+say = ["doosri", "dusri", "doosra", "dusra"]
+mean = [{nth = 2}, {number = 2, ordinal = true}]
+
+[[phrase]]
+say = ["teesri", "tisri", "teesra", "tisra"]
+mean = [{nth = 3}, {number = 3, ordinal = true}]
+
+[[phrase]]
+say = ["chauthi", "chautha"]
+mean = [{nth = 4}, {number = 4, ordinal = true}]
+
+[[phrase]]
+say = ["paanchvi", "panchvi", "paanchvin"]
+mean = [{number = 5, ordinal = true}]
+
+[[phrase]]
+say = ["chhathi", "chhati", "chhatvi"]
+mean = [{number = 6, ordinal = true}]
+
+[[phrase]]
+say = ["saatvi", "satvi"]
+mean = [{number = 7, ordinal = true}]
+
+[[phrase]]
+say = ["aathvi", "athvi"]
+mean = [{number = 8, ordinal = true}]
+
+[[phrase]]
+say = ["nauvi", "novi"]
+mean = [{number = 9, ordinal = true}]
+
+[[phrase]]
+say = ["dasvi", "dasvin", "dusvi"]
+mean = [{number = 10, ordinal = true}]
+
+[[phrase]]
+say = ["aaj hi", "aj hi"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["har mahine ki aakhri tarikh", "har mahine ke aakhri din", "mahine ke aakhri din", "mahine ki aakhri tarikh", "har mahine ke end mein"]
+mean = [{edge = "end", unit = "month"}]

@@ -116,3 +116,15 @@ ir = { type = "offset", count = "{number}", unit = "day", dir = "past" }
 [[template]]
 say = "गेल्या {weekday}"
 ir = { type = "weekday", day = "{weekday}", rel = "last" }
+
+[[phrase]]
+say = ["आजच"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["कालच"]
+mean = [{number = 1, unit = "day", dir = "past"}]
+
+[[phrase]]
+say = ["परवाच"]
+mean = [{number = 2, unit = "day", dir = "past"}]

@@ -94,9 +94,21 @@ class Month:
 
 @dataclass(frozen=True)
 class Year:
-    """A year by number: "2025"."""
+    """A year by number: "2025". With ``fy``, the Indian financial year
+    that starts in April of it: "FY2024-25"."""
 
     year: int
+    fy: bool = False
+
+
+@dataclass(frozen=True)
+class Quarter:
+    """A quarter by number: "Q3 of this financial year". ``fy``: counted
+    from April (True), from January (False), or not said (None: asked)."""
+
+    n: int
+    fy: bool | None = None
+    rel: Rel | None = None
 
 
 @dataclass(frozen=True)
@@ -107,7 +119,7 @@ class Rolling:
     unit: Unit
 
 
-Point = Offset | Weekday | Date | Edge | Calendar | Month | Year
+Point = Offset | Weekday | Date | Edge | Calendar | Month | Year | Quarter
 
 
 @dataclass(frozen=True)
@@ -146,13 +158,14 @@ _TYPES: dict[str, type] = {
     "calendar": Calendar,
     "month": Month,
     "year": Year,
+    "quarter": Quarter,
     "rolling": Rolling,
     "range": Range,
     "since": Since,
     "until": Until,
 }
 _NAMES = {cls: name for name, cls in _TYPES.items()}
-_POINTS = (Offset, Weekday, Date, Edge, Calendar, Month, Year)
+_POINTS = (Offset, Weekday, Date, Edge, Calendar, Month, Year, Quarter)
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +293,9 @@ def _validate(node: Node) -> None:
         _check(not (node.year and node.year_rel), "month: give year or year_rel, not both.")
     elif isinstance(node, Year):
         _int(node.year, 1900, 2100, "year.year")
+    elif isinstance(node, Quarter):
+        _int(node.n, 1, 4, "quarter.n")
+        _rel(node.rel, "quarter.rel")
     elif isinstance(node, Rolling):
         _int(node.count, 1, 999, "rolling.count")
         _check(

@@ -467,3 +467,77 @@ def test_two_days_or_two_months_join_as_one_stretch() -> None:
         ir.Range(ir.Month(10), ir.Month(11))
     ]
     assert compose.compose([[ir.Calendar("week", "last")], [ir.Date(5, 11)]]) == []
+
+
+# --- coverage round: phrases from sets 7 and 8 --------------------------------
+
+
+@pytest.mark.parametrize(
+    "said,message,want",
+    [
+        (
+            "first ten days of last month",
+            "show the first ten days of last month",
+            resolve.Span(date(2026, 11, 1), date(2026, 11, 10)),
+        ),
+        (
+            "week 2 of last month",
+            "week 2 of last month",
+            resolve.Span(date(2026, 11, 8), date(2026, 11, 14)),
+        ),
+        (
+            "is mahine pehli se dasvi tarikh tak",
+            "is mahine pehli se dasvi tarikh tak kya gaya",
+            resolve.Span(date(2026, 12, 1), date(2026, 12, 10)),
+        ),
+        ("15 din se", "15 din se petrol", resolve.Span(date(2026, 11, 29), T)),
+        ("పదిహేను రోజులుగా", "పదిహేను రోజులుగా పెట్రోల్", resolve.Span(date(2026, 11, 29), T)),
+        ("ஒரு மாசமா", "ஒரு மாசமா பெட்ரோல்", resolve.Span(date(2026, 11, 14), T)),
+        (
+            "trailing twelve months",
+            "trailing twelve months spend",
+            resolve.Span(date(2025, 12, 14), T),
+        ),
+        (
+            "Q3 of this financial year",
+            "how much in Q3 of this financial year",
+            resolve.Span(date(2026, 10, 1), T),
+        ),
+        (
+            "FY2024-25",
+            "ITR prep: need FY2024-25 total",
+            resolve.Span(date(2024, 4, 1), date(2025, 3, 31)),
+        ),
+        ("fy 24-25", "expenses for fy 24-25", resolve.Span(date(2024, 4, 1), date(2025, 3, 31))),
+        ("முந்தாநேத்து", "முந்தாநேத்து 500", resolve.Span(date(2026, 12, 11), date(2026, 12, 11))),
+        ("आजच", "आजच घेतला", resolve.Span(T, T)),
+        (
+            "இந்த வருஷம் ஜனவரிலேர்ந்து இதுவரை",
+            "இந்த வருஷம் ஜனவரிலேர்ந்து இதுவரை மருந்துக்கு",
+            resolve.Span(date(2026, 1, 1), T),
+        ),
+        (
+            "এই আর্থিক বছরে এখন পর্যন্ত",
+            "এই আর্থিক বছরে এখন পর্যন্ত মোট খরচ",
+            resolve.Span(date(2026, 4, 1), T),
+        ),
+    ],
+)
+def test_coverage_phrases_read_as_meant(said: str, message: str, want: resolve.Span) -> None:
+    got = [resolve.resolve(n, T, resolve.LOOKUP) for n in nodes(said, message)]
+    assert want in got, got
+
+
+def test_the_last_day_of_every_month_starts_at_this_months_end() -> None:
+    (node,) = nodes("last day of every month", "emi 4500 on the last day of every month")
+    assert resolve.resolve(node, T, resolve.COMING) == resolve.Day(date(2026, 12, 31))
+
+
+def test_a_quarter_with_no_year_kind_is_asked_about() -> None:
+    (node,) = nodes("Q3", "how much in Q3")
+    assert isinstance(resolve.resolve(node, T, resolve.LOOKUP), resolve.Ask)
+
+
+def test_two_weeks_is_still_a_count_not_week_two() -> None:
+    (node,) = nodes("2 weeks ago", "spent 2 weeks ago")
+    assert node == ir.Offset(2, "week")

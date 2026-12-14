@@ -67,6 +67,24 @@ TARGETS = {
             extra={"thinking": {"type": "disabled"}},
             note="Paid from the plan's monthly API credit; no daily cap of our own",
         ),
+        # The same model, thinking before it answers: chat only. On set 8 it
+        # cut wrong dates by about a quarter at the same cost (more output
+        # tokens, but input is most of the bill), and added about 0.3s a
+        # call, too slow for a phone call's first words.
+        Target(
+            "anthropic/haiku-5-5-thinking",
+            "anthropic",
+            "claude-haiku-5-5",
+            frozenset({TOOLS, CHAT, JSON, VISION}),
+            price_in=0.10,
+            price_out=0.50,
+            list_in=0.10,
+            list_out=0.50,
+            no_temperature=True,
+            # Thinking at Haiku 5.5's default effort (medium), with room for it.
+            extra={"thinking": {"type": "adaptive"}, "max_tokens": 8192},
+            note="Paid from the plan's monthly API credit; no daily cap of our own",
+        ),
         Target(
             "groq/gpt-oss-120b",
             "groq",
@@ -114,7 +132,7 @@ ROUTES = {
             TOOLS,
             (
                 # First: the plan's monthly API credit pays for it.
-                RouteEntry("anthropic/haiku-5-5"),
+                RouteEntry("anthropic/haiku-5-5-thinking"),
                 RouteEntry("groq/gpt-oss-120b"),
                 # Its own Groq quota, separate from 120b's.
                 RouteEntry("groq/gpt-oss-20b"),

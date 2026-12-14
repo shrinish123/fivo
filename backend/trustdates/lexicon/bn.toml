@@ -50,6 +50,7 @@ clock = ["টায়", "টা", "সকালে", "সকাল", "বিক
 12 = ["ডিসেম্বর"]
 
 [unit]
+fy = ["আর্থিক বছর", "আর্থিক বছরে", "অর্থবছর"]
 day = ["দিন"]
 week = ["সপ্তাহ"]
 month = ["মাস"]
@@ -79,6 +80,7 @@ end = ["শেষ"]
 since_after = ["থেকে"]
 after_after = ["পর", "পরে", "পর থেকে", "এর পর", "এর পর থেকে"]
 until_after = ["পর্যন্ত"]
+sofar = ["এখন পর্যন্ত", "এখন অবধি", "আজ পর্যন্ত"]
 
 [[phrase]]
 say = ["আজ", "আজকে"]
@@ -115,3 +117,19 @@ ir = { type = "offset", count = "{number}", unit = "day", dir = "past" }
 [[template]]
 say = "গত {weekday}"
 ir = { type = "weekday", day = "{weekday}", rel = "last" }
+
+[[phrase]]
+say = ["আজই"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["দিন ধরে"]
+mean = [{rel = "last", unit = "day"}]
+
+[[phrase]]
+say = ["মাস ধরে"]
+mean = [{rel = "last", unit = "month"}]
+
+[[phrase]]
+say = ["সপ্তাহ ধরে"]
+mean = [{rel = "last", unit = "week"}]

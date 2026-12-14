@@ -87,7 +87,7 @@ year = ["year", "years", "yr", "yrs"]
 fy = ["financial year", "fy", "fiscal year", "fin year", "financial yr", "fin yr", "fiscal yr"]
 
 [rel]
-last = ["last", "previous", "prev", "past", "lst"]
+last = ["last", "previous", "prev", "past", "lst", "trailing"]
 this = ["this", "current", "ths", "dis"]
 next = ["next", "coming", "upcoming", "nxt"]
 
@@ -322,3 +322,25 @@ mean = [{rel = "this", unit = "month"}]
 [[phrase]]
 say = ["year to date", "ytd"]
 mean = [{rel = "this", unit = "year"}]
+
+# Quarters by number: "Q3 of this financial year".
+[[phrase]]
+say = ["q1", "1st quarter", "first quarter"]
+mean = [{quarter_n = 1}]
+
+[[phrase]]
+say = ["q2", "2nd quarter", "second quarter"]
+mean = [{quarter_n = 2}]
+
+[[phrase]]
+say = ["q3", "3rd quarter", "third quarter"]
+mean = [{quarter_n = 3}]
+
+[[phrase]]
+say = ["q4", "4th quarter", "fourth quarter"]
+mean = [{quarter_n = 4}]
+
+# The last day of each month, for something that repeats.
+[[phrase]]
+say = ["last day of every month", "last day of each month", "last day of the month", "end of every month", "end of each month", "every month end", "month end", "month-end"]
+mean = [{edge = "end", unit = "month"}]
