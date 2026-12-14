@@ -200,7 +200,6 @@ def test_a_word_with_two_meanings_keeps_both_for_the_field_to_settle() -> None:
     "message,said,why",
     [
         ("spent 200 the day before yesterday", "yesterday", "longer phrase"),
-        ("show spending from the 10th onwards", "the 10th", "part of"),
         ("how much did i spend last to last week", "last week", "longer phrase"),
         ("spends from 1 to 15 nov", "15 nov", "part of"),
         ("1 nov to 15 nov", "1 nov", "part of"),
@@ -211,7 +210,6 @@ def test_a_word_with_two_meanings_keeps_both_for_the_field_to_settle() -> None:
         ("aaj kal sab mehenga", "aaj", "next to"),
         ("paid 500 yesterday", "500 yesterday", "more than the date"),
         ("auto yesterday please", "auto yesterday", "aren't part of a date"),
-        ("जानेवारीनंतरचा खर्च", "जानेवारीनंतरचा", "aren't part of a date"),  # "after January"
         ("spends from 1 to 15 nov", "1 nov", "isn't in the user's messages"),
     ],
 )
@@ -446,3 +444,26 @@ def test_a_start_whose_day_has_gone_this_year_is_asked_about() -> None:
 def test_a_vague_day_counts_as_left_out() -> None:
     assert read.left_out("spent 200 the other day", []) == ["the other day"]
     assert read.left_out("auto 100 every day", []) == []
+
+
+def test_a_start_word_left_off_is_marked_for_start_fields_only() -> None:
+    found = read.find("the 10th", ["show spending from the 10th onwards"], T)
+    assert isinstance(found, read.Found) and found.unstarted == "from the 10th onwards"
+    gone = read.Line("rent from 10 dec", day=date(2026, 12, 3))
+    assert isinstance(read.find("10 dec", [gone], T), read.Refused)  # still checked
+
+
+def test_after_words_in_each_language_start_the_day_after() -> None:
+    (node,) = nodes("जानेवारीनंतरचा", "जानेवारीनंतरचा खर्च")  # "after January"
+    assert node == ir.Since(ir.Month(1), after=True)
+    (node,) = nodes("pandrah tarikh ke baad", "pandrah tarikh ke baad kitna gaya")
+    assert node == ir.Since(ir.Date(15), after=True)
+
+
+def test_two_days_or_two_months_join_as_one_stretch() -> None:
+    from trustdates import compose
+
+    assert compose.compose([[ir.Month(10)], [ir.Month(11)]]) == [
+        ir.Range(ir.Month(10), ir.Month(11))
+    ]
+    assert compose.compose([[ir.Calendar("week", "last")], [ir.Date(5, 11)]]) == []

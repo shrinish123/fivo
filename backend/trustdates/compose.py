@@ -7,7 +7,9 @@ fixed rules, and joins nothing else:
 
 - a month and a day of it: "next month" + "the 10th", "june" + "5 tareekh";
 - a year and what it holds: "last year" + "jan to dec", "2025" + "june";
-- a week and a day of it: "last week" + "friday".
+- a week and a day of it: "last week" + "friday";
+- two ends of one stretch, in the order said: "oct" + "nov", "monday" +
+  "yesterday" (from the first to the last).
 
 A start said on either piece ("agle mahine se") stays a start. Pieces that
 don't fit these rules don't make a date, and the model asks the user.
@@ -87,6 +89,10 @@ def _join(a: ir.Node, b: ir.Node) -> ir.Node | None:
     if isinstance(inner_a, (ir.Until, ir.Rolling)) or isinstance(inner_b, (ir.Until, ir.Rolling)):
         return None
     joined = _pair(inner_a, inner_b) or _pair(inner_b, inner_a)
+    if joined is None and not starts and _ends(inner_a, inner_b):
+        # "oct" + "nov", "yesterday" + "today": one stretch, first to last.
+        # A field that needs one day refuses it.
+        joined = ir.Range(inner_a, inner_b)  # type: ignore[arg-type]
     if joined is None:
         return None
     try:
@@ -100,6 +106,20 @@ def _join(a: ir.Node, b: ir.Node) -> ir.Node | None:
             return None
         return ir.Since(joined, after=after)
     return joined
+
+
+_DAYS = (ir.Offset, ir.Weekday, ir.Date)
+
+
+def _months(node: ir.Node) -> bool:
+    return isinstance(node, ir.Month) or (isinstance(node, ir.Calendar) and node.unit == "month")
+
+
+def _ends(a: ir.Node, b: ir.Node) -> bool:
+    """Two ends of one stretch of the same kind: two days ("monday" and
+    "yesterday") or two months ("oct" and "nov"). A week and a day, or a
+    month and a day, are not."""
+    return (isinstance(a, _DAYS) and isinstance(b, _DAYS)) or (_months(a) and _months(b))
 
 
 def compose(pieces: Sequence[Sequence[ir.Node]]) -> list[ir.Node]:

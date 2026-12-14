@@ -653,6 +653,24 @@ def _settle(args: dict[str, Any], refused: set[Refusal]) -> None:
                 refused.discard(refusal)
 
 
+# Refusals that mean part of the user's phrase couldn't be read: the rest
+# of it alone is a different date ("15 tarikh" of "15 tarikh ke baad").
+_UNREAD = ("aren't part of a date", "has more than the date", "can't be read as a date")
+_LOOKUPS = "*lookups"
+
+
+def _narrowed(accepted: list[str], refused: set[Refusal], lines: list[str]) -> str | None:
+    """An accepted lookup phrase that is only part of the user's phrase
+    refused earlier this turn, because the rest of it couldn't be read."""
+    for said in accepted:
+        mine = set(lex.words(said))
+        for _, _, words in refused:
+            theirs = any(set(words) <= set(lex.words(line)) for line in lines)
+            if mine and mine < set(words) and theirs:
+                return said
+    return None
+
+
 def _why(exc: ValidationError) -> str:
     """One line per bad argument, in words the model can act on."""
     lines = []
@@ -719,6 +737,12 @@ async def dispatch(
     except ValidationError as exc:  # bubble as data
         if takes_dates and refused is not None and dates_said["refused"]:
             refused.setdefault(name, set()).update(_refusals(exc, args, dates_said["refused"]))
+        if not spec.returns_proposal and refused is not None:
+            refused.setdefault(_LOOKUPS, set()).update(
+                ("", "", _words(raw))
+                for raw, why in dates_said.get("refused_why", [])
+                if any(m in why for m in _UNREAD)
+            )
         return {"ok": False, "error": f"args validation failed: {_why(exc)}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"args validation failed: {exc}"}
@@ -735,6 +759,19 @@ async def dispatch(
             "error": (
                 "A date the user said for this draft was refused earlier in this turn. Pass "
                 "their words for it, or ask them which day they mean; don't leave it out."
+            ),
+        }
+    if (
+        not spec.returns_proposal
+        and refused is not None
+        and (part := _narrowed(accepted, refused.get(_LOOKUPS, set()), texts))
+    ):
+        return {
+            "ok": False,
+            "error": (
+                f"'{part}' is only part of the user's words for these dates, and the rest "
+                "couldn't be read; alone it means different days. Ask the user which days "
+                "they mean."
             ),
         }
     if takes_dates and name in _TODAY_BY_DEFAULT and latest is not None:

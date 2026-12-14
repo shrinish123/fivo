@@ -3,7 +3,7 @@
 lang = "hi_latn"
 stems = false
 
-fillers = ["lekar", "ka", "ki", "ke", "ko", "mein", "me", "pe", "par", "wala", "wale", "wali", "waala", "waale", "tareekh", "tarikh", "tarik", "tareek"]
+fillers = ["beech", "bich", "lekar", "ka", "ki", "ke", "ko", "mein", "me", "pe", "par", "wala", "wale", "wali", "waala", "waale", "tareekh", "tarikh", "tarik", "tareek"]
 daymark = ["tareekh", "tarikh", "tarik", "tareek"]
 # Ordinary words that are also date words: left out of a date when they
 # can't join it ("I may", "ye kal wala").
@@ -89,6 +89,7 @@ end = ["aakhri", "akhri", "aakhir", "akhir"]
 
 [link]
 since_after = ["se", "se shuru", "se shuru karke", "se shuroo"]
+after_after = ["ke baad", "baad", "ke baad se", "ke bad", "bad se"]
 until_after = ["tak"]
 before_after = ["se pehle", "se pahle"]
 sofar = ["ab tak", "aaj tak", "abhi tak"]

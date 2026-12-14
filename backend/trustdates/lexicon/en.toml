@@ -3,6 +3,8 @@ lang = "en"
 stems = false
 
 fillers = ["the", "of", "on", "at", "onward", "over", "during"]
+# Words after a number that make it a measure, not a date: "1/2 kg".
+measure = ["kg", "kgs", "kilo", "kilos", "g", "gm", "gms", "l", "ltr", "litre", "liter", "ml", "dozen", "plate", "plates", "cup", "cups", "packet", "of"]
 during = ["from"]
 back = ["since"]
 daymark = ["date"]
@@ -15,7 +17,7 @@ ordinary = ["is", "do", "me", "a", "may", "sun", "sat", "wed", "mon", "jan", "ma
 # with no English word one slip away ("sunday" is left out: "sundae").
 # Dates no rule can pin down: read as a date, never as a day, so a draft
 # can't drop them and the model asks.
-vague = ["the other day", "other day", "a few days ago", "few days ago", "a few days back", "few days back", "some days ago", "recently", "a while ago", "the other week"]
+vague = ["diwali", "holi", "eid", "dussehra", "navratri", "pongal", "onam", "the other day", "other day", "a few days ago", "few days ago", "a few days back", "few days back", "some days ago", "recently", "a while ago", "the other week"]
 typo = ["yesterday", "tomorrow", "fortnight", "weekend", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "january", "february", "september", "october", "november", "december", "tonight", "beginning"]
 # "Every": how often, never when ("every month", "har hafte").
 every = ["every", "per", "each"]
@@ -82,7 +84,7 @@ weekend = ["weekend", "weekends", "wknd"]
 month = ["month", "months", "mnth"]
 quarter = ["quarter", "qtr"]
 year = ["year", "years", "yr", "yrs"]
-fy = ["financial year", "fy", "fiscal year", "fin year"]
+fy = ["financial year", "fy", "fiscal year", "fin year", "financial yr", "fin yr", "fiscal yr"]
 
 [rel]
 last = ["last", "previous", "prev", "past", "lst"]
@@ -129,7 +131,7 @@ say = ["yesterday", "yday", "yest", "ystrday"]
 mean = [{number = 1, unit = "day", dir = "past"}]
 
 [[phrase]]
-say = ["day before yesterday", "day b4 yesterday", "day b4 yest", "day before yest"]
+say = ["day before yesterday", "day b4 yesterday", "day b4 yest", "day before yest", "day before yday", "day b4 yday"]
 mean = [{number = 2, unit = "day", dir = "past"}]
 
 [[phrase]]
@@ -278,3 +280,45 @@ ir = { type = "since", start = { type = "date", day = "{number}", month = "{mont
 [[template]]
 say = "{weekday} to {weekday2} {rel:last,this} week"
 ir = { type = "range", start = { type = "weekday", day = "{weekday}", week = "{rel}" }, end = { type = "weekday", day = "{weekday2}", week = "{rel}" } }
+
+# Days of the year with a fixed date.
+[[phrase]]
+say = ["christmas", "christmas day", "xmas", "xmas day"]
+mean = [{number = 25, month = 12, ordinal = true}]
+
+[[phrase]]
+say = ["christmas eve", "xmas eve"]
+mean = [{number = 24, month = 12, ordinal = true}]
+
+[[phrase]]
+say = ["new year", "new years", "new year's day", "new years day", "new year day"]
+mean = [{number = 1, month = 1, ordinal = true}]
+
+[[phrase]]
+say = ["new year's eve", "new years eve"]
+mean = [{number = 31, month = 12, ordinal = true}]
+
+[[phrase]]
+say = ["republic day"]
+mean = [{number = 26, month = 1, ordinal = true}]
+
+[[phrase]]
+say = ["independence day"]
+mean = [{number = 15, month = 8, ordinal = true}]
+
+[[phrase]]
+say = ["gandhi jayanti"]
+mean = [{number = 2, month = 10, ordinal = true}]
+
+# A stretch up to today.
+[[phrase]]
+say = ["week to date", "wtd", "this week so far"]
+mean = [{rel = "this", unit = "week"}]
+
+[[phrase]]
+say = ["month to date", "mtd"]
+mean = [{rel = "this", unit = "month"}]
+
+[[phrase]]
+say = ["year to date", "ytd"]
+mean = [{rel = "this", unit = "year"}]

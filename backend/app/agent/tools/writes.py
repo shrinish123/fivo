@@ -535,6 +535,10 @@ class TransactionItem(BaseModel):
         if not isinstance(data, dict):
             return data
         data = dict(data)
+        if dated.same_words(data.get("occurred_at"), data.get("spread_from")):
+            # "agle mahine se 6 mahine me divide karo": the words say when the
+            # spread starts, not the day it was bought.
+            data["occurred_at"] = None
         bought = dated.moment_in(data, "occurred_at", info)
         dated.month_near(data, "spread_from", info, bought)
         return data
