@@ -108,6 +108,7 @@ def _refuse(info: ValidationInfo, said: str, reason: str) -> ValueError:
     today, so dropping a date is never the fix for one refused."""
     ctx = _ctx(info)
     ctx.setdefault("refused", []).append(ctx.get("raw"))
+    ctx.setdefault("refused_why", []).append((ctx.get("raw"), reason))
     return ValueError(reason)
 
 
@@ -131,6 +132,7 @@ def _checked(
     draft: bool = False,
     amount: Any = None,
     has_amount: bool = True,
+    start: bool = False,
 ) -> tuple[str, tuple[ir.Node, ...]]:
     """The user's words for a date and what they read as. ``draft``: the
     field dates something with an amount, so a number that may be the
@@ -150,6 +152,14 @@ def _checked(
             raise _refuse(info, said, found.reason)
         if not found.nodes:
             raise _refuse(info, said, f"'{piece}': ask the user which day they mean.")
+        if found.unstarted is not None and not start:
+            # Only a start may leave its start word off: "since monday" is
+            # not "monday" in a lookup.
+            raise _refuse(
+                info,
+                said,
+                f"'{piece}' is part of '{found.unstarted}': pass exactly '{found.unstarted}'.",
+            )
         if draft and found.alone:
             raise _refuse(
                 info, said, f"'{piece}' may not be a date here. Ask the user which day they mean."
@@ -250,7 +260,7 @@ def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
         if value is None or not _from_model(info):
             return value
         amount = (info.data or {}).get("amount") if info.data is not None else None
-        said, nodes = _checked(value, info, draft=True, amount=amount)
+        said, nodes = _checked(value, info, draft=True, amount=amount, start=starts)
         if starts:
             nodes = tuple(_as_start(said, n) for n in nodes)
         result = _resolved(said, nodes, info, policy)
@@ -424,7 +434,7 @@ def month_near(data: dict[str, Any], key: str, info: ValidationInfo, near: date)
     value = data.get(key)
     if value is None or not _from_model(info):
         return
-    said, nodes = _checked(value, info, draft=True)
+    said, nodes = _checked(value, info, draft=True, start=True)
     nodes = tuple(_spread_start(n) for n in nodes)
     result = _resolved(said, nodes, info, resolve.SPREAD, near)
     assert isinstance(result, resolve.MonthOf)
@@ -432,12 +442,20 @@ def month_near(data: dict[str, Any], key: str, info: ValidationInfo, near: date)
     _note(info, said, f"{result.first:%B %Y}")
 
 
+def same_words(a: Any, b: Any) -> bool:
+    """Whether two date arguments are the same words of the user's."""
+    pa, pb = _pieces(a), _pieces(b)
+    if not pa or not pb:
+        return False
+    return [lex.words(p) for p in pa] == [lex.words(p) for p in pb]
+
+
 def checked_phrase(value: Any, info: ValidationInfo) -> Any:
     """Check a phrase now and keep it, for a handler to resolve against
     something only it has (a transaction's date)."""
     if value is None or not _from_model(info):
         return value
-    said, nodes = _checked(value, info, draft=True)
+    said, nodes = _checked(value, info, draft=True, start=True)
     nodes = tuple(_spread_start(n) for n in nodes)
     # Resolved later by the handler, but carried now: the user's words for
     # it are in this call.

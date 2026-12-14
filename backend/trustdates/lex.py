@@ -51,7 +51,7 @@ _WORD = re.compile(
 _MAX_PHRASE = 5
 # Links that may be written fused to the end of the word before them
 # ("जानेवारीपासून": January + from).
-_AFTER_LINKS = ("since_after", "until_after")
+_AFTER_LINKS = ("since_after", "until_after", "after_after")
 
 
 @dataclass(frozen=True)
@@ -151,7 +151,7 @@ def _lexicon() -> _Lexicon:
         )
         fillers.update(normalise(w) for w in data.get("fillers", []))
         clocks.update(normalise(w) for w in data.get("clock", []))
-        for key in ("ordinary", "back", "during", "dayon", "hourmark", "typo"):
+        for key in ("ordinary", "back", "during", "dayon", "hourmark", "typo", "measure"):
             lists.setdefault(key, set()).update(normalise(w) for w in data.get(key, []))
         for say in data.get("daymark", []):
             add(say, {"daymark": True}, stem, endings)
@@ -272,8 +272,6 @@ def _number(word: str) -> tuple[Reading, ...] | None:
         d, mo = int(m[1]), int(m[2])
         if not (1 <= d <= 31 and 1 <= mo <= 12):
             return None
-        if not m[3] and len(m[1]) == len(m[2]) == 1 and "/" in word:
-            return None  # "1/2", "3/4": a fraction; a date is "01/02" or "1 feb"
         reading = {("number", d), ("month", mo), ("ordinal", True)}
         if m[3]:
             y = int(m[3])
@@ -322,7 +320,7 @@ def tokens(text: str) -> tuple[Token, ...]:
         else:
             out.extend(_one(word, start, end, lex))
             i += 1
-    return tuple(_clocks(out))
+    return tuple(_measures(_clocks(out), norm, words))
 
 
 def _one(word: str, start: int, end: int, lex: _Lexicon) -> list[Token]:
@@ -362,6 +360,20 @@ def _one(word: str, start: int, end: int, lex: _Lexicon) -> list[Token]:
     if (meant := _typo(word, lex)) is not None:
         return [Token(word, start, end, "date", tuple(lex.phrases[(meant,)].readings))]
     return [Token(word, start, end, "unknown")]
+
+
+def _measures(out: list[Token], norm: str, words: list[tuple[str, int, int]]) -> list[Token]:
+    """A short slashed number before a measure is a fraction, not a date:
+    "1/2 kg", "3/4 of it". "5/1" alone is the 5th of January."""
+    following = {start: words[k + 1][0] for k, (_, start, _) in enumerate(words[:-1])}
+    for i, t in enumerate(out):
+        if (
+            t.kind == "date"
+            and re.fullmatch(r"\d/\d", t.text)
+            and following.get(t.start) in listed("measure")
+        ):
+            out[i] = Token(t.text, t.start, t.end, "unknown")
+    return out
 
 
 def _clocks(out: list[Token]) -> list[Token]:

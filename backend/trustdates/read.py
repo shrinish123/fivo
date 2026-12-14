@@ -423,9 +423,7 @@ class _Run:
         a month ("1 to 15 nov"): a date whose month the resolver lends."""
         if day is None or not isinstance(other, ir.Date):
             return None
-        if other.month is None and other.month_rel is None:
-            return None
-        return ir.Date(day)
+        return ir.Date(day)  # "1 to 15 nov", "5 se 15 tarikh": the other end lends the month
 
     def nodes(self, a: int, b: int) -> list[Parse]:
         """Everything items a..b-1 can read as, whole."""
@@ -479,6 +477,8 @@ class _Run:
                             out.append(Parse(ir.Since(point), core))
                         elif isinstance(p.node, ir.Since):
                             out.append(Parse(p.node, core))
+                    if point is not None and "after_after" in last:
+                        out.append(Parse(ir.Since(point, after=True), core))  # "15 ke baad"
                     if point is not None and "until_after" in last:
                         out.append(Parse(ir.Until(point), core))
                     if point is not None and "before_after" in last:
@@ -658,6 +658,9 @@ class Found:
     line: Line
     amount: str | None = None  # a number in it that may be the amount instead (``Phrase``)
     alone: bool = False  # an ordinary word read as a date only because the model passed it
+    # The phrase with its start word left off ("next month" of "starting next
+    # month"): the same date for a field that holds a start, and only there.
+    unstarted: str | None = None
 
 
 @dataclass(frozen=True)
@@ -795,6 +798,12 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
         return Refused(
             f"'{said}' has more than the date ('{phrase.text}'): pass only the date words."
         )
+    unstarted: str | None = None
+    if not parses and (bare := _unstarted(lo, hi, phrase, message)) is not None:
+        # The start word left off: read the rest alone, then run every check
+        # below on it as on any phrase.
+        parses = [Parse(n, (lo, hi)) for n in bare[0]]
+        unstarted = bare[1]
     if not parses:
         half = _half(lo, hi, phrase, today)
         if half is None:
@@ -817,7 +826,34 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
             f"'{said}' was said on {line.day:%a} {line.day.day} {line.day:%b}, so it may not mean "
             "the same day now. Ask the user which day they mean."
         )
-    return Found(said, nodes, line, phrase.amount)
+    return Found(said, nodes, line, phrase.amount, unstarted=unstarted)
+
+
+def _start_marker(token: lex.Token) -> bool:
+    """A word that only says something starts: "starting", "from", "se",
+    "ஆரம்பம்", "শুরু"."""
+    if token.kind == "filler":
+        return True
+    return bool(token.readings) and all(
+        r in (frozenset({("link", k)}) for k in ("since", "since_after", "open"))
+        or r == frozenset({("edge", "start")})
+        for r in token.readings
+    )
+
+
+def _unstarted(
+    lo: int, hi: int, phrase: Phrase, message: Message
+) -> tuple[tuple[ir.Node, ...], str] | None:
+    """The words ``lo..hi`` read on their own, when all the phrase has
+    besides them are start words. With the whole phrase's text."""
+    outside = [k for k in range(phrase.first, phrase.last + 1) if not lo <= k <= hi]
+    if not outside or not all(_start_marker(message.tokens[k]) for k in outside):
+        return None
+    inner = read(message.words(lo, hi))
+    if len(inner.phrases) != 1 or inner.unread:
+        return None
+    nodes = tuple(dict.fromkeys(p.node for p in inner.phrases[0].parses))
+    return (nodes, phrase.text) if nodes else None
 
 
 # Whole stretches: "last month to this month" may be two months to compare.

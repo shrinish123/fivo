@@ -77,6 +77,7 @@ end = ["শেষ"]
 
 [link]
 since_after = ["থেকে"]
+after_after = ["পর", "পরে", "পর থেকে", "এর পর", "এর পর থেকে"]
 until_after = ["পর্যন্ত"]
 
 [[phrase]]
