@@ -76,9 +76,10 @@ start = ["ஆரம்ப", "தொடக்க"]
 end = ["கடைசி"]
 
 [link]
-since_after = ["முதல்", "இருந்து", "லிருந்து", "இலிருந்து"]
+since_after = ["முதல்", "இருந்து", "லிருந்து", "இலிருந்து", "லேர்ந்து", "ேர்ந்து"]
 after_after = ["அப்புறம்", "பிறகு", "க்கு அப்புறம்", "க்குப் பிறகு", "க்கு பிறகு"]
 until_after = ["வரை"]
+sofar = ["இதுவரை", "இதுவரைக்கும்", "இன்னைக்கு வரைக்கும்"]
 
 [[phrase]]
 say = ["இன்று", "இன்னைக்கு", "இன்றைக்கு"]
@@ -111,3 +112,20 @@ ir = { type = "offset", count = "{number}", unit = "day", dir = "past" }
 [[template]]
 say = "கடந்த {weekday}"
 ir = { type = "weekday", day = "{weekday}", rel = "last" }
+
+[[phrase]]
+say = ["முந்தாநேத்து", "முந்தா நேத்து", "முந்தாநேற்று", "முந்தைய நாள்"]
+mean = [{number = 2, unit = "day", dir = "past"}]
+
+# "For N days / months": a count up to today.
+[[phrase]]
+say = ["நாளா", "நாளாக", "நாட்களா", "நாட்களாக"]
+mean = [{rel = "last", unit = "day"}]
+
+[[phrase]]
+say = ["மாசமா", "மாதமாக", "மாசங்களா"]
+mean = [{rel = "last", unit = "month"}]
+
+[[phrase]]
+say = ["வாரமா", "வாரமாக"]
+mean = [{rel = "last", unit = "week"}]

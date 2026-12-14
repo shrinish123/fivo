@@ -136,6 +136,12 @@ def _build(facts: dict[str, Any]) -> list[ir.Node]:
             out.append(ir.Month(f["month"], year_rel=rel))
         elif keys == {"year"}:
             out.append(ir.Year(f["year"]))
+        elif keys == {"unit", "year"} and unit == "fy":
+            out.append(ir.Year(f["year"], fy=True))  # "FY2024-25"
+        elif keys <= {"quarter_n", "unit", "rel"} and "quarter_n" in keys:
+            if unit in ("fy", "year", None):
+                fy = {"fy": True, "year": False, None: None}[unit]
+                out.append(ir.Quarter(f["quarter_n"], fy=fy, rel=rel))
         elif keys == {"unit"} and unit == "weekend":
             out.append(ir.Calendar("weekend", "this"))  # "over the weekend": the latest one
         elif keys == {"every", "weekday"}:
@@ -192,10 +198,14 @@ def _ordered(combo: Sequence[lex.Reading]) -> bool:
         if (
             own == {"year"}
             and len(used) > 1
-            and not (has(k - 1, {"month", "number"}) or has(k + 1, {"month"}))
+            and not (has(k - 1, {"month", "number", "unit"}) or has(k + 1, {"month"}))
         ):
             return False
-        if own == {"rel"} and not has(k + 1, {"unit", "weekday", "month", "number"}):
+        if own == {"rel"} and not (
+            has(k + 1, {"unit", "weekday", "month", "number", "quarter_n"})
+            # Said after: "teen mahine pichle wale" (the last three months).
+            or (k == len(used) - 1 and k >= 2 and has(k - 1, {"unit"}) and has(k - 2, {"number"}))
+        ):
             return False
         if own == {"dir"} and 0 < k < len(used) - 1:
             return False
@@ -204,8 +214,13 @@ def _ordered(combo: Sequence[lex.Reading]) -> bool:
 
 def _piece(code: str, month: ir.Node) -> ir.Range | None:
     """The days of a piece of a month: w1-w4 (the Nth week), wl (its last
-    seven days), h1 and h2 (its halves)."""
-    first, last = (1, None) if code == "wl" else _PARTS[code]
+    seven days), h1 and h2 (its halves), fN (its first N days)."""
+    first: int
+    last: int | None
+    if code.startswith("f"):
+        first, last = 1, int(code[1:])
+    else:
+        first, last = (1, None) if code == "wl" else _PARTS[code]
     if isinstance(month, ir.Month) and month.rel is None and month.year_rel is None:
         m, y = month.month, month.year
         if y is not None:  # a known month: its last day is known
@@ -401,6 +416,20 @@ class _Run:
                 out.append(f"w{merged['nth']}")
             elif keys == ["edge", "unit"] and merged["unit"] == "week":
                 out.append("wl" if merged["edge"] == "end" else "w1")
+            elif (
+                keys == ["nth", "number", "unit"]
+                and merged["unit"] == "day"
+                and merged["nth"] == 1
+                and 1 <= merged["number"] <= 28
+            ):
+                out.append(f"f{merged['number']}")  # "first ten days"
+            elif (
+                keys == ["number", "unit"]
+                and merged["unit"] == "week"
+                and 1 <= merged["number"] <= 4
+                and facts[0] == {"unit": "week"}
+            ):
+                out.append(f"w{merged['number']}")  # "week 2", not "2 weeks"
         return out
 
     def _parts(self, a: int, b: int) -> Iterator[Parse]:
@@ -409,13 +438,62 @@ class _Run:
         core = (self.items[a], self.items[b - 1])
         for k in range(a + 1, b):
             for (pa, pb), (ma, mb) in (((a, k), (k, b)), ((k, b), (a, k))):
-                if pb - pa > 2:
+                if pb - pa > 3:
                     continue
                 for code in self._part(pa, pb):
                     for month in self.points(ma, mb):
                         node = _piece(code, month.node)
                         if node is not None:
                             yield Parse(node, core)
+
+    def _counted(self, a: int, b: int) -> Parse | None:
+        """A count of units up to today, said with "since": "15 din se",
+        "दिवसांपासून" (the last 15 days)."""
+        if not self.links(b - 1) & {"since_after", "sofar"}:
+            return None
+        n = _bare_day(self.tok(a)) if self.tok(a).text.isdigit() else None
+        n = n or next(
+            (dict(r)["number"] for r in self.tok(a).readings if {k for k, _ in r} == {"number"}),
+            None,
+        )
+        unit = next(
+            (dict(r)["unit"] for r in self.tok(a + 1).readings if {k for k, _ in r} == {"unit"}),
+            None,
+        )
+        if not isinstance(n, int) or not 1 <= n <= 999 or unit not in _UNITS:
+            return None
+        return Parse(ir.Rolling(n, unit), (self.items[a], self.items[b - 1]))
+
+    def _month_range(self, a: int, b: int) -> Iterator[Parse]:
+        """A month and a range of its days, in either order: "is mahine
+        pehli se dasvi tarikh tak", "1 to 10 of last month"."""
+        core = (self.items[a], self.items[b - 1])
+        for k in range(a + 1, b):
+            for (ma, mb), (ra, rb) in (((a, k), (k, b)), ((k, b), (a, k))):
+                for m in self.points(ma, mb):
+                    month = m.node
+                    for r in self._range(ra, rb):
+                        node = r.node
+                        assert isinstance(node, ir.Range)
+                        ends = (node.start, node.end)
+                        if not all(
+                            isinstance(e, ir.Date) and e.month is None and e.month_rel is None
+                            for e in ends
+                        ):
+                            continue
+                        fill: dict[str, Any]
+                        if isinstance(month, ir.Month) and month.rel is None:
+                            fill = {"month": month.month, "year": month.year}
+                        elif (
+                            isinstance(month, ir.Calendar)
+                            and month.unit == "month"
+                            and month.back == 1
+                        ):
+                            fill = {"month_rel": month.rel}
+                        else:
+                            continue
+                        s, e = (ir.Date(x.day, **fill) for x in ends)  # type: ignore[union-attr]
+                        yield Parse(ir.Range(s, e), core)
 
     @staticmethod
     def _borrow(day: int | None, other: ir.Point | None) -> ir.Point | None:
@@ -483,8 +561,12 @@ class _Run:
                         out.append(Parse(ir.Until(point), core))
                     if point is not None and "before_after" in last:
                         out.append(Parse(ir.Until(point, before=True), core))
+            if b - a == 3 and (counted := self._counted(a, b)) is not None:
+                out.append(counted)
             if b - a >= 3:
                 out += self._range(a, b)
+            if b - a >= 4:
+                out += self._month_range(a, b)
             if b - a >= 2:
                 out += self._parts(a, b)
         unique: dict[tuple[ir.Node, tuple[int, int]], Parse] = {}
@@ -554,7 +636,7 @@ def _breaks(norm: str, before: lex.Token, after: lex.Token) -> bool:
     return bool(_SENTENCE_END.search(gap)) or ("," in gap and not _YEAR.fullmatch(after.text))
 
 
-_STRETCH_NODES = (ir.Calendar, ir.Month, ir.Year, ir.Offset, ir.Rolling)
+_STRETCH_NODES = (ir.Calendar, ir.Month, ir.Year, ir.Quarter, ir.Offset, ir.Rolling)
 
 
 @lru_cache(maxsize=4096)
@@ -705,7 +787,7 @@ def _fixed(node: ir.Node) -> bool:
         return node.rel is None and node.year_rel is None
     if isinstance(node, ir.Edge):
         return node.month is not None
-    return isinstance(node, ir.Year)
+    return isinstance(node, ir.Year)  # a quarter is counted from today's year
 
 
 _POLICIES = (resolve.LOOKUP, resolve.PAST, resolve.COMING, resolve.PERIOD, resolve.DUE)
@@ -857,7 +939,7 @@ def _unstarted(
 
 
 # Whole stretches: "last month to this month" may be two months to compare.
-_WHOLE = (ir.Calendar, ir.Month, ir.Year)
+_WHOLE = (ir.Calendar, ir.Month, ir.Year, ir.Quarter)
 
 
 def _to_today(node: ir.Node) -> bool:

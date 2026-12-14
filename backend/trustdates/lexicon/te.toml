@@ -79,6 +79,7 @@ end = ["చివరి"]
 since_after = ["నుండి", "నుంచి"]
 after_after = ["తర్వాత", "తరువాత", "తర్వాత నుండి", "తర్వాత నుంచి"]
 until_after = ["వరకు"]
+sofar = ["ఇప్పటివరకు", "ఇప్పటి వరకు"]
 
 [[phrase]]
 say = ["ఈరోజు", "ఇవాళ", "నేడు", "ఈ రోజు"]
@@ -111,3 +112,19 @@ ir = { type = "offset", count = "{number}", unit = "day", dir = "past" }
 [[template]]
 say = "గత {weekday}"
 ir = { type = "weekday", day = "{weekday}", rel = "last" }
+
+[[phrase]]
+say = ["ఈరోజే", "ఇవాళే"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["రోజులుగా", "రోజుల నుంచి", "రోజుల నుండి"]
+mean = [{rel = "last", unit = "day"}]
+
+[[phrase]]
+say = ["నెలలుగా"]
+mean = [{rel = "last", unit = "month"}]
+
+[[phrase]]
+say = ["వారాలుగా"]
+mean = [{rel = "last", unit = "week"}]

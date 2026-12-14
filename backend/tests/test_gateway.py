@@ -441,8 +441,12 @@ def test_fivo_catalogue_is_valid() -> None:
 
     CATALOGUE.validate()
     # Haiku leads chat and calls on any day: the plan's API credit pays for it.
-    for route in ("chat.agent", "voice.agent"):
-        assert CATALOGUE.order(route, date(2027, 1, 20))[0].id == "anthropic/haiku-5-5"
+    # Chat lets it think first; a call can't wait for that.
+    assert CATALOGUE.order("chat.agent", date(2027, 1, 20))[0].id == "anthropic/haiku-5-5-thinking"
+    assert CATALOGUE.order("voice.agent", date(2027, 1, 20))[0].id == "anthropic/haiku-5-5"
+    thinking = CATALOGUE.targets["anthropic/haiku-5-5-thinking"]
+    assert thinking.extra["thinking"] == {"type": "adaptive"}
+    assert CATALOGUE.targets["anthropic/haiku-5-5"].extra["thinking"] == {"type": "disabled"}
 
 
 # --- Fivo wiring: ledger, admin view, the agent on the gateway -----------------------
