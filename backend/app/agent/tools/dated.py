@@ -132,7 +132,7 @@ def _checked(
     draft: bool = False,
     amount: Any = None,
     has_amount: bool = True,
-    start: bool = False,
+    start: Callable[[str, tuple[ir.Node, ...]], Any] | None = None,
 ) -> tuple[str, tuple[ir.Node, ...]]:
     """The user's words for a date and what they read as. ``draft``: the
     field dates something with an amount, so a number that may be the
@@ -152,9 +152,11 @@ def _checked(
             raise _refuse(info, said, found.reason)
         if not found.nodes:
             raise _refuse(info, said, f"'{piece}': ask the user which day they mean.")
-        if found.unstarted is not None and not start:
-            # Only a start may leave its start word off: "since monday" is
-            # not "monday" in a lookup.
+        if found.unstarted is not None and not _same_start(
+            start, piece, found.nodes, found.unstarted, ctx["lines"], _today(info)
+        ):
+            # Only a start may leave its start word off, and only when the
+            # date is the same: "since friday" is not "friday".
             raise _refuse(
                 info,
                 said,
@@ -187,6 +189,25 @@ def _checked(
         )
     ctx["pieces"] = pieces
     return said, nodes
+
+
+def _same_start(
+    meaning: Callable[[str, tuple[ir.Node, ...]], Any] | None,
+    piece: str,
+    nodes: tuple[ir.Node, ...],
+    whole: str,
+    lines: Any,
+    today: date,
+) -> bool:
+    """Whether the words without their start word mean, for this field,
+    exactly what the whole phrase means."""
+    if meaning is None:
+        return False
+    found = read.find(whole, lines, today)
+    if not isinstance(found, read.Found):
+        return False
+    a, b = meaning(piece, nodes), meaning(whole, found.nodes)
+    return a is not None and a == b
 
 
 def _same_number(amount: Any, number: str) -> bool:
@@ -225,6 +246,28 @@ def _resolved(
     raise _refuse(info, said, f"'{said}': {asks[0].reason} Ask the user which date they mean.")
 
 
+def _meaning(
+    policy: resolve.Policy, today: date, anchor: date | None = None
+) -> Callable[[str, tuple[ir.Node, ...]], Any]:
+    """What words mean for a start field: the set of days they resolve to,
+    or None if any reading asks."""
+
+    def mean(said: str, nodes: tuple[ir.Node, ...]) -> Any:
+        out = set()
+        for n in nodes:
+            if policy in (resolve.COMING, resolve.PERIOD):
+                n = _as_start(said, n)
+            elif policy == resolve.SPREAD:
+                n = _spread_start(n)
+            r = resolve.resolve(n, today, policy, anchor)
+            if isinstance(r, resolve.Ask):
+                return None
+            out.add(r)
+        return frozenset(out)
+
+    return mean
+
+
 def _points_back(said: str) -> bool:
     return any(t.text in lex.listed("back") for t in lex.tokens(said))
 
@@ -260,7 +303,13 @@ def _day(policy: resolve.Policy) -> Callable[[Any, ValidationInfo], Any]:
         if value is None or not _from_model(info):
             return value
         amount = (info.data or {}).get("amount") if info.data is not None else None
-        said, nodes = _checked(value, info, draft=True, amount=amount, start=starts)
+        said, nodes = _checked(
+            value,
+            info,
+            draft=True,
+            amount=amount,
+            start=_meaning(policy, _today(info)) if starts else None,
+        )
         if starts:
             nodes = tuple(_as_start(said, n) for n in nodes)
         result = _resolved(said, nodes, info, policy)
@@ -390,7 +439,7 @@ KeptPhrase = Annotated[Any, BeforeValidator(lambda v, info: checked_phrase(v, in
 # ---------------------------------------------------------------------------
 
 
-def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
+def moment_in(data: dict[str, Any], key: str, info: ValidationInfo, spread: Any = None) -> date:
     """Resolve ``data[key]`` (when something happened) in place, to the
     moment it names: now for today, midday on an earlier day. Returns the
     user's date of it (today when there is none)."""
@@ -410,7 +459,15 @@ def moment_in(data: dict[str, Any], key: str, info: ValidationInfo) -> date:
             )
         return today
     said, nodes = _checked(value, info, draft=True, amount=data.get("amount"))
-    if all(isinstance(n, (ir.Calendar, ir.Month, ir.Range, ir.Year)) for n in nodes):
+    stretch = (ir.Calendar, ir.Month, ir.Range, ir.Year, ir.Quarter)
+    if all(isinstance(n.start if isinstance(n, ir.Since) else n, stretch) for n in nodes) and (
+        same_words(value, spread)
+    ):
+        # "agle mahine se 6 mahine me divide karo": the month the spread
+        # starts, copied into the day bought too. Not a day: it is dated today.
+        data[key] = None
+        return today
+    if all(isinstance(n, stretch) for n in nodes):
         raise _refuse(
             info,
             said,
@@ -434,7 +491,9 @@ def month_near(data: dict[str, Any], key: str, info: ValidationInfo, near: date)
     value = data.get(key)
     if value is None or not _from_model(info):
         return
-    said, nodes = _checked(value, info, draft=True, start=True)
+    said, nodes = _checked(
+        value, info, draft=True, start=_meaning(resolve.SPREAD, _today(info), near)
+    )
     nodes = tuple(_spread_start(n) for n in nodes)
     result = _resolved(said, nodes, info, resolve.SPREAD, near)
     assert isinstance(result, resolve.MonthOf)
@@ -455,7 +514,7 @@ def checked_phrase(value: Any, info: ValidationInfo) -> Any:
     something only it has (a transaction's date)."""
     if value is None or not _from_model(info):
         return value
-    said, nodes = _checked(value, info, draft=True, start=True)
+    said, nodes = _checked(value, info, draft=True, start=_meaning(resolve.SPREAD, _today(info)))
     nodes = tuple(_spread_start(n) for n in nodes)
     # Resolved later by the handler, but carried now: the user's words for
     # it are in this call.

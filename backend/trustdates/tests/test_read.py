@@ -541,3 +541,99 @@ def test_a_quarter_with_no_year_kind_is_asked_about() -> None:
 def test_two_weeks_is_still_a_count_not_week_two() -> None:
     (node,) = nodes("2 weeks ago", "spent 2 weeks ago")
     assert node == ir.Offset(2, "week")
+
+
+# --- fifth review -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "few weeks ago paid 3000 for shoes",
+        "paid 500 some days back",
+        "kuch hafte pehle 2000 ka jacket",
+        "कुछ दिन पहले 500 दिए",
+        "কয়েক দিন আগে 500 দিলাম",
+        "சில நாள் முன்பு 500 கொடுத்தேன்",
+        "కొన్ని రోజుల క్రితం 500 ఇచ్చాను",
+        "काही दिवस आधी 500 दिले",
+    ],
+)
+def test_a_count_no_one_gave_with_ago_counts_as_left_out(message: str) -> None:
+    assert read.left_out(message, [])
+
+
+def test_a_unit_alone_is_not_left_out() -> None:
+    assert read.left_out("புது TV 48k — மாசம் 6000 வீதம் போடு", []) == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["phone 12000 ka, 4 kisht, pehli agle mahine", "बीमा 12000, चार किस्त, पहली अगले महीने"],
+)
+def test_an_ordinal_word_beside_a_month_is_no_day(message: str) -> None:
+    found = [p for p in read.read(message).phrases]
+    assert all(not isinstance(q.node, ir.Date) for p in found for q in p.parses), [
+        (p.text, [ir.dump(q.node) for q in p.parses]) for p in found
+    ]
+
+
+@pytest.mark.parametrize(
+    "message", ["dusra wala 300 ka tha", "chhati ka xray 800", "पहली बार 500 खर्च किया"]
+)
+def test_an_ordinal_word_alone_is_not_a_left_out_day(message: str) -> None:
+    assert read.left_out(message, []) == []
+
+
+def test_a_single_year_fy_is_asked_about() -> None:
+    assert isinstance(read.find("FY 2025", ["ITR for FY 2025"], T), read.Refused)
+
+
+def test_an_fy_with_months_keeps_its_years() -> None:
+    from trustdates import compose
+
+    fy = nodes("FY2024-25", "need FY2024-25 numbers")
+    months = nodes("jan to mar", "just jan to mar")
+    (joined,) = compose.compose([fy, months])
+    assert resolve.resolve(joined, T, resolve.LOOKUP) == resolve.Span(
+        date(2025, 1, 1), date(2025, 3, 31)
+    )
+
+
+def test_a_month_range_keeps_last_years_month() -> None:
+    got = {
+        resolve.resolve(n, T, resolve.LOOKUP)
+        for n in nodes(
+            "pehli se dasvi tarikh tak pichle saal january",
+            "pehli se dasvi tarikh tak pichle saal january",
+        )
+    }
+    assert got == {resolve.Span(date(2025, 1, 1), date(2025, 1, 10))}
+
+
+def test_n_days_ago_is_not_the_first_n_days() -> None:
+    got = [resolve.resolve(n, T, resolve.LOOKUP) for n in nodes("10 din pehle", "10 din pehle")]
+    assert resolve.Span(date(2026, 12, 3), date(2026, 12, 3)) in got
+
+
+def test_n_months_onwards_is_no_count_to_today() -> None:
+    found = read.find("3 months onwards", ["emi 5000, 3 months onwards"], T)
+    assert isinstance(found, read.Refused) or not any(
+        isinstance(n, ir.Rolling) for n in found.nodes
+    )
+
+
+def test_a_plain_number_before_baad_is_no_date() -> None:
+    assert read.left_out("chai 20 baad mein dunga", []) == []
+
+
+def test_one_digit_slashes_are_a_date_only_after_on() -> None:
+    assert read.read("paid 1/2 rent 6000").phrases == ()
+    (node,) = nodes("5/1", "paid on 5/1")
+    assert node == ir.Date(5, 1)
+
+
+def test_beech_is_not_a_filler_any_more() -> None:
+    assert isinstance(
+        read.find("december ke beech", ["december ke beech mein kitna"], T), read.Refused
+    )

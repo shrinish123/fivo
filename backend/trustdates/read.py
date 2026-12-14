@@ -103,6 +103,7 @@ def _build(facts: dict[str, Any]) -> list[ir.Node]:
     f = dict(facts)
     if "year" in f and not date.today().year - 10 <= f["year"] <= date.today().year + 1:
         return []  # "electricity bill 5 nov 2000": an amount, not the year
+    f.pop("ordword", None)  # "pehli": a day only next to "tarikh" or in a range
     marked = bool(f.pop("ordinal", False)) | bool(f.pop("daymark", False))
     keys = frozenset(f)
     n: Any = f.get("number")
@@ -136,8 +137,8 @@ def _build(facts: dict[str, Any]) -> list[ir.Node]:
             out.append(ir.Month(f["month"], year_rel=rel))
         elif keys == {"year"}:
             out.append(ir.Year(f["year"]))
-        elif keys == {"unit", "year"} and unit == "fy":
-            out.append(ir.Year(f["year"], fy=True))  # "FY2024-25"
+        elif keys == {"unit", "year", "fystart"} and unit == "fy":
+            out.append(ir.Year(f["year"], fy=True))  # "FY2024-25" ("FY 2025" is asked about)
         elif keys <= {"quarter_n", "unit", "rel"} and "quarter_n" in keys:
             if unit in ("fy", "year", None):
                 fy = {"fy": True, "year": False, None: None}[unit]
@@ -260,11 +261,16 @@ def _how_long(a: lex.Token, b: lex.Token) -> bool:
 def _bare_day(token: lex.Token) -> int | None:
     """A number alone that could be a day of the month ("1" in "1 to 15 nov")."""
     for r in token.readings:
-        if {k for k, _ in r} == {"number"}:
+        if {k for k, _ in r} in ({"number"}, {"number", "ordword"}):
             n = dict(r)["number"]
             if isinstance(n, int) and 1 <= n <= 31:
                 return n
     return None
+
+
+def _plain_day(p: Parse) -> bool:
+    """A bare number read as a day only because a link bounds it ("15 tak")."""
+    return isinstance(p.node, ir.Date) and p.node.month is None and p.core[0] == p.core[1]
 
 
 def _safe_to_leave(token: lex.Token) -> bool:
@@ -278,7 +284,7 @@ def _safe_to_leave(token: lex.Token) -> bool:
         # "came back yesterday", "पहिला हप्ता": a qualifier with nothing to qualify
         return True
     return all(
-        {k for k, _ in r} <= {"number", "year"}
+        {k for k, _ in r} <= {"number", "year", "ordword", "nth"}
         or {k for k, _ in r} <= {"link", "daymark", "every"}
         for r in token.readings
     )
@@ -421,6 +427,7 @@ class _Run:
                 and merged["unit"] == "day"
                 and merged["nth"] == 1
                 and 1 <= merged["number"] <= 28
+                and set(facts[0]) == {"nth"}
             ):
                 out.append(f"f{merged['number']}")  # "first ten days"
             elif (
@@ -451,6 +458,8 @@ class _Run:
         "दिवसांपासून" (the last 15 days)."""
         if not self.links(b - 1) & {"since_after", "sofar"}:
             return None
+        if self.tok(b - 1).text in lex.listed("forward"):
+            return None  # "3 months onwards": from then on, not up to today
         n = _bare_day(self.tok(a)) if self.tok(a).text.isdigit() else None
         n = n or next(
             (dict(r)["number"] for r in self.tok(a).readings if {k for k, _ in r} == {"number"}),
@@ -483,7 +492,11 @@ class _Run:
                             continue
                         fill: dict[str, Any]
                         if isinstance(month, ir.Month) and month.rel is None:
-                            fill = {"month": month.month, "year": month.year}
+                            fill = {
+                                "month": month.month,
+                                "year": month.year,
+                                "year_rel": month.year_rel,
+                            }
                         elif (
                             isinstance(month, ir.Calendar)
                             and month.unit == "month"
@@ -555,7 +568,7 @@ class _Run:
                             out.append(Parse(ir.Since(point), core))
                         elif isinstance(p.node, ir.Since):
                             out.append(Parse(p.node, core))
-                    if point is not None and "after_after" in last:
+                    if point is not None and "after_after" in last and not _plain_day(p):
                         out.append(Parse(ir.Since(point, after=True), core))  # "15 ke baad"
                     if point is not None and "until_after" in last:
                         out.append(Parse(ir.Until(point), core))
@@ -1017,9 +1030,22 @@ def left_out(text: str, saids: Sequence[str]) -> list[str]:
     ]
     for k in message.unread:
         token = message.tokens[k]
-        if k not in touched and any(("vague", True) in r for r in token.readings):
-            out.append(token.text)  # "the other day": only the user can say which
+        if k in touched:
+            continue
+        if any(("vague", True) in r for r in token.readings) or _vague_count(k, message):
+            out.append(token.text)  # "the other day", "a few days ago": only the user knows
     return out
+
+
+def _vague_count(k: int, message: Message) -> bool:
+    """A unit that nothing could read, with "ago" or "back" right after it
+    ("few weeks ago", "कुछ दिन पहले", "சில நாள் முன்பு"): a day the user
+    didn't count. A unit alone ("மாசம் 6000", 6000 a month) is not."""
+    token, toks = message.tokens[k], message.tokens
+    if not any({key for key, _ in r} == {"unit"} for r in token.readings):
+        return False
+    nxt = next((t for t in toks[k + 1 :] if t.kind != "filler"), None)
+    return nxt is not None and any(("dir", "past") in r for r in nxt.readings)
 
 
 def has_dates(text: str) -> bool:

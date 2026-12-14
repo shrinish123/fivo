@@ -113,7 +113,7 @@ def normalise(text: str) -> str:
     for pattern, full in _SHORTHAND:
         text = pattern.sub(full, text)
     # "FY2024-25", "fy 24-25": the financial year by the year it starts in.
-    text = _FY.sub(lambda m: f"fy {_full_year(m[1])}", text)
+    text = _FY.sub(lambda m: f"fyfrom {_full_year(m[1])}", text)
     # "5-nov", "05-nov-2025": a dash between a number and a word is a space.
     return _DASHED.sub(" ", text)
 
@@ -160,7 +160,16 @@ def _lexicon() -> _Lexicon:
         )
         fillers.update(normalise(w) for w in data.get("fillers", []))
         clocks.update(normalise(w) for w in data.get("clock", []))
-        for key in ("ordinary", "back", "during", "dayon", "hourmark", "typo", "measure"):
+        for key in (
+            "ordinary",
+            "back",
+            "during",
+            "dayon",
+            "hourmark",
+            "typo",
+            "measure",
+            "forward",
+        ):
             lists.setdefault(key, set()).update(normalise(w) for w in data.get(key, []))
         for say in data.get("daymark", []):
             add(say, {"daymark": True}, stem, endings)
@@ -372,14 +381,15 @@ def _one(word: str, start: int, end: int, lex: _Lexicon) -> list[Token]:
 
 
 def _measures(out: list[Token], norm: str, words: list[tuple[str, int, int]]) -> list[Token]:
-    """A short slashed number before a measure is a fraction, not a date:
-    "1/2 kg", "3/4 of it". "5/1" alone is the 5th of January."""
-    following = {start: words[k + 1][0] for k, (_, start, _) in enumerate(words[:-1])}
+    """Two one-digit numbers with a slash are a date only after "on" or
+    "dated" ("on 5/1"): otherwise they may be a fraction ("paid 1/2 rent",
+    "1/2 kg")."""
+    before = {start: words[k - 1][0] for k, (_, start, _) in enumerate(words) if k > 0}
     for i, t in enumerate(out):
         if (
             t.kind == "date"
             and re.fullmatch(r"\d/\d", t.text)
-            and following.get(t.start) in listed("measure")
+            and before.get(t.start) not in listed("dayon")
         ):
             out[i] = Token(t.text, t.start, t.end, "unknown")
     return out

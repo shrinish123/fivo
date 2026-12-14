@@ -31,7 +31,9 @@ def _year(node: ir.Node) -> dict[str, object] | None:
     """What a year piece fills in: a year by number, or one counted from
     this one ("last year")."""
     if isinstance(node, ir.Year):
-        return {"year": node.year}
+        # A financial year holds April to December of its first year and
+        # January to March of the next.
+        return {"year": node.year, "fy": node.fy}
     if isinstance(node, ir.Calendar) and node.unit == "year" and node.back == 1:
         return {"year_rel": node.rel}
     return None
@@ -39,6 +41,13 @@ def _year(node: ir.Node) -> dict[str, object] | None:
 
 def _with_year(point: ir.Node, year: dict[str, object]) -> ir.Node | None:
     """A month or a day of a month, given the year it had none of."""
+    year = dict(year)
+    if year.pop("fy", False):
+        month = getattr(point, "month", None)
+        if not isinstance(month, int):
+            return None
+        assert isinstance(year["year"], int)
+        year["year"] = year["year"] + (1 if month < 4 else 0)
     if isinstance(point, ir.Month) and point.rel is None:
         free = point.year is None and point.year_rel is None
         return replace(point, **year) if free else None  # type: ignore[arg-type]
