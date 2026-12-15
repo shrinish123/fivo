@@ -165,6 +165,7 @@ def _lexicon() -> _Lexicon:
             "back",
             "during",
             "dayon",
+            "dayon_after",
             "hourmark",
             "typo",
             "measure",
