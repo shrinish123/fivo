@@ -644,3 +644,50 @@ def test_a_day_still_to_come_is_not_left_out_of_spending() -> None:
     assert read.left_out(message, [], past=True) == []
     assert read.left_out(message, []) == ["tomorrow"]
     assert read.left_out("chai 20 yesterday", [], past=True) == ["yesterday"]
+
+
+_EVERYDAY = date(2026, 12, 15)
+
+
+@pytest.mark.parametrize(
+    ("said", "line", "start", "end"),
+    [
+        ("past 24 hrs", "what did i spend in the past 24 hrs", date(2026, 12, 14), _EVERYDAY),
+        ("last 24h", "spends in the last 24h", date(2026, 12, 14), _EVERYDAY),
+        ("last 48 hours", "last 48 hours total", date(2026, 12, 13), _EVERYDAY),
+        ("past day", "spent in the past day", date(2026, 12, 14), _EVERYDAY),
+        ("pichle 24 ghante", "pichle 24 ghante ka kharcha", date(2026, 12, 14), _EVERYDAY),
+        ("पिछले 24 घंटे", "पिछले 24 घंटे का खर्च", date(2026, 12, 14), _EVERYDAY),
+        ("गेल्या 24 तासांत", "गेल्या 24 तासांत खर्च", date(2026, 12, 14), _EVERYDAY),
+        ("கடந்த 24 மணி நேரம்", "கடந்த 24 மணி நேரம் செலவு", date(2026, 12, 14), _EVERYDAY),
+        ("7 days", "show 7 days", date(2026, 12, 9), _EVERYDAY),
+        ("30 days", "spends for 30 days", date(2026, 11, 16), _EVERYDAY),
+        ("last 3 mths", "last 3 mths total", date(2026, 9, 16), _EVERYDAY),
+        ("so far this month", "how much so far this month", date(2026, 12, 1), _EVERYDAY),
+        ("this month so far", "this month so far", date(2026, 12, 1), _EVERYDAY),
+        ("ystrdy", "what did i spend ystrdy", date(2026, 12, 14), date(2026, 12, 14)),
+        ("earlier today", "spent earlier today", _EVERYDAY, _EVERYDAY),
+        ("sat", "what did i spend sat", date(2026, 12, 12), date(2026, 12, 12)),
+        ("मागच्या महिन्याचं", "मागच्या महिन्याचं खर्च", date(2026, 11, 1), date(2026, 11, 30)),
+        ("கடைசி 15 நாளா", "கடைசி 15 நாளா செலவு", date(2026, 12, 1), _EVERYDAY),
+        ("aaj tak", "aaj tak kitna kharch hua", None, _EVERYDAY),
+    ],
+)
+def test_an_everyday_phrase_is_read(said: str, line: str, start: date | None, end: date) -> None:
+    found = read.find(said, [line], _EVERYDAY)
+    assert isinstance(found, read.Found), found.reason
+    assert [resolve.resolve(n, _EVERYDAY, resolve.LOOKUP) for n in found.nodes] == [
+        resolve.Span(start, end)
+    ]
+
+
+@pytest.mark.parametrize(("said", "line"), [("7 days", "show 7 days"), ("aaj tak", "aaj tak")])
+def test_a_count_or_so_far_alone_is_for_lookups_only(said: str, line: str) -> None:
+    found = read.find(said, [line], _EVERYDAY)
+    assert isinstance(found, read.Found) and found.alone
+
+
+def test_a_day_with_ko_is_a_day_but_an_amount_is_not() -> None:
+    found = read.find("5 ko", ["rent 5 ko jaata hai"], _EVERYDAY)
+    assert isinstance(found, read.Found) and found.nodes == (ir.Date(5),)
+    assert isinstance(read.find("500 ko", ["500 ko bheja"], _EVERYDAY), read.Refused)

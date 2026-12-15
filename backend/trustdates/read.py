@@ -119,6 +119,12 @@ def _build(facts: dict[str, Any]) -> list[ir.Node]:
             out.append(ir.Offset(0, "day"))
         elif keys == {"rel", "number", "unit"} and rel == "last" and unit in _UNITS:
             out.append(ir.Rolling(n, unit))
+        elif keys == {"rel", "number", "unit"} and rel == "last" and unit == "hour" and n >= 1:
+            out.append(ir.Rolling(_hour_days(n), "day"))  # "last 24 hours"
+        elif keys == {"number", "unit"} and isinstance(n, int) and n >= 1 and unit in _UNITS:
+            out.append(ir.Rolling(n, unit))  # "7 days": the last seven
+        elif keys == {"number", "unit"} and isinstance(n, int) and n >= 1 and unit == "hour":
+            out.append(ir.Rolling(_hour_days(n), "day"))
         elif keys in ({"rel", "unit"}, {"rel", "unit", "back"}) and unit in _STRETCHES:
             out.append(ir.Calendar(unit, rel, f.get("back", 1)))
         elif keys == {"weekday"}:
@@ -341,9 +347,11 @@ class _Run:
             and self.tok(a).text.isdigit()
             and (day := _bare_day(self.tok(a))) is not None
         ):
-            before = self.items[a] - 1
+            before, after = self.items[a] - 1, self.items[a] + 1
             if before >= 0 and self.tokens[before].text in lex.listed("dayon"):
                 out.append(Parse(ir.Date(day), (self.items[a], self.items[a])))  # "on 5"
+            elif after < len(self.tokens) and self.tokens[after].text in lex.listed("dayon_after"):
+                out.append(Parse(ir.Date(day), (self.items[a], self.items[a])))  # "5 ko"
         self._points[a, b] = out
         return out
 
@@ -543,6 +551,10 @@ class _Run:
                             out.append(Parse(p.node, (self.items[a], p.core[1])))
                         elif isinstance(p.node, ir._POINTS):
                             out.append(Parse(ir.Since(p.node), (self.items[a], p.core[1])))
+                    if "sofar" in first and _to_today(p.node):
+                        out.append(
+                            Parse(p.node, (self.items[a], p.core[1]))
+                        )  # "so far this month"
                     if not isinstance(p.node, ir._POINTS):
                         continue
                     if "until" in first:
@@ -955,19 +967,37 @@ def _unstarted(
 _WHOLE = (ir.Calendar, ir.Month, ir.Year, ir.Quarter)
 
 
+def _hour_days(hours: int) -> int:
+    """The calendar days a count of hours back from now touches: "the last
+    24 hours" is yesterday and today, since a spend has a day, not a time."""
+    return -(-hours // 24) + 1
+
+
 def _to_today(node: ir.Node) -> bool:
     """A stretch that already runs to today: "this year", "last 7 days"."""
     return isinstance(node, ir.Rolling) or (isinstance(node, ir.Calendar) and node.rel == "this")
 
 
 def _alone(lo: int, hi: int, message: Message) -> tuple[ir.Node, ...]:
-    """An ordinary word ("august", "may") that is not read as a date on its
-    own, read as one because the model passed exactly it."""
+    """Words that are not read as a date in a message, read as one because
+    the model passed exactly them, for a lookup only: an ordinary word
+    ("august", "may"); a count ("7 days", "24 hrs"), in a message how long
+    something lasts, passed alone the last that many; "so far" alone
+    ("aaj tak"), everything up to today."""
     words = [k for k in range(lo, hi + 1) if message.tokens[k].kind == "date"]
-    if len(words) != 1 or message.tokens[words[0]].text not in lex.listed("ordinary"):
-        return ()
     run = _Run(message.tokens, words)
-    return tuple(p.node for p in run.points(0, 1) if isinstance(p.node, ir.Month))
+    if len(words) == 2:
+        return tuple(p.node for p in run.points(0, 2) if isinstance(p.node, ir.Rolling))
+    if len(words) != 1:
+        return ()
+    token = message.tokens[words[0]]
+    if token.readings and all(r == frozenset({("link", "sofar")}) for r in token.readings):
+        return (ir.Until(ir.Offset(0, "day")),)
+    if token.text not in lex.listed("ordinary"):
+        return ()
+    return tuple(
+        p.node for p in run.points(0, 1) if isinstance(p.node, (ir.Month, ir.Weekday))
+    )  # "august", "sat"
 
 
 def _half(lo: int, hi: int, phrase: Phrase, today: date) -> list[Parse] | None:

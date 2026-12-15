@@ -79,17 +79,17 @@ clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "
 
 [unit]
 minute = ["min", "mins", "minute", "minutes"]
-hour = ["hour", "hours", "hr", "hrs"]
-day = ["day", "days"]
+hour = ["hour", "hours", "hr", "hrs", "h"]
+day = ["day", "days", "dys"]
 week = ["week", "weeks", "wk", "wks"]
 weekend = ["weekend", "weekends", "wknd"]
-month = ["month", "months", "mnth"]
+month = ["month", "months", "mnth", "mnths", "mth", "mths", "mos"]
 quarter = ["quarter", "qtr"]
 year = ["year", "years", "yr", "yrs"]
 fy = ["financial year", "fy", "fiscal year", "fin year", "financial yr", "fin yr", "fiscal yr"]
 
 [rel]
-last = ["last", "previous", "prev", "past", "lst", "trailing"]
+last = ["last", "previous", "prev", "past", "lst", "trailing", "this past"]
 this = ["this", "current", "ths", "dis"]
 next = ["next", "coming", "upcoming", "nxt"]
 
@@ -129,7 +129,15 @@ say = ["today", "now", "tday", "tdy", "todays", "tonight", "this morning", "this
 mean = [{number = 0, unit = "day"}]
 
 [[phrase]]
-say = ["yesterday", "yday", "yest", "ystrday"]
+say = ["earlier today", "later today", "today itself"]
+mean = [{number = 0, unit = "day"}]
+
+[[phrase]]
+say = ["past day", "past 1 day", "last 1 day"]
+mean = [{rel = "last", number = 2, unit = "day"}]
+
+[[phrase]]
+say = ["yesterday", "yday", "yest", "ystrday", "ystrdy", "ystdy", "yesterdy", "ysterday"]
 mean = [{number = 1, unit = "day", dir = "past"}]
 
 [[phrase]]
@@ -318,11 +326,11 @@ say = ["week to date", "wtd", "this week so far"]
 mean = [{rel = "this", unit = "week"}]
 
 [[phrase]]
-say = ["month to date", "mtd"]
+say = ["month to date", "mtd", "this month so far", "this month till date", "this month to date"]
 mean = [{rel = "this", unit = "month"}]
 
 [[phrase]]
-say = ["year to date", "ytd"]
+say = ["year to date", "ytd", "this year till date", "this year to date"]
 mean = [{rel = "this", unit = "year"}]
 
 # Quarters by number: "Q3 of this financial year".
