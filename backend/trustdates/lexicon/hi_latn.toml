@@ -16,6 +16,7 @@ hourmark = ["baje"]
 clock = ["baje", "subah", "shaam", "sham", "raat", "dopahar", "dopehar"]
 
 dayon_after = ["ko"]
+attrib_after = ["ki", "ka", "ke", "wali", "wala", "waali", "waala", "vali", "vala"]
 [number]
 1 = ["ek"]
 2 = ["do"]

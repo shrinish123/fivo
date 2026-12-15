@@ -691,3 +691,41 @@ def test_a_day_with_ko_is_a_day_but_an_amount_is_not() -> None:
     found = read.find("5 ko", ["rent 5 ko jaata hai"], _EVERYDAY)
     assert isinstance(found, read.Found) and found.nodes == (ir.Date(5),)
     assert isinstance(read.find("500 ko", ["500 ko bheja"], _EVERYDAY), read.Refused)
+
+
+def test_h_alone_is_not_hours() -> None:
+    assert isinstance(read.find("kal", ["kal h 500 chai ka"], _EVERYDAY), read.Found)
+    assert read.left_out("paise h 300", []) == []
+
+
+def test_a_count_in_a_message_is_not_the_last_that_many() -> None:
+    assert read.left_out("will pay rent 15000 in 2 days", [], past=True) == ["in 2 days"]
+    found = read.find("in 3 months", ["loan due in 3 months"], _EVERYDAY)
+    assert isinstance(found, read.Found)
+    assert all(
+        isinstance(resolve.resolve(n, _EVERYDAY, resolve.LOOKUP), resolve.Ask) for n in found.nodes
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "line"),
+    [
+        ("2 weeks", "next 2 weeks spend"),
+        ("2 hafte", "agle 2 hafte ka kharcha"),
+        ("so far", "how much so far in december"),
+    ],
+)
+def test_words_alone_beside_a_date_word_are_refused(said: str, line: str) -> None:
+    assert isinstance(read.find(said, [line], _EVERYDAY), read.Refused)
+
+
+def test_n_ko_in_a_message_is_not_a_left_out_day() -> None:
+    assert read.left_out("3 ko 500 diye", []) == []
+    assert read.left_out("mujhe 10 ko 100-100 dene h", []) == []
+
+
+def test_a_day_still_to_come_counts_unless_it_describes_something_else() -> None:
+    assert read.left_out("will pay rent 15000 tomorrow", [], past=True) == ["tomorrow"]
+    assert not read.attributive("tomorrow", ["will pay rent 15000 tomorrow"])
+    assert read.attributive("tomorrow", ["got snacks worth 900 for tomorrow's party"])
+    assert read.attributive("parso", ["parso wali party ke liye cake 800"])

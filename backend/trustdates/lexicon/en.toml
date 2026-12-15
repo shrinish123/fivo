@@ -27,6 +27,8 @@ every = ["every", "per", "each"]
 hourmark = ["am", "pm", "a.m", "p.m", "o'clock", "noon", "midnight"]
 clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "evening", "night", "o'clock"]
 
+attrib_before = ["for"]
+attrib_after = ["s"]
 [number]
 0 = ["zero"]
 1 = ["one", "a", "an"]
@@ -79,7 +81,7 @@ clock = ["am", "pm", "a.m", "p.m", "noon", "midnight", "morning", "afternoon", "
 
 [unit]
 minute = ["min", "mins", "minute", "minutes"]
-hour = ["hour", "hours", "hr", "hrs", "h"]
+hour = ["hour", "hours", "hr", "hrs"]
 day = ["day", "days", "dys"]
 week = ["week", "weeks", "wk", "wks"]
 weekend = ["weekend", "weekends", "wknd"]
