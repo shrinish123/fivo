@@ -121,10 +121,6 @@ def _build(facts: dict[str, Any]) -> list[ir.Node]:
             out.append(ir.Rolling(n, unit))
         elif keys == {"rel", "number", "unit"} and rel == "last" and unit == "hour" and n >= 1:
             out.append(ir.Rolling(_hour_days(n), "day"))  # "last 24 hours"
-        elif keys == {"number", "unit"} and isinstance(n, int) and n >= 1 and unit in _UNITS:
-            out.append(ir.Rolling(n, unit))  # "7 days": the last seven
-        elif keys == {"number", "unit"} and isinstance(n, int) and n >= 1 and unit == "hour":
-            out.append(ir.Rolling(_hour_days(n), "day"))
         elif keys in ({"rel", "unit"}, {"rel", "unit", "back"}) and unit in _STRETCHES:
             out.append(ir.Calendar(unit, rel, f.get("back", 1)))
         elif keys == {"weekday"}:
@@ -347,11 +343,9 @@ class _Run:
             and self.tok(a).text.isdigit()
             and (day := _bare_day(self.tok(a))) is not None
         ):
-            before, after = self.items[a] - 1, self.items[a] + 1
+            before = self.items[a] - 1
             if before >= 0 and self.tokens[before].text in lex.listed("dayon"):
                 out.append(Parse(ir.Date(day), (self.items[a], self.items[a])))  # "on 5"
-            elif after < len(self.tokens) and self.tokens[after].text in lex.listed("dayon_after"):
-                out.append(Parse(ir.Date(day), (self.items[a], self.items[a])))  # "5 ko"
         self._points[a, b] = out
         return out
 
@@ -888,6 +882,8 @@ def _at(said: str, lo: int, hi: int, message: Message, line: Line, today: date) 
         )
     inside = [p for p in message.phrases if p.first <= hi and lo <= p.last]
     if not inside:
+        if ko := _ko_day(lo, hi, message):
+            return Found(said, (ko,), line)  # "5 ko"
         alone = _alone(lo, hi, message)
         if alone:
             return Found(said, alone, line, alone=True)  # "august ka total"
@@ -967,6 +963,54 @@ def _unstarted(
 _WHOLE = (ir.Calendar, ir.Month, ir.Year, ir.Quarter)
 
 
+def _dated_beside(lo: int, hi: int, message: Message) -> bool:
+    """Whether a date word sits next to words lo..hi, fillers skipped."""
+    toks = message.tokens
+    for step, k in ((-1, lo - 1), (1, hi + 1)):
+        while 0 <= k < len(toks) and toks[k].kind == "filler":
+            k += step
+        if 0 <= k < len(toks) and toks[k].kind == "date":
+            return True
+    return False
+
+
+def _count(number: lex.Token, unit: lex.Token) -> ir.Rolling | None:
+    """A number and a unit ("7 days", "24 hrs"): the last that many."""
+    n = next((dict(r)["number"] for r in number.readings if {k for k, _ in r} == {"number"}), None)
+    u = next((dict(r)["unit"] for r in unit.readings if {k for k, _ in r} == {"unit"}), None)
+    if not isinstance(n, int) or not 1 <= n <= 999:
+        return None
+    if u == "hour":
+        return ir.Rolling(_hour_days(n), "day")
+    return ir.Rolling(n, u) if u in _UNITS else None
+
+
+def _ko_day(lo: int, hi: int, message: Message) -> ir.Date | None:
+    """A day said as "5 ko" (on the 5th), read only when the model passes
+    exactly it: in a message "3 ko 500 diye" is to three people."""
+    toks = message.tokens
+    after = hi + 1 if hi == lo else hi  # "ko" is a filler, trimmed from the words passed
+    if after >= len(toks) or after != lo + 1 or toks[after].text not in lex.listed("dayon_after"):
+        return None
+    day = _bare_day(toks[lo]) if toks[lo].text.isdigit() else None
+    return None if day is None else ir.Date(day)
+
+
+def attributive(said: str, lines: Sequence[str | Line]) -> bool:
+    """Whether the user's words for a day describe something else in their
+    message: "tomorrow's party", "for tomorrow", "parso wali party"."""
+    span = _trim(lex.tokens(said))
+    for line in lines:
+        message = read(line.text if isinstance(line, Line) else line)
+        toks = message.tokens
+        for a, b in _occurrences(span, message) if span else ():
+            before = toks[a - 1].text if a > 0 else None
+            after = toks[b + 1].text if b + 1 < len(toks) else None
+            if before in lex.listed("attrib_before") or after in lex.listed("attrib_after"):
+                return True
+    return False
+
+
 def _hour_days(hours: int) -> int:
     """The calendar days a count of hours back from now touches: "the last
     24 hours" is yesterday and today, since a spend has a day, not a time."""
@@ -984,13 +1028,17 @@ def _alone(lo: int, hi: int, message: Message) -> tuple[ir.Node, ...]:
     ("august", "may"); a count ("7 days", "24 hrs"), in a message how long
     something lasts, passed alone the last that many; "so far" alone
     ("aaj tak"), everything up to today."""
-    words = [k for k in range(lo, hi + 1) if message.tokens[k].kind == "date"]
-    run = _Run(message.tokens, words)
+    toks = message.tokens
+    words = [k for k in range(lo, hi + 1) if toks[k].kind == "date"]
+    if not words or _dated_beside(lo, hi, message):
+        return ()  # "next 2 weeks", "so far in december": not alone in the message
+    run = _Run(toks, words)
     if len(words) == 2:
-        return tuple(p.node for p in run.points(0, 2) if isinstance(p.node, ir.Rolling))
+        count = _count(toks[words[0]], toks[words[1]])
+        return () if count is None else (count,)
     if len(words) != 1:
         return ()
-    token = message.tokens[words[0]]
+    token = toks[words[0]]
     if token.readings and all(r == frozenset({("link", "sofar")}) for r in token.readings):
         return (ir.Until(ir.Offset(0, "day")),)
     if token.text not in lex.listed("ordinary"):
@@ -1059,7 +1107,9 @@ def left_out(text: str, saids: Sequence[str], *, past: bool = False) -> list[str
         for p in message.phrases
         if any(_day_like(q.node) for q in p.parses)
         and not touched & set(range(p.first, p.last + 1))
-        and not (past and all(_ahead(q.node) for q in p.parses))
+        and not (
+            past and all(_ahead(q.node) for q in p.parses) and _describes(p.first, p.last, message)
+        )
     ]
     for k in message.unread:
         token = message.tokens[k]
@@ -1068,6 +1118,13 @@ def left_out(text: str, saids: Sequence[str], *, past: bool = False) -> list[str
         if any(("vague", True) in r for r in token.readings) or _vague_count(k, message):
             out.append(token.text)  # "the other day", "a few days ago": only the user knows
     return out
+
+
+def _describes(first: int, last: int, message: Message) -> bool:
+    toks = message.tokens
+    before = toks[first - 1].text if first > 0 else None
+    after = toks[last + 1].text if last + 1 < len(toks) else None
+    return before in lex.listed("attrib_before") or after in lex.listed("attrib_after")
 
 
 def _ahead(node: ir.Node) -> bool:

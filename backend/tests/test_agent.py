@@ -4200,3 +4200,38 @@ async def test_a_day_still_to_come_may_be_left_out_of_spending(auth_client) -> N
         auth_client, "propose_create_transaction", {"items": [snacks]}, lines, refused, set()
     )
     assert retry["ok"] is True, retry
+
+
+@pytest.mark.asyncio
+async def test_a_payment_still_to_come_cannot_be_logged_as_today(auth_client) -> None:
+    refused: dict[str, set[tuple[str, str]]] = {}
+    rent = {"merchant": "Rent", "amount": 15000, "category": "Housing"}
+    lines = ["will pay rent 15000 tomorrow"]
+    first = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**rent, "occurred_at": "tomorrow"}]},
+        lines,
+        refused,
+        set(),
+    )
+    assert first["ok"] is False
+    retry = await _dispatch_as(
+        auth_client, "propose_create_transaction", {"items": [rent]}, lines, refused, set()
+    )
+    assert retry["ok"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_date_moved_to_the_spread_does_not_count_as_the_draft_s_own(auth_client) -> None:
+    phone = {"merchant": "Phone", "amount": 12000, "category": "Shopping"}
+    lines = ["kal 12000 ka phone liya, agle mahine se 6 mahine me divide karo"]
+    result = await _dispatch_as(
+        auth_client,
+        "propose_create_transaction",
+        {"items": [{**phone, "occurred_at": "agle mahine se", "spread_from": "agle mahine se"}]},
+        lines,
+        {},
+        set(),
+    )
+    assert result["ok"] is False, result

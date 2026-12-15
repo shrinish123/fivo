@@ -114,10 +114,13 @@ def normalise(text: str) -> str:
         text = pattern.sub(full, text)
     # "FY2024-25", "fy 24-25": the financial year by the year it starts in.
     text = _FY.sub(lambda m: f"fyfrom {_full_year(m[1])}", text)
+    # "24h": hours, only glued to the number ("h" alone is Hinglish "hai").
+    text = _HOURS.sub(r"\1 hours", text)
     # "5-nov", "05-nov-2025": a dash between a number and a word is a space.
     return _DASHED.sub(" ", text)
 
 
+_HOURS = re.compile(r"\b(\d{1,3})h\b")
 _FY = re.compile(r"\bfy\s*'?(\d{4}|\d{2})\s*[-–/]\s*(\d{2,4})\b")
 
 
@@ -166,6 +169,8 @@ def _lexicon() -> _Lexicon:
             "during",
             "dayon",
             "dayon_after",
+            "attrib_before",
+            "attrib_after",
             "hourmark",
             "typo",
             "measure",

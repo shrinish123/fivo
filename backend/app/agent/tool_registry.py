@@ -564,19 +564,18 @@ _TODAY_BY_DEFAULT = frozenset({"propose_create_transaction", "propose_create_rec
 _SPENDING = "propose_create_transaction"
 
 
-def _dated(name: str, args: dict[str, Any]) -> bool:
+def _dated(name: str, parsed: BaseModel) -> bool:
     """A single spending draft that carries its own date, accepted: its day
     is the model's choice from the user's words, so another day in the
     message ("the trip is on the 25th", "it was due on the 20th") belongs
     to something else. Several items keep the check: one may have lost its
     day."""
-    items = args.get("items")
+    items = getattr(parsed, "items", None)
     return (
         name == _SPENDING
         and isinstance(items, list)
         and len(items) == 1
-        and isinstance(items[0], dict)
-        and bool(items[0].get("occurred_at"))
+        and getattr(items[0], "occurred_at", None) is not None
     )
 
 
@@ -794,7 +793,12 @@ async def dispatch(
                 "they mean."
             ),
         }
-    if takes_dates and name in _TODAY_BY_DEFAULT and latest is not None and not _dated(name, args):
+    if (
+        takes_dates
+        and name in _TODAY_BY_DEFAULT
+        and latest is not None
+        and not _dated(name, parsed)
+    ):
         passed = [*dates_said.get("accepted", []), *(carried or ())]
         if left := read.left_out(latest, passed, past=name == _SPENDING):
             # A draft with no date is dated today, and a rule with no start

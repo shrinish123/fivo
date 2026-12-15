@@ -246,7 +246,11 @@ def _resolved(
     if results:
         options = " or ".join(_describe(r) for r in results)
         raise _refuse(info, said, f"'{said}' could mean {options}. Ask the user which they mean.")
-    if policy == resolve.PAST and all(a.reason == resolve.NOT_YET for a in asks):
+    if (
+        policy == resolve.PAST
+        and all(a.reason == resolve.NOT_YET for a in asks)
+        and read.attributive(said, _ctx(info).get("lines") or ())
+    ):
         raise _refuse(
             info,
             said,
