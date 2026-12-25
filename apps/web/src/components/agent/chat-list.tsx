@@ -194,7 +194,14 @@ function ChatRow({
 
   if (mode === "rename") {
     return (
-      <li className="rounded-lg bg-surface-container px-2 py-2">
+      <li
+        className="rounded-lg bg-surface-container px-2 py-2"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.stopPropagation(); // the sheet stays open
+          setMode("view");
+        }}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -211,11 +218,6 @@ function ChatRow({
             value={title}
             maxLength={200}
             onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              e.stopPropagation(); // the sheet stays open
-              setMode("view");
-            }}
             className="ui-input min-w-0 flex-1"
           />
           <button type="submit" className="ui-btn ui-btn-primary ui-btn-sm">
@@ -294,6 +296,11 @@ function ChatRow({
         ref={triggerRef}
         type="button"
         onClick={() => setMode(mode === "menu" ? "view" : "menu")}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || mode !== "menu") return;
+          e.stopPropagation(); // closes the menu, not the sheet around it
+          setMode("view");
+        }}
         aria-label={`More for ${chat.title || "this chat"}`}
         aria-expanded={mode === "menu"}
         className={`ui-btn ui-btn-ghost absolute right-1 top-2 w-7 px-0 ${

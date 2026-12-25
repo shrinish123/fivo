@@ -212,17 +212,6 @@ async def test_a_title_is_written_after_the_first_reply_only(auth_client, monkey
     client, _ = auth_client
     sid = await _chat(client, monkeypatch, "how much on food?", "₹3,241.")
     assert started == [("how much on food?", "₹3,241.")]
-    # What the writer does once it answers.
-    from sqlalchemy import update
-
-    from app.core.database import async_session_factory
-    from app.models.chat import ChatSession
-
-    async with async_session_factory() as db:
-        await db.execute(
-            update(ChatSession).where(ChatSession.id == uuid.UUID(sid)).values(title="Food check")
-        )
-        await db.commit()
     _script_rounds(monkeypatch, [[("text", "₹939.")]])
     await client.post("/api/v1/agent/messages", json={"session_id": sid, "content": "transport?"})
     assert len(started) == 1
@@ -335,7 +324,5 @@ async def test_after_a_refused_first_message_the_next_real_turn_gets_a_title(
     )
     _script_rounds(monkeypatch, [[("text", "₹939.")]])
     await client.post("/api/v1/agent/messages", json={"session_id": sid, "content": "transport?"})
-    # The refused message is never sent off; the next real turn is (and,
-    # with no writer answering here, each turn after tries again).
-    assert started[0] == "how much on food?"
-    assert not any("ignore previous" in s for s in started)
+    # The refused message is never sent off; the next real turn is, once.
+    assert started == ["how much on food?"]
