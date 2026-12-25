@@ -19,6 +19,7 @@ from ..errors import (
     QuotaExhausted,
     RateLimited,
     TargetBroken,
+    TooLarge,
     ToolUseRejected,
     Unavailable,
 )
@@ -128,8 +129,11 @@ def _error(resp: httpx.Response, body: str) -> Exception:
         return ToolUseRejected("tool call refused", _rejected_call(body))
     if status == 400:
         return BadRequest(f"upstream 400: {_message(body)}")
-    if status in (401, 403, 404, 413):
-        # Bad key, model gone, or a request too large for this tier.
+    if status == 413:
+        # Too large for this tier: a long chat, not a broken target.
+        return TooLarge("upstream 413")
+    if status in (401, 403, 404):
+        # Bad key or model gone.
         return TargetBroken(f"upstream {status}")
     if status in (408, 409) or status >= 500:
         return Unavailable(f"upstream {status}")

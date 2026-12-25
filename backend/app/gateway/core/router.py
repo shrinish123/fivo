@@ -21,6 +21,7 @@ from .errors import (
     QuotaExhausted,
     RateLimited,
     TargetBroken,
+    TooLarge,
     ToolUseRejected,
     Unavailable,
 )
@@ -272,6 +273,8 @@ class Gateway:
             return _Outcome(exc, "empty", retry_same=True)
         if isinstance(exc, BadRequest):
             return _Outcome(exc, "bad_request")
+        if isinstance(exc, TooLarge):
+            return _Outcome(exc, "too_large")
         if isinstance(exc, Unavailable) and str(exc).startswith("timeout"):
             return _Outcome(exc, "timeout")
         # A connection that failed before anything was sent: one more try
@@ -377,6 +380,8 @@ class Gateway:
             elif isinstance(exc, TargetBroken):
                 await self.health.cool(target.id, BROKEN_COOL_S, "broken")
                 state.note_error()
+            elif isinstance(exc, TooLarge):
+                pass  # healthy, just not for this request
             elif not isinstance(exc, BadRequest):
                 await self.health.failure(target.id)
                 state.note_error()

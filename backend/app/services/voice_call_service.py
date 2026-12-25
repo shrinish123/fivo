@@ -711,8 +711,18 @@ async def ingest_webhook(session: AsyncSession, payload: dict[str, Any]) -> Voic
     if status in FINAL_STATUSES and transcript and call.transcript is None:
         call.transcript = transcript
         if call.session_id is not None:
-            for role, content in _transcript_messages(transcript):
-                session.add(ChatMessage(session_id=call.session_id, role=role, content=content))
+            # One insert would give every line the same created_at, and the
+            # chat reads lines back in created_at order.
+            base = datetime.now(UTC)
+            for i, (role, content) in enumerate(_transcript_messages(transcript)):
+                session.add(
+                    ChatMessage(
+                        session_id=call.session_id,
+                        role=role,
+                        content=content,
+                        created_at=base + timedelta(microseconds=i),
+                    )
+                )
 
     await session.flush()
     return call
