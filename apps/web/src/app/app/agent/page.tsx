@@ -65,16 +65,21 @@ function AgentView() {
   // The chat in the URL opens on arrival; with none, a blank new chat
   // (D5 decision 1), with the list beside it.
   const opened = useRef(false);
+  // While the chat in the URL loads, the URL is left alone: a reload then
+  // still opens that chat, not a blank one.
+  const [arriving, setArriving] = useState(() => Boolean(params.get("chat")));
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
     loadSessions("").catch(() => {});
     const chat = params.get("chat");
     if (chat) {
-      loadSession(chat, { force: true }).catch(() => {
-        newSession();
-        router.replace("/app/agent/");
-      });
+      loadSession(chat, { force: true })
+        .catch(() => {
+          newSession();
+          router.replace("/app/agent/");
+        })
+        .finally(() => setArriving(false));
     } else {
       newSession();
     }
@@ -82,14 +87,14 @@ function AgentView() {
 
   // The open chat lives in the URL, so a reload or Back returns to it.
   useEffect(() => {
-    if (!opened.current) return;
+    if (!opened.current || arriving) return;
     const inUrl = params.get("chat");
     if (sessionId && inUrl !== sessionId) {
       router.replace(`/app/agent/?chat=${sessionId}`);
     } else if (!sessionId && inUrl) {
       router.replace("/app/agent/");
     }
-  }, [sessionId, params, router]);
+  }, [sessionId, params, router, arriving]);
 
   // Auto-scroll on new messages / streaming deltas.
   useEffect(() => {
