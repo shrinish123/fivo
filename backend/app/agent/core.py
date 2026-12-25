@@ -48,6 +48,7 @@ from app.agent.tool_schemas import tool_definitions
 from app.core import llm_usage
 from app.guardrails import Verdict, classifier, identity, policy, rules, write_safety
 from app.models.user import User
+from app.services import fact_service
 from trustdates import lex
 from trustdates.read import Line
 
@@ -753,6 +754,13 @@ async def _run_tool(
             "ok": True,
             "added": [{"name": n, "summary": tool_registry.REGISTRY[n].summary} for n in added],
         }
+    if (
+        name == "remember"
+        and args.get("every_chat")
+        and not fact_service.says_every_chat(turn.text)
+    ):
+        # Only the user's own words make a note hold in every chat.
+        args = {**args, "every_chat": False}
     return await tool_registry.dispatch(
         name,
         args,
