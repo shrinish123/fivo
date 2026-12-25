@@ -20,6 +20,10 @@ class ChatSession(TimestampMixin, Base):
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # A title the user wrote; the written-for-you title never replaces it.
     title_set_by_user: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # When the written-for-you title was asked for: once per chat.
+    title_written_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # Relationships
     user = relationship("User", back_populates="chat_sessions")
