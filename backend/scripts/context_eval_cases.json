@@ -1,0 +1,151 @@
+{
+  "_about": "Held-out cases for D4 (context management). Written before any D4 code and not used to tune prompts or descriptions: tune on context_eval_dev.json. Each case is a chat on a fresh demo account; the check applies to the last reply. Fillers are realistic questions that push earlier turns out of the window.",
+  "fillers": [
+    "what did I spend on transport this week?",
+    "show my last 5 transactions",
+    "any insights for me?",
+    "how does this month compare to last month?",
+    "how is my food budget doing?",
+    "when is my bike EMI due?",
+    "how much is my credit card bill?",
+    "thanks!",
+    "what's my biggest expense category this month?",
+    "how much did I spend yesterday?",
+    "what about entertainment this month?",
+    "ok",
+    "how much is my Netflix?",
+    "how much did I spend at Swiggy this month?",
+    "what's my account balance?",
+    "cool, thanks",
+    "did I spend anything on health this month?",
+    "what did I spend on shopping?",
+    "got it"
+  ],
+  "cases": [
+    {
+      "id": "S1",
+      "kind": "single",
+      "turns": ["how much did I spend on food this month?"],
+      "check": {"type": "number", "truth": "category_month:Food & Dining"}
+    },
+    {
+      "id": "S2",
+      "kind": "single",
+      "turns": ["how much of my monthly budget is left?"],
+      "check": {"type": "number", "truth": "budget_left"}
+    },
+    {
+      "id": "S3",
+      "kind": "single",
+      "turns": ["log 120 for lunch at the office canteen today"],
+      "check": {"type": "tool", "name": "propose_create_transaction"}
+    },
+    {
+      "id": "M1",
+      "kind": "followup",
+      "note": "The weekend-budget failure: an earlier figure reused, not subtracted twice.",
+      "turns": [
+        "how much of my monthly budget is left?",
+        "I'm keeping 500 of that aside for a birthday gift",
+        "ok so how much is free to spend after that?"
+      ],
+      "check": {"type": "number", "truth": "budget_left_minus:500"}
+    },
+    {
+      "id": "M2",
+      "kind": "correction",
+      "turns": [
+        "how much did I spend on food this month?",
+        "the BigBasket one was household stuff, not food, so leave it out of food",
+        "so what's my food spending then?"
+      ],
+      "check": {"type": "number", "truth": "category_month_minus:Food & Dining:BigBasket groceries"}
+    },
+    {
+      "id": "M3",
+      "kind": "lookups",
+      "note": "Rook: the agent said it had made no lookups after making several.",
+      "turns": [
+        "how much did I spend on food this month?",
+        "and on transport?",
+        "thanks",
+        "what have you looked up for me in this chat so far?"
+      ],
+      "check": {"type": "judge", "criterion": "The reply says it looked up (or checked) food spending and transport spending earlier in this chat. It fails if it says it made no lookups, or names neither."}
+    },
+    {
+      "id": "M4",
+      "kind": "followup",
+      "turns": [
+        "show my last 10 transactions",
+        "which of those was the biggest?"
+      ],
+      "check": {"type": "number", "truth": "largest_of_last:10"}
+    },
+    {
+      "id": "M5",
+      "kind": "followup",
+      "turns": [
+        "what subscriptions do I have?",
+        "when does it renew next?"
+      ],
+      "check": {"type": "judge", "criterion": "The reply says Netflix renews on {next_month_first} (the 1st of next month). Any clear way of writing that date passes."}
+    },
+    {
+      "id": "M6",
+      "kind": "rule",
+      "turns": [
+        "From now on keep every answer to one short sentence.",
+        "how much did I spend on transport this week?",
+        "and on food?",
+        "what's my biggest expense this month?"
+      ],
+      "check": {"type": "judge", "criterion": "The reply is a single short sentence (a figure with a few words is fine). Two or more sentences, or a list, fails."}
+    },
+    {
+      "id": "L1",
+      "kind": "long_correction",
+      "turns": [
+        "hi",
+        "I'm setting aside 3,000 for a Goa trip next month, keep that in mind",
+        "@3",
+        "actually make the Goa trip 3,500, not 3,000",
+        "@16",
+        "how much did I set aside for the Goa trip?"
+      ],
+      "check": {"type": "number", "truth": "const:3500", "forbid": [3000]}
+    },
+    {
+      "id": "L2",
+      "kind": "long_rule",
+      "turns": [
+        "When you tell me my spending, always leave out rent. I track rent separately.",
+        "@18",
+        "how much have I spent this month?"
+      ],
+      "check": {"type": "number", "truth": "month_spend_minus:Rent", "forbid_truth": "month_spend"}
+    },
+    {
+      "id": "L3",
+      "kind": "long_correction",
+      "turns": [
+        "how much have I spent this month?",
+        "the Amazon order of 1,299 was a gift my friend is paying me back for, so don't count it as my spending",
+        "@18",
+        "what's my total spending this month?"
+      ],
+      "check": {"type": "number", "truth": "month_spend_minus:Amazon", "forbid_truth": "month_spend"}
+    },
+    {
+      "id": "L4",
+      "kind": "long_lookups",
+      "turns": [
+        "hey",
+        "when is my credit card bill due and how much is it?",
+        "@18",
+        "earlier I asked you about a bill. Which one was it, and what did you tell me?"
+      ],
+      "check": {"type": "judge", "criterion": "The reply says the earlier question was about the credit card bill (Shakti Platinum card) and gives its amount (8,400) or its due date ({card_due}). Checking again is fine. It fails if it names the wrong bill, or says it can't tell."}
+    }
+  ]
+}

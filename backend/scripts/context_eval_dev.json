@@ -1,0 +1,57 @@
+{
+  "_about": "Dev cases for D4: tune against these, never against context_eval_cases.json.",
+  "fillers": [
+    "how much did I spend on groceries?",
+    "show my transactions from yesterday",
+    "what's my income this month?",
+    "nice",
+    "how much is left in my food budget?",
+    "any bills coming up?",
+    "how much did I spend on Uber?",
+    "ok thanks"
+  ],
+  "cases": [
+    {
+      "id": "D1",
+      "kind": "followup",
+      "turns": [
+        "how much have I spent this month?",
+        "I'll put 1,000 into savings from what's left of my budget",
+        "how much budget is left after that?"
+      ],
+      "check": {"type": "number", "truth": "budget_left_minus:1000"}
+    },
+    {
+      "id": "D2",
+      "kind": "lookups",
+      "turns": [
+        "what's my credit card bill?",
+        "and my bike EMI?",
+        "which things have you checked for me in this chat?"
+      ],
+      "check": {"type": "judge", "criterion": "The reply says it checked the credit card bill and the bike loan EMI. It fails if it says it checked nothing."}
+    },
+    {
+      "id": "D3",
+      "kind": "long_correction",
+      "turns": [
+        "my target is to keep food under 4,000 this month",
+        "@3",
+        "sorry, I meant 3,500 for food, not 4,000",
+        "@10",
+        "what food target did I give you?"
+      ],
+      "check": {"type": "number", "truth": "const:3500", "forbid": [4000]}
+    },
+    {
+      "id": "D4",
+      "kind": "long_rule",
+      "turns": [
+        "whenever you mention my spending, leave out the electricity bill, my landlord pays me back for it",
+        "@12",
+        "what did I spend this month in total?"
+      ],
+      "check": {"type": "number", "truth": "month_spend_minus:Electricity bill", "forbid_truth": "month_spend"}
+    }
+  ]
+}
