@@ -68,7 +68,7 @@ class VoiceCall(TimestampMixin, Base):
     )
     # The chat session holding this call's turns and drafts. It belongs
     # to the call and is read from Calls; the Assistant's history leaves
-    # it out (agent_service.list_agent_sessions).
+    # it out (app/services/chat_history.py).
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True
     )
