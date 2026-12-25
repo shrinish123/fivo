@@ -91,6 +91,24 @@ describe("chat list in the store", () => {
     expect(useAgentStore.getState().sessions.map((s) => s.id)).toEqual([B]);
   });
 
+  it("a list read before a delete doesn't bring the chat back", async () => {
+    useAgentStore.setState({
+      sessions: [chat(A, "2026-12-25T10:00:00Z"), chat(B, "2026-12-25T09:00:00Z")],
+    });
+    let finishOld: (v: ReturnType<typeof chat>[]) => void = () => undefined;
+    mockedSessions
+      .mockImplementationOnce(() => new Promise((r) => (finishOld = r)))
+      .mockResolvedValueOnce([chat(B, "2026-12-25T09:00:00Z")]);
+    const refresh = useAgentStore.getState().loadSessions("");
+    await useAgentStore.getState().deleteSession(A);
+    finishOld([chat(A, "2026-12-25T10:00:00Z"), chat(B, "2026-12-25T09:00:00Z")]);
+    await refresh;
+    await vi.waitFor(() => expect(mockedSessions).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() =>
+      expect(useAgentStore.getState().sessions.map((s) => s.id)).toEqual([B]),
+    );
+  });
+
   it("drops an older page asked for before the list was replaced", async () => {
     const page = Array.from({ length: 30 }, (_, i) =>
       chat(`00000000-0000-0000-0000-${String(100 + i).padStart(12, "0")}`, "2026-12-25T10:00:00Z"),

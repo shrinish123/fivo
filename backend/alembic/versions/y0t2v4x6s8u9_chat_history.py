@@ -25,9 +25,10 @@ def upgrade() -> None:
     op.add_column(
         "chat_sessions", sa.Column("title_written_at", sa.DateTime(timezone=True), nullable=True)
     )
-    op.create_index(
-        "ix_chat_sessions_user_updated", "chat_sessions", ["user_id", "updated_at"]
-    )
+    op.create_index("ix_chat_sessions_user_updated", "chat_sessions", ["user_id", "updated_at"])
+    # Chats from before keep the title their first message gave them: a
+    # title written from a later turn would describe the wrong thing.
+    op.execute("UPDATE chat_sessions SET title_written_at = now()")
 
 
 def downgrade() -> None:

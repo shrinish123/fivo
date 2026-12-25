@@ -74,6 +74,9 @@ async def _write(
     except gateway.GatewayError:
         logger.info("chat title: no answer; the first message stays the title")
         return
+    except Exception:  # noqa: BLE001 — a title is never worth an error
+        logger.warning("chat title: the model call failed", exc_info=True)
+        return
     if title is None:
         return
     try:
