@@ -275,7 +275,15 @@ function ChatRow({
   ].filter(Boolean);
 
   return (
-    <li className="group relative">
+    <li
+      className="group relative"
+      // Focus leaving the row closes its menu (Tab past Delete).
+      onBlur={(e) => {
+        if (mode === "menu" && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setModeRaw("view");
+        }
+      }}
+    >
       <button
         type="button"
         onClick={onOpen}

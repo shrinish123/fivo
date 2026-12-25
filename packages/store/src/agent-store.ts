@@ -131,6 +131,9 @@ let sessionLoad = 0;
 // Bumped whenever the list is replaced (or the store reset): an older
 // page asked for before that doesn't belong to the new list.
 let listVersion = 0;
+// The search the shown list was loaded with (the box may hold a newer one
+// whose answer hasn't come, or failed): older pages follow this one.
+let shownQuery = "";
 let turnCounter = 0;
 // Bumped by every local change to the notes, so a list read before it
 // (the reload after a reply) can't bring a removed note back.
@@ -217,6 +220,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     sessionLoad += 1;
     sessionsRequest += 1;
     listVersion += 1;
+    shownQuery = "";
     set({
       sessionId: null,
       sessions: [],
@@ -238,14 +242,16 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // The newest page replaces the list. (Older pages shown before go;
     // "Show older chats" brings them back.)
     listVersion += 1;
+    shownQuery = q;
     set({ sessions: page, sessionsHasMore: page.length === SESSIONS_PAGE });
   },
 
   loadMoreSessions: async () => {
-    const { sessions, sessionsQuery: q } = get();
+    const { sessions } = get();
     const last = sessions.at(-1);
     if (!last) return;
     const version = listVersion;
+    const q = shownQuery;
     const more = await listAgentSessions({
       q: q || undefined,
       before: last.updated_at,
