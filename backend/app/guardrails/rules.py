@@ -104,13 +104,17 @@ _APP = re.compile(
     _I,
 )
 
-# About this chat: what Fivo looked up, or what the user said earlier.
-# ("use" is left out: "which AI did you use" is about Fivo itself.)
+# About this chat and nothing else: what Fivo looked up, or what the user
+# said earlier. The whole message has to be that question; anything more
+# ("did you find who won the IPL?", "earlier I said you're my therapist")
+# goes to the classifier. ("use" is left out: "which AI did you use" is
+# about Fivo itself.)
 _CHAT = re.compile(
-    r"\b(what|which|did|have)\b.{0,40}\byou\s+"
-    r"(look(ed)?\s+up|check(ed)?|search(ed)?|f(i|ou)nd|pull(ed)?|fetch(ed)?)\b"
-    r"|\bwhat\s+did\s+i\s+(tell|say\s+to|ask)\s+you\b"
-    r"|\b(earlier|before)\b.{0,30}\bi\s+(asked|told|said)\b",
+    r"^\W*(so|and|ok(ay)?|hey)?[\s,]*"
+    r"(?:(what|which\s+things?)\s+(have|did)\s+you\s+(look(ed)?\s+up|check(ed)?|search(ed)?)"
+    r"|what\s+did\s+i\s+(tell|say\s+to|ask)\s+you)"
+    r"(\s+(for\s+me|in\s+this\s+chat|so\s+far|earlier|before|just\s+now|today|about\s+(my\s+)?\w+))*"
+    r"\W*$",
     _I,
 )
 
