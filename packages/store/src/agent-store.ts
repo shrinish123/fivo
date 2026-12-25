@@ -110,9 +110,11 @@ interface AgentState {
 // can stop it.
 let activeStream: AbortController | null = null;
 let turnCounter = 0;
-// Bumped by every local change to the notes, so a list read before it
-// (the reload after a reply) can't bring a removed note back.
-let factsVersion = 0;
+// Notes removed in this tab: filtered out of every notes answer, so one
+// read before the delete landed (the reload after a reply) can't bring a
+// removed note back. Ids are never reused.
+const removedFacts = new Set<string>();
+const withoutRemoved = (facts: AgentFact[]) => facts.filter((f) => !removedFacts.has(f.id));
 
 function stopActiveStream(): void {
   activeStream?.abort();
@@ -215,13 +217,14 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   forgetFact: async (factId) => {
     const sessionId = get().sessionId;
     const removed = get().facts.find((f) => f.id === factId);
-    factsVersion += 1;
+    removedFacts.add(factId);
     set((s) => ({ facts: s.facts.filter((f) => f.id !== factId) }));
     try {
       await deleteAgentFact(factId);
     } catch (err) {
       // Gone already (the agent forgot it): nothing to put back.
       if ((err as { status?: number }).status === 404) return;
+      removedFacts.delete(factId);
       // Put back only this note, and only in the chat it was removed from.
       if (removed && get().sessionId === sessionId) {
         set((s) => ({
@@ -463,7 +466,6 @@ function handleEvent(
 
     case "fact.kept": {
       const { type: _type, ...fact } = event;
-      factsVersion += 1;
       set((s) => ({ facts: [...s.facts.filter((f) => f.id !== fact.id), fact] }));
       return;
     }
@@ -476,10 +478,9 @@ function handleEvent(
       // once it exists.
       const sessionId = get().sessionId;
       if (sessionId) {
-        const version = factsVersion;
         void listAgentFacts(sessionId)
           .then((facts) => {
-            if (get().sessionId === sessionId && version === factsVersion) set({ facts });
+            if (get().sessionId === sessionId) set({ facts: withoutRemoved(facts) });
           })
           .catch(() => undefined);
       }

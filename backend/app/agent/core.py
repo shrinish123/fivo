@@ -46,7 +46,7 @@ from app import gateway
 from app.agent import tool_registry, tool_routing
 from app.agent.tool_schemas import tool_definitions
 from app.core import llm_usage
-from app.guardrails import Verdict, classifier, identity, policy, rules, write_safety
+from app.guardrails import Verdict, classifier, identity, note_claims, policy, rules, write_safety
 from app.models.user import User
 from app.services import fact_service
 from trustdates import lex
@@ -293,7 +293,8 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
     check = surface.write_check
     guard_writes = check.applies(turn.text)
     backed = False  # a tool that stands behind a claimed change succeeded this turn
-    noted = False  # a note was kept or dropped this turn (remember, forget)
+    # What the notes kept or dropped this turn say (remember, forget).
+    notes_kept: list[str] = []
     committed = False  # a tool saved something outright this turn
     nudged = False
 
@@ -464,8 +465,14 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     # round: its tools never run, so what it wrote is all
                     # the answer there will be.)
                     text = ""
-                elif unchecked and check.claims(
-                    write_safety.beyond_notes(text) if noted else text
+                elif unchecked and (
+                    # A kept note makes "noted" true, never a change to
+                    # money: a model reads the reply against the notes.
+                    await note_claims.claims_more(
+                        text, notes_kept, user_id=str(turn.user.id), turn_id=turn_id
+                    )
+                    if notes_kept and text.strip()
+                    else check.claims(text)
                 ):
                     # Claimed a change with no tool behind it.
                     logger.warning(
@@ -571,9 +578,9 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     spec = tool_registry.REGISTRY.get(use["name"])
                     if result.get("ok") and spec is not None and spec.notes:
                         # "From now on I'll leave rent out" is true. It
-                        # backs sentences about the note only (below), and
-                        # is saved now, whatever happens to the reply.
-                        noted = True
+                        # backs what the note says only (above), and is
+                        # saved now, whatever happens to the reply.
+                        notes_kept.append(str(result.get("summary") or use["name"]))
                         saved_now = True
                     if result.get("ok") and spec is not None and spec.writes:
                         saved_now = True
@@ -713,6 +720,18 @@ def _preview(args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _last_reply(history: list[dict[str, Any]]) -> str:
+    """Fivo's last written line before this turn's message."""
+    return next(
+        (
+            str(m.get("content") or "")
+            for m in reversed(history[:-1])
+            if m.get("role") == "assistant" and m.get("content")
+        ),
+        "",
+    )
+
+
 def _lines(turn: Turn) -> list[str | Line]:
     """The lines a date may be read from, searched latest first. On chat,
     every user line comes with its day, so the undated copies in
@@ -757,7 +776,7 @@ async def _run_tool(
     if (
         name == "remember"
         and args.get("every_chat")
-        and not fact_service.says_every_chat(turn.text)
+        and not fact_service.says_every_chat(turn.text, _last_reply(turn.history))
     ):
         # Only the user's own words make a note hold in every chat.
         args = {**args, "every_chat": False}

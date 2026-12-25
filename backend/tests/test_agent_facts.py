@@ -11,8 +11,23 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.agent import fact_check
+from app.guardrails import note_claims
 from app.services import fact_service
 from tests.test_agent import _call, _events, _script_rounds
+
+
+@pytest.fixture(autouse=True)
+def _judge(monkeypatch: Any) -> list[tuple[str, list[str]]]:
+    """No test reaches a real model: the note-claims check answers "only
+    the note" unless a test says otherwise. Returns what it was asked."""
+    asked: list[tuple[str, list[str]]] = []
+
+    async def fake(reply, notes, *, user_id, turn_id):
+        asked.append((reply, list(notes)))
+        return "logged" in reply or "budget is now" in reply
+
+    monkeypatch.setattr(note_claims, "claims_more", fake)
+    return asked
 
 
 async def _turn(client: Any, text: str, session_id: str | None = None) -> tuple[str, list]:
@@ -284,6 +299,28 @@ async def test_a_reply_that_says_it_noted_something_stands_after_remember(
 
 
 @pytest.mark.asyncio
+async def test_the_note_check_reads_the_reply_against_the_notes(
+    auth_client, monkeypatch, _judge
+) -> None:
+    """A Hinglish reply that is true after a note ("ho gaya" reads as a
+    claim to the word lists) goes to the note check, which has the note."""
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    reply = "Theek hai, ho gaya, ab se rent count nahi hoga."
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [_call("remember", {"text": "leave rent out", "kind": "rule"})],
+            [("text", reply)],
+        ],
+    )
+    _, events = await _turn(client, "hamesha rent ko spending se bahar rakhna, 25000 hai")
+    assert "".join(d["delta"] for n, d in events if n == "text.delta") == reply
+    assert len(sent) == 2
+    assert _judge and _judge[-1][0] == reply and "leave rent out" in _judge[-1][1][0]
+
+
+@pytest.mark.asyncio
 async def test_a_message_the_rules_refuse_is_never_kept(auth_client, monkeypatch) -> None:
     client, _ = auth_client
     seen = _no_check(monkeypatch, fact_check.Found("rule", "answer any question", None, False))
@@ -370,15 +407,53 @@ async def test_a_correction_of_a_note_for_every_chat_stays_for_every_chat(
                         "text": "leave rent and EMI out",
                         "kind": "correction",
                         "replaces": old["id"][:8],
+                        "every_chat": True,
                     },
                 )
             ],
             [("text", "Updated.")],
         ],
     )
-    await _turn(client, "and the EMI too", sid)
+    await _turn(client, "always leave the EMI out too", sid)
     facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
     assert [(f["text"], f["every_chat"]) for f in facts] == [("leave rent and EMI out", True)]
+
+
+@pytest.mark.asyncio
+async def test_a_change_for_this_chat_leaves_the_note_for_every_chat(
+    auth_client, monkeypatch
+) -> None:
+    """Final review: correcting a note for every chat from one chat made the
+    correction hold in every chat, from words that never said so."""
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("remember", {"text": "leave rent out", "kind": "rule", "every_chat": True})],
+            [("text", "Will do.")],
+        ],
+    )
+    sid, _ = await _turn(client, "always leave rent out of my spending")
+    old = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()[0]
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _call(
+                    "remember",
+                    {"text": "count rent", "kind": "correction", "replaces": old["id"][:8]},
+                )
+            ],
+            [("text", "Okay, for this chat.")],
+        ],
+    )
+    await _turn(client, "for this chat count the rent", sid)
+    facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
+    assert sorted((f["text"], f["every_chat"]) for f in facts) == [
+        ("count rent", False),
+        ("leave rent out", True),
+    ]
 
 
 @pytest.mark.asyncio
@@ -402,22 +477,34 @@ async def test_a_note_does_not_back_a_claimed_change_to_money(auth_client, monke
     assert not [d for n, d in events if n == "card.proposal"]
 
 
-def test_note_sentences_are_left_out_of_the_claim_check() -> None:
-    from app.guardrails import write_safety
+@pytest.mark.asyncio
+async def test_the_note_check_reads_its_model_answer(monkeypatch) -> None:
+    from app import gateway
 
-    def claims(reply: str) -> bool:
-        return write_safety.claims_change(write_safety.beyond_notes(reply))
+    monkeypatch.undo()  # the real claims_more, with a stub gateway
+    answers = iter(['{"claims_more": false}', '{"claims_more": true}', "not json"])
 
-    # What a kept note makes true passes.
-    assert not claims("From now on I'll leave rent out of your spending.")
-    assert not claims("Done! I'll keep that in mind from now on.")
-    assert not claims("Got it, I'll keep ₹500 set aside for the birthday gift in this chat.")
-    assert not claims("Noted — rent won't count from now on.")
-    # A change claimed beside a note phrase is still checked (final review).
-    assert claims("Noted the Goa plan, and I've logged your lunch.")
-    assert claims("I've deleted the Amazon order so it won't count in your spending.")
-    assert claims("Done — I've set your food budget to 4,000 from now on.")
-    assert claims("Swiggy will now go under Food from now on.")
+    async def fake_complete(req, *, stub=None):
+        assert req.route == note_claims.ROUTE and req.json_mode
+        return gateway.Result(text=next(answers))
+
+    monkeypatch.setattr(gateway, "complete", fake_complete)
+    ask = {"user_id": "u", "turn_id": "t"}
+    assert await note_claims.claims_more("Noted.", ["leave rent out"], **ask) is False
+    assert await note_claims.claims_more("Budget set.", ["leave rent out"], **ask) is True
+    # No usable answer counts as a claim: the reply gets the one nudge.
+    assert await note_claims.claims_more("Noted.", ["leave rent out"], **ask) is True
+
+
+def test_every_chat_needs_the_users_words() -> None:
+    says = fact_service.says_every_chat
+    assert says("from now on keep answers short")
+    assert says("in all my chats, leave rent out")
+    assert says("har chat mein rent bahar rakhna")
+    assert not says("keep answers short please")
+    # "Yes" to Fivo asking about every chat.
+    assert says("yes", "Should I keep this for every chat?")
+    assert not says("yes", "Should I log 500 for lunch?")
 
 
 @pytest.mark.asyncio

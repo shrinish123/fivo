@@ -262,6 +262,7 @@ async def _keep_what_the_check_found(
     record: core.TurnRecord,
     checking: asyncio.Task[fact_check.Found | None],
     user_text: str,
+    agent_line: str,
 ) -> dict[str, Any] | None:
     """Save the fact check's note, unless the agent kept or dropped a note
     itself this turn (it saw the whole turn; the check saw one message), or
@@ -297,7 +298,7 @@ async def _keep_what_the_check_found(
         kind=found.kind,
         text=found.text,
         source="check",
-        every_chat=found.every_chat and fact_service.says_every_chat(user_text),
+        every_chat=found.every_chat and fact_service.says_every_chat(user_text, agent_line),
         replaces=replaces,
     )
     return fact_view(fact)
@@ -424,7 +425,7 @@ async def run_turn(
             return
 
         kept = await _keep_what_the_check_found(
-            session, user, chat.id, record, checking, user_text
+            session, user, chat.id, record, checking, user_text, _last_agent_line(turn.history)
         )
         if kept is not None:
             yield _sse("fact.kept", kept)
