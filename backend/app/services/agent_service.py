@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy import desc, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import core, fact_check, history, surfaces, tool_registry
+from app.agent import core, fact_check, history, surfaces, titles, tool_registry
 from app.core.exceptions import NotFoundError
 from app.guardrails import rules
 from app.models.chat import ChatMessage, ChatSession
@@ -52,27 +52,6 @@ async def create_session(
     await session.flush()
     await session.refresh(chat)
     return chat
-
-
-async def list_agent_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[ChatSession]:
-    """The user's Assistant conversations, newest first. A phone call
-    keeps its turns in a session too; those belong to Calls, not here, or
-    the Assistant would open on last night's call."""
-    from app.models.voice_call import VoiceCall
-
-    result = await session.execute(
-        select(ChatSession)
-        .where(
-            ChatSession.user_id == user_id,
-            ~exists().where(
-                # By user first: that column is indexed, session_id is not.
-                VoiceCall.user_id == user_id,
-                VoiceCall.session_id == ChatSession.id,
-            ),
-        )
-        .order_by(desc(ChatSession.updated_at))
-    )
-    return list(result.scalars().all())
 
 
 async def list_messages(
@@ -150,10 +129,14 @@ def _in_drafting_order(
 async def _get_agent_session(
     session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
 ) -> ChatSession:
+    from app.models.voice_call import VoiceCall
+
     result = await session.execute(
         select(ChatSession).where(
             ChatSession.id == session_id,
             ChatSession.user_id == user_id,
+            # A call's chat belongs to Calls: not opened or continued here.
+            ~exists().where(VoiceCall.user_id == user_id, VoiceCall.session_id == ChatSession.id),
         )
     )
     chat = result.scalar_one_or_none()
@@ -446,6 +429,18 @@ async def run_turn(
             await _attach_message_to_proposal(session, uuid.UUID(proposal_id), assistant_msg_id)
 
         await session.commit()
+
+        if (
+            record.guard_action == "release"
+            and not chat.title_set_by_user
+            and chat.title_written_at is None
+        ):
+            # The chat's first turn the model answered (a refused message
+            # is never sent off for a title): a short title, asked for once
+            # and written in the background (D5.6).
+            chat.title_written_at = datetime.now(UTC)
+            await session.commit()
+            titles.start(chat.id, user.id, user_text.strip(), record.text)
 
         yield _sse("done", {"message_id": str(assistant_msg_id)})
     finally:

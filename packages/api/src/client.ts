@@ -460,9 +460,37 @@ export function getBudgetsOverview(): Promise<BudgetOverviewResponse> {
 // agent_service.run_turn emitter — events carry discriminated payloads
 // shaped by agentEvent.
 
-export async function listAgentSessions(): Promise<AgentSessionResponse[]> {
-  const res = await http.get("/agent/sessions");
+export interface ListAgentSessionsOptions {
+  // Words to find in titles and messages.
+  q?: string;
+  // The last row's updated_at and id, for the next page.
+  before?: string;
+  beforeId?: string;
+  limit?: number;
+}
+
+export async function listAgentSessions(
+  options: ListAgentSessionsOptions = {},
+): Promise<AgentSessionResponse[]> {
+  const params: Record<string, string | number> = {};
+  if (options.q) params.q = options.q;
+  if (options.before) params.before = options.before;
+  if (options.beforeId) params.before_id = options.beforeId;
+  if (options.limit) params.limit = options.limit;
+  const res = await http.get("/agent/sessions", { params });
   return z.array(agentSessionResponse).parse(res.data);
+}
+
+export async function renameAgentSession(
+  sessionId: string,
+  title: string,
+): Promise<AgentSessionResponse> {
+  const res = await http.patch(`/agent/sessions/${sessionId}`, { title });
+  return agentSessionResponse.parse(res.data);
+}
+
+export async function deleteAgentSession(sessionId: string): Promise<void> {
+  await http.delete(`/agent/sessions/${sessionId}`);
 }
 
 export async function listAgentMessages(
