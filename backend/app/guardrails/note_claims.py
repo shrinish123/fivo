@@ -34,7 +34,9 @@ changed, moved, deleted or drafted, or now has some value (for example "your foo
 budget is now 4,000", "Swiggy now goes under Food", "I've deleted the order", "draft \
 ready")? That is a claim even when a note says the same thing: a note changes none \
 of those. Not a claim: saying a note was kept or dropped, what Fivo will keep in mind, \
-how Fivo will answer or count things from now on, or offering to make a change.
+how Fivo will answer or count things from now on, offering to make a change, or \
+repeating the user's own plan in their words ("I've set aside ₹500 for the gift", \
+"keeping 500 aside") when no goal, account or budget is named as changed.
 
 Reply with JSON only: {"claims_more": true or false}"""
 
