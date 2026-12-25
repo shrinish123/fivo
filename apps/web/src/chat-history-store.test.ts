@@ -17,7 +17,7 @@ vi.mock("@fivo/api", async () => ({
   cancelAgentProposal: vi.fn(),
 }));
 
-import { listAgentMessages, listAgentSessions } from "@fivo/api";
+import { listAgentMessages, listAgentSessions, renameAgentSession } from "@fivo/api";
 import { useAgentStore } from "@fivo/store";
 
 const mockedMessages = vi.mocked(listAgentMessages);
@@ -35,6 +35,7 @@ function replay(id: string) {
 }
 
 beforeEach(() => {
+  useAgentStore.getState().reset(); // also forgets the renames and deletes laid over the list
   useAgentStore.setState({
     sessionId: null,
     sessions: [],
@@ -104,11 +105,37 @@ describe("chat list in the store", () => {
     expect(useAgentStore.getState().sessions.map((s) => s.id)).toEqual([B]);
   });
 
+  it("a list read before a rename lands keeps the new title", async () => {
+    useAgentStore.setState({ sessions: [chat(A, "2026-12-25T10:00:00Z")] });
+    let finishOld: (v: ReturnType<typeof chat>[]) => void = () => undefined;
+    mockedSessions.mockImplementationOnce(() => new Promise((r) => (finishOld = r)));
+    let finishRename: (v: unknown) => void = () => undefined;
+    vi.mocked(renameAgentSession).mockImplementationOnce(
+      () => new Promise((r) => (finishRename = r)) as never,
+    );
+    const refresh = useAgentStore.getState().loadSessions("");
+    const rename = useAgentStore.getState().renameSession(A, "Goa  trip");
+    finishOld([chat(A, "2026-12-25T10:00:00Z")]); // read before the rename
+    await refresh;
+    expect(useAgentStore.getState().sessions[0].title).toBe("Goa  trip");
+    finishRename({ ...chat(A, "2026-12-25T10:00:00Z"), title: "Goa trip" });
+    await rename;
+    expect(useAgentStore.getState().sessions[0].title).toBe("Goa trip");
+  });
+
+  it("a chat load that something newer took over fails silently", async () => {
+    mockedMessages.mockRejectedValueOnce(new Error("gone"));
+    const failing = useAgentStore.getState().loadSession(A, { force: true });
+    useAgentStore.getState().newSession();
+    await expect(failing).resolves.toBeUndefined();
+  });
+
   it("a rename keeps the older pages shown", async () => {
     const rows = Array.from({ length: 35 }, (_, i) =>
       chat(`00000000-0000-0000-0000-0000000001${String(i).padStart(2, "0")}`, "2026-12-25T10:00:00Z"),
     );
     useAgentStore.setState({ sessions: rows });
+    vi.mocked(renameAgentSession).mockResolvedValueOnce({ ...rows[33], title: "Old trip" });
     await useAgentStore.getState().renameSession(rows[33].id, "Old trip");
     const state = useAgentStore.getState();
     expect(state.sessions).toHaveLength(35);
