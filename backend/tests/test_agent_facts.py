@@ -379,3 +379,35 @@ async def test_a_correction_of_a_note_for_every_chat_stays_for_every_chat(
     await _turn(client, "and the EMI too", sid)
     facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
     assert [(f["text"], f["every_chat"]) for f in facts] == [("leave rent and EMI out", True)]
+
+
+@pytest.mark.asyncio
+async def test_a_note_does_not_back_a_claimed_change_to_money(auth_client, monkeypatch) -> None:
+    """Review: remember switched off the false-claim check for the whole
+    turn, so "I've logged your 500 lunch" went out with no draft behind it."""
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [_call("remember", {"text": "saving for Goa", "kind": "plan"})],
+            [("text", "Noted your Goa plan, and I've logged your 500 lunch at Subway.")],
+            [("text", "Noted your Goa plan, and I've logged your 500 lunch at Subway.")],
+        ],
+    )
+    _, events = await _turn(client, "remember I'm saving for Goa, and log 500 lunch at Subway")
+    shown = "".join(d["delta"] for n, d in events if n == "text.delta")
+    assert "logged your 500 lunch" not in shown
+    assert len(sent) == 3  # nudged once
+    assert not [d for n, d in events if n == "card.proposal"]
+
+
+def test_note_sentences_are_left_out_of_the_claim_check() -> None:
+    from app.guardrails import write_safety
+
+    assert write_safety.beyond_notes("From now on I'll leave rent out of your spending.") == ""
+    left = write_safety.beyond_notes("Noted the Goa plan, and I've logged your lunch.")
+    assert left.endswith("I've logged your lunch.") and "Goa" not in left
+    assert write_safety.claims_change(left)
+    assert write_safety.beyond_notes("Done! I'll keep that in mind from now on.") == ""
+    assert write_safety.beyond_notes("Got it, the Goa set-aside is now 3,500.") != ""
