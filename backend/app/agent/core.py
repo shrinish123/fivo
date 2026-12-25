@@ -465,15 +465,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     # round: its tools never run, so what it wrote is all
                     # the answer there will be.)
                     text = ""
-                elif unchecked and (
-                    # A kept note makes "noted" true, never a change to
-                    # money: a model reads the reply against the notes.
-                    await note_claims.claims_more(
-                        text, notes_kept, user_id=str(turn.user.id), turn_id=turn_id
-                    )
-                    if notes_kept and text.strip()
-                    else check.claims(text)
-                ):
+                elif unchecked and await _claims(check, text, notes_kept, turn, turn_id):
                     # Claimed a change with no tool behind it.
                     logger.warning(
                         "agent claimed a change with no tool behind it (%s, target %s)",
@@ -483,7 +475,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     if not nudged and not last_round:
                         nudged = True
                         messages.append({"role": "assistant", "content": text})
-                        messages.append(check.nudge)
+                        messages.append(write_safety.NOTE_NUDGE if notes_kept else check.nudge)
                         continue
                     elif await check.certainly_false(db, turn):
                         text = check.safe_reply(language)
@@ -718,6 +710,21 @@ def _preview(args: dict[str, Any]) -> dict[str, Any]:
         else:
             out[k] = v
     return out
+
+
+async def _claims(
+    check: WriteCheck, text: str, notes_kept: list[str], turn: Turn, turn_id: str
+) -> bool:
+    """Does the reply claim a change no tool made? A kept note makes
+    "noted" true, never a change to money: then a model reads the reply
+    against the notes, and the word lists answer only if it can't."""
+    if notes_kept and text.strip():
+        verdict = await note_claims.claims_more(
+            text, notes_kept, user_id=str(turn.user.id), turn_id=turn_id
+        )
+        if verdict is not None:
+            return verdict
+    return check.claims(text)
 
 
 def _last_reply(history: list[dict[str, Any]]) -> str:

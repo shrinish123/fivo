@@ -36,12 +36,21 @@ _YES = re.compile(
 )
 
 
+_THIS_CHAT_ONLY = re.compile(
+    r"\b(just|only)\s+(for\s+|in\s+)?this\s+(chat|conversation)\b|\bsirf\s+is\s+chat\b",
+    re.IGNORECASE,
+)
+
+
 def says_every_chat(user_text: str, agent_line: str = "") -> bool:
     """The user's message says a note holds beyond this chat, or answers
     yes when Fivo's last line asked that."""
+    if _THIS_CHAT_ONLY.search(user_text):
+        return False
     if _EVERY_CHAT.search(user_text):
         return True
-    return bool(_YES.search(user_text) and _EVERY_CHAT.search(agent_line))
+    asked = "?" in agent_line and _EVERY_CHAT.search(agent_line)
+    return bool(_YES.search(user_text) and asked)
 
 
 KINDS = ("correction", "plan", "rule")
@@ -136,6 +145,27 @@ async def add(
     """Keep ``text``. A fact it replaces stops being in force."""
     if kind not in KINDS:
         kind = "plan"
+    text = " ".join(text.split())[:300]
+    if replaces is None:
+        # The same note again (a retry after a nudge): keep the one there is.
+        same = (
+            (
+                await db.execute(
+                    select(ChatFact).where(
+                        ChatFact.user_id == user_id,
+                        ChatFact.active.is_(True),
+                        ChatFact.text == text,
+                        ChatFact.session_id.is_(None)
+                        if every_chat
+                        else ChatFact.session_id == session_id,
+                    )
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if same is not None:
+            return same
     if replaces is not None and replaces.session_id is None and not every_chat:
         # A change for this chat only: the note for every chat still holds
         # in the others, and this newer one wins here.
@@ -144,7 +174,7 @@ async def add(
         user_id=user_id,
         session_id=None if every_chat else session_id,
         kind=kind,
-        text=" ".join(text.split())[:300],
+        text=text,
         source=source,
         replaces_id=replaces.id if replaces is not None else None,
     )

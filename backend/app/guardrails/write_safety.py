@@ -62,10 +62,23 @@ NUDGE: dict[str, Any] = {
     "content": (
         "(Check: nothing has been saved or drafted. No tool that drafts or "
         "saves ran this turn. If I asked to add or change something, call the "
-        "right tool now: a propose_* tool, set_merchant_category for a "
-        "standing rule about a merchant, or remember for something to keep in "
-        "mind about how to answer me. If details are missing, ask me for "
-        "them. Don't say it's done.)"
+        "right tool now: a propose_* tool, or set_merchant_category for a "
+        "standing rule about a merchant. (remember only keeps a note; it never "
+        "sets a budget or changes a transaction.) If details are missing, ask "
+        "me for them. Don't say it's done.)"
+    ),
+}
+
+# On a turn where a note was kept: the note is saved, but the reply said
+# more than that.
+NOTE_NUDGE: dict[str, Any] = {
+    "role": "user",
+    "content": (
+        "(Check: the note you kept is saved; don't keep it again. But your reply "
+        "says something else changed, and nothing else was drafted or saved. A "
+        "note never sets a budget or changes a transaction. If I asked for such a "
+        "change, call the right propose_* tool or set_merchant_category now; if "
+        "not, say only what the note does.)"
     ),
 }
 
