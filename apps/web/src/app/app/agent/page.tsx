@@ -76,9 +76,7 @@ function AgentView() {
     if (chat) {
       loadSession(chat, { force: true })
         .catch(() => {
-          // Unless another chat was opened meanwhile.
-          const open = useAgentStore.getState().sessionId;
-          if (open && open !== chat) return;
+          // (A load something newer took over from never fails here.)
           newSession();
           router.replace("/app/agent/");
         })
