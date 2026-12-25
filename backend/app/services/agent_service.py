@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import desc, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import core, surfaces, tool_registry
+from app.agent import core, history, surfaces, tool_registry
 from app.core.exceptions import NotFoundError
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
@@ -30,8 +30,6 @@ from app.schemas.agent import AgentMessageProposal, AgentMessageResponse
 from trustdates.read import Line
 
 logger = logging.getLogger(__name__)
-
-MAX_HISTORY_TURNS = 12
 
 
 # ---------------------------------------------------------------------------
@@ -160,19 +158,19 @@ async def _get_agent_session(
     return chat
 
 
-async def _load_history(session: AsyncSession, session_id: uuid.UUID) -> list[dict[str, str]]:
-    """Last N turns flattened as role/content. Tool traces stay out of the
-    planner's history for now — they bloat tokens and the *next* turn rarely
-    needs the previous turn's tools verbatim. P8 can wire them in if needed."""
+async def _load_history(session: AsyncSession, session_id: uuid.UUID) -> list[dict[str, Any]]:
+    """The conversation as the model sees it, ending with this turn's
+    message: recent turns with their tool calls and results, older ones
+    with their calls only (app/agent/history.py)."""
     result = await session.execute(
         select(ChatMessage)
         .where(ChatMessage.session_id == session_id)
         .order_by(desc(ChatMessage.created_at))
-        .limit(MAX_HISTORY_TURNS)
+        .limit(history.LOAD_MESSAGES)
     )
     rows = list(result.scalars().all())
     rows.reverse()
-    return [{"role": m.role, "content": m.content} for m in rows]
+    return history.messages(rows)
 
 
 async def _user_lines(session: AsyncSession, user: User, session_id: uuid.UUID) -> list[Line]:

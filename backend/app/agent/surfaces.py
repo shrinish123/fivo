@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import call_briefs, tool_routing
+from app.agent import call_briefs, history, tool_routing
 from app.agent.core import DRAFT_NOTE, Surface, Turn, WriteCheck
 from app.agent.system_prompt import UserContext, agent_prompt, filing_block
 from app.core import local_time
@@ -44,7 +44,7 @@ async def _chat_prompt(db: AsyncSession, turn: Turn) -> str:
 def _chat_tools(turn: Turn) -> list[str]:
     """The most-used tools, and the groups this message or the conversation
     so far points at; ``search_tools`` finds any other tool mid-turn."""
-    earlier = [m["content"] for m in turn.history[:-1]]
+    earlier = history.texts(turn.history[:-1])
     return tool_routing.select_tools(turn.text, earlier)
 
 

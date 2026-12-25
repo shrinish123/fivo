@@ -4235,3 +4235,39 @@ async def test_a_date_moved_to_the_spread_does_not_count_as_the_draft_s_own(auth
         set(),
     )
     assert result["ok"] is False, result
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_sees_the_last_turns_tool_call_and_result(
+    auth_client, monkeypatch
+) -> None:
+    """D4: the model's earlier lookups are part of the history it gets, so
+    a follow-up can use the figure a tool returned, and can say what it
+    looked up. Before, only the reply text was kept and the agent told a
+    user it had made no lookups."""
+    client, _ = auth_client
+    sent = _script_rounds(
+        monkeypatch,
+        [
+            [_call("list_budgets", {}, "toolu_first")],
+            [("text", "You have budget left.")],
+            [("text", "I checked your budgets.")],
+        ],
+    )
+    first = await client.post(
+        "/api/v1/agent/messages", json={"content": "how much budget is left?"}
+    )
+    session_id = next(d["session_id"] for n, d in _events(first.text) if n == "message.created")
+    await client.post(
+        "/api/v1/agent/messages",
+        json={"session_id": session_id, "content": "what did you look up just now?"},
+    )
+
+    history = sent[2]["messages"][1:]  # after the system prompt
+    assert [m["role"] for m in history] == ["user", "assistant", "tool", "assistant", "user"]
+    call = history[1]["tool_calls"][0]
+    assert call["function"]["name"] == "list_budgets"
+    assert history[2]["tool_call_id"] == call["id"]
+    assert json.loads(history[2]["content"])["ok"] is True
+    assert history[3]["content"] == "You have budget left."
+    assert history[4]["content"] == "what did you look up just now?"
