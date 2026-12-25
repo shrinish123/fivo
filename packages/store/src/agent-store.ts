@@ -210,7 +210,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       sessionId: id,
       messages: res.messages.map(hydrateMessage),
       currentTurn: null,
-      facts,
+      facts: withoutRemoved(facts),
     });
   },
 

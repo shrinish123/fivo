@@ -28,18 +28,23 @@ dropped the notes listed below (a note is something Fivo remembers in the chat).
 drafted, saved or changed nothing else: no transaction, budget, category rule for a \
 merchant, recurring payment, goal or account.
 
-Read Fivo's reply in any language. Does it say or imply that anything other than \
-those notes was added, saved, logged, set, changed, moved, deleted, drafted or put \
-in place (for example "your budget is now 4,000", "Swiggy now goes under Food", "I've \
-deleted the order", "draft ready")? Saying the note was kept or dropped, repeating \
-what the note says, or saying how Fivo will answer from now on is not a claim.
+Read Fivo's reply in any language. Does it say or imply that a transaction, budget, \
+merchant category, recurring payment, goal or account was added, saved, logged, set, \
+changed, moved, deleted or drafted, or now has some value (for example "your food \
+budget is now 4,000", "Swiggy now goes under Food", "I've deleted the order", "draft \
+ready")? That is a claim even when a note says the same thing: a note changes none \
+of those. Not a claim: saying a note was kept or dropped, what Fivo will keep in mind, \
+how Fivo will answer or count things from now on, or offering to make a change.
 
 Reply with JSON only: {"claims_more": true or false}"""
 
 
-async def claims_more(reply: str, notes: Sequence[str], *, user_id: str, turn_id: str) -> bool:
-    """True when the reply claims a change beyond the notes; also when the
-    check can't answer (the reply then gets the write check's one nudge)."""
+async def claims_more(
+    reply: str, notes: Sequence[str], *, user_id: str, turn_id: str
+) -> bool | None:
+    """True when the reply claims a change beyond the notes; None when the
+    check can't answer (the caller falls back to the plain write check, so
+    a slow model never turns a true note reply into "nothing saved")."""
     req = gateway.Request(
         route=ROUTE,
         messages=[
@@ -60,7 +65,9 @@ async def claims_more(reply: str, notes: Sequence[str], *, user_id: str, turn_id
     )
     try:
         data = json.loads((await gateway.complete(req)).text)
-    except Exception:  # noqa: BLE001 — unsure means checked
+    except Exception:  # noqa: BLE001 — no answer: the caller decides
         logger.warning("note claims: no answer", exc_info=True)
-        return True
-    return not (isinstance(data, dict) and data.get("claims_more") is False)
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("claims_more"), bool):
+        return None
+    return bool(data["claims_more"])

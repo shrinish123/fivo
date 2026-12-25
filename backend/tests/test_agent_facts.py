@@ -492,8 +492,48 @@ async def test_the_note_check_reads_its_model_answer(monkeypatch) -> None:
     ask = {"user_id": "u", "turn_id": "t"}
     assert await note_claims.claims_more("Noted.", ["leave rent out"], **ask) is False
     assert await note_claims.claims_more("Budget set.", ["leave rent out"], **ask) is True
-    # No usable answer counts as a claim: the reply gets the one nudge.
-    assert await note_claims.claims_more("Noted.", ["leave rent out"], **ask) is True
+    # No usable answer: the caller falls back to the word lists.
+    assert await note_claims.claims_more("Noted.", ["leave rent out"], **ask) is None
+
+
+@pytest.mark.asyncio
+async def test_without_a_note_check_answer_the_word_lists_decide(
+    auth_client, monkeypatch
+) -> None:
+    """Review: a slow judge counted as a claim twice gave a user who only
+    set a rule "I haven't saved anything yet"."""
+    client, _ = auth_client
+    _no_check(monkeypatch)
+
+    async def silent(reply, notes, *, user_id, turn_id):
+        return None
+
+    monkeypatch.setattr(note_claims, "claims_more", silent)
+    reply = "Okay, I'll keep answers short."
+    sent = _script_rounds(
+        monkeypatch,
+        [[_call("remember", {"text": "keep answers short", "kind": "rule"})], [("text", reply)]],
+    )
+    _, events = await _turn(client, "always keep answers short, under 50 words")
+    assert "".join(d["delta"] for n, d in events if n == "text.delta") == reply
+    assert len(sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_same_note_twice_is_kept_once(auth_client, monkeypatch) -> None:
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("remember", {"text": "gift fund 500", "kind": "plan"})],
+            [_call("remember", {"text": "gift  fund 500", "kind": "plan"}, "c2")],
+            [("text", "Noted.")],
+        ],
+    )
+    sid, _ = await _turn(client, "keep 500 aside for a gift")
+    facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
+    assert [f["text"] for f in facts] == ["gift fund 500"]
 
 
 def test_every_chat_needs_the_users_words() -> None:
@@ -505,6 +545,8 @@ def test_every_chat_needs_the_users_words() -> None:
     # "Yes" to Fivo asking about every chat.
     assert says("yes", "Should I keep this for every chat?")
     assert not says("yes", "Should I log 500 for lunch?")
+    assert not says("ok, just this chat", "Should I keep this for every chat?")
+    assert not says("ok", "Noted, from now on I'll leave rent out.")
 
 
 @pytest.mark.asyncio
