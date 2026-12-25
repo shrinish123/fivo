@@ -2,10 +2,13 @@ import { create } from "zustand";
 import {
   cancelAgentProposal,
   commitAgentProposal,
+  deleteAgentFact,
+  listAgentFacts,
   listAgentMessages,
   listAgentSessions,
   streamAgentTurn,
   type AgentEvent,
+  type AgentFact,
   type AgentMessageResponse,
   type AgentSessionResponse,
   type AgentToolResult,
@@ -84,6 +87,8 @@ interface AgentState {
   sessions: AgentSessionResponse[];
   messages: AgentMessage[];
   currentTurn: CurrentTurn | null;
+  // What the agent keeps in mind in this chat (D4), oldest first.
+  facts: AgentFact[];
 
   newSession: () => void;
   // Forget everything (sign-out, or another user signing in).
@@ -96,7 +101,12 @@ interface AgentState {
     edits?: Record<string, unknown>,
   ) => Promise<void>;
   cancelProposal: (proposalId: string) => Promise<void>;
+  forgetFact: (factId: string) => Promise<void>;
 }
+
+// Tools that change what the agent keeps in mind: after a turn that ran
+// one, the list is read again.
+const KEEP_TOOLS = new Set(["remember", "forget"]);
 
 // The stream of the turn in flight, so a new turn, a new chat or a reset
 // can stop it.
@@ -168,15 +178,16 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   sessions: [],
   messages: [],
   currentTurn: null,
+  facts: [],
 
   newSession: () => {
     stopActiveStream();
-    set({ sessionId: null, messages: [], currentTurn: null });
+    set({ sessionId: null, messages: [], currentTurn: null, facts: [] });
   },
 
   reset: () => {
     stopActiveStream();
-    set({ sessionId: null, sessions: [], messages: [], currentTurn: null });
+    set({ sessionId: null, sessions: [], messages: [], currentTurn: null, facts: [] });
   },
 
   loadSessions: async () => {
@@ -185,7 +196,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   loadSession: async (id) => {
-    const res = await listAgentMessages(id);
+    const [res, facts] = await Promise.all([
+      listAgentMessages(id),
+      listAgentFacts(id).catch(() => [] as AgentFact[]),
+    ]);
     // A turn that started while this was loading (a voice note handed to
     // the agent) wins: don't replace it with the older conversation.
     if (get().currentTurn) return;
@@ -193,7 +207,18 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       sessionId: id,
       messages: res.messages.map(hydrateMessage),
       currentTurn: null,
+      facts,
     });
+  },
+
+  forgetFact: async (factId) => {
+    const before = get().facts;
+    set({ facts: before.filter((f) => f.id !== factId) });
+    try {
+      await deleteAgentFact(factId);
+    } catch {
+      set({ facts: before });
+    }
   },
 
   confirmProposal: async (proposalId, edits) => {
@@ -426,9 +451,23 @@ function handleEvent(
       }));
       return;
 
+    case "fact.kept": {
+      const { type: _type, ...fact } = event;
+      set((s) => ({ facts: [...s.facts.filter((f) => f.id !== fact.id), fact] }));
+      return;
+    }
+
     case "done": {
       const turn = get().currentTurn;
       if (!turn) return;
+      const sessionId = get().sessionId;
+      if (sessionId && turn.toolSteps.some((t) => KEEP_TOOLS.has(t.name))) {
+        void listAgentFacts(sessionId)
+          .then((facts) => {
+            if (get().sessionId === sessionId) set({ facts });
+          })
+          .catch(() => undefined);
+      }
       const message: AgentMessage = {
         id: event.message_id,
         role: "assistant",

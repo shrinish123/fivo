@@ -151,6 +151,8 @@ export {
   streamAgentTurn,
   listAgentSessions,
   listAgentMessages,
+  listAgentFacts,
+  deleteAgentFact,
   commitAgentProposal,
   cancelAgentProposal,
   listRecentAgentActions,
@@ -246,6 +248,8 @@ export {
 
 export {
   agentEvent,
+  agentEventTypes,
+  agentFact,
   agentMessageListResponse,
   agentMessageResponse,
   agentProposalCommitResponse,
@@ -265,6 +269,7 @@ export {
   transactionProposalPayload,
   type AgentEvent,
   type AgentExportDescriptor,
+  type AgentFact,
   type AgentMessageListResponse,
   type AgentMessageResponse,
   type AgentProposalCommitResponse,

@@ -19,6 +19,7 @@ import { DistributeConfirm } from "@/components/agent/distribute-confirm";
 import { RecurringConfirm } from "@/components/agent/recurring-confirm";
 import { ReplyText } from "@/components/agent/reply-text";
 import { TransactionConfirm } from "@/components/agent/transaction-confirm";
+import { KeptInMind } from "@/components/agent/kept-in-mind";
 import { Workspace } from "@/components/agent/workspace";
 import { BrandMark } from "@/components/brand-mark";
 import { useUser } from "@/components/user-provider";
@@ -81,6 +82,7 @@ export default function AgentPage() {
     <div className="-mx-4 -my-5 flex h-[calc(100vh-3.5rem)] min-h-0 md:-mx-8 md:-my-6">
       <section className="flex min-w-0 flex-1 flex-col">
         <AgentHeader hasSession={!!sessionId} onNew={newSession} busy={sending} />
+        <KeptInMind />
 
         <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6">
