@@ -22,12 +22,24 @@ class AgentSessionCreate(BaseModel):
 
 
 class AgentSessionResponse(BaseModel):
+    """A chat, as the chat list shows it (D5)."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     title: str | None
     created_at: datetime
     updated_at: datetime
+    # The last reply, cut short (the last message when there is no reply).
+    preview: str | None = None
+    drafts_waiting: int = 0
+    notes: int = 0
+    # With a search: the line that matched, around the words searched.
+    match: str | None = None
+
+
+class AgentSessionRename(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
 
 
 class AgentMessageProposal(BaseModel):

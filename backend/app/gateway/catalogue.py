@@ -182,6 +182,15 @@ ROUTES = {
             time_budget_s=4,
             max_attempts=2,
         ),
+        # A chat's title after its first reply (app/agent/titles.py): a few
+        # words, off the reply's path.
+        Route(
+            "chat.title",
+            CHAT,
+            (RouteEntry("anthropic/haiku-5-5"), RouteEntry("gemini/flash-lite")),
+            time_budget_s=15,
+            max_attempts=2,
+        ),
         # Voice-note intent and insights. Eval 7 Dec (5 intents + insights,
         # the app's own prompts): all five pass.
         Route(
