@@ -292,6 +292,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
     check = surface.write_check
     guard_writes = check.applies(turn.text)
     backed = False  # a tool that stands behind a claimed change succeeded this turn
+    noted = False  # a note was kept or dropped this turn (remember, forget)
     committed = False  # a tool saved something outright this turn
     nudged = False
 
@@ -462,7 +463,9 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     # round: its tools never run, so what it wrote is all
                     # the answer there will be.)
                     text = ""
-                elif unchecked and check.claims(text):
+                elif unchecked and check.claims(
+                    write_safety.beyond_notes(text) if noted else text
+                ):
                     # Claimed a change with no tool behind it.
                     logger.warning(
                         "agent claimed a change with no tool behind it (%s, target %s)",
@@ -566,8 +569,11 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     )
                     spec = tool_registry.REGISTRY.get(use["name"])
                     if result.get("ok") and spec is not None and spec.notes:
-                        # "From now on I'll leave rent out" is true: noted.
-                        backed = True
+                        # "From now on I'll leave rent out" is true. It
+                        # backs sentences about the note only (below), and
+                        # is saved now, whatever happens to the reply.
+                        noted = True
+                        saved_now = True
                     if result.get("ok") and spec is not None and spec.writes:
                         saved_now = True
                         backed = backed or check.backs(spec, result)

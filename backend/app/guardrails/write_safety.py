@@ -153,3 +153,28 @@ def wants_change(user_text: str) -> bool:
 
 def claims_change(reply: str) -> bool:
     return bool(_CLAIM.search(reply))
+
+
+# A sentence about a note the agent kept or dropped (remember, forget):
+# "From now on I'll leave rent out", "Noted", "I'll keep that in mind".
+_NOTE_LINE = re.compile(
+    r"\b(from\s+now\s+on|keep(ing)?\s+(that|this|it)?\s*in\s+mind|kept\s+in\s+mind|noted"
+    r"|i'?ll\s+remember|remembered|won'?t\s+count|leave\s+.{1,40}\s+out|left\s+.{1,40}\s+out"
+    r"|set\s+aside|no\s+longer\s+keep|dropped\s+(that|the)\s+note|forgot(ten)?\s+(that|the))\b",
+    re.IGNORECASE,
+)
+# A bare acknowledgement, which a kept note makes true.
+_ACK = re.compile(r"^\W*(done|got\s+it|okay|ok|sure|updated|all\s+set)\W*$", re.IGNORECASE)
+# Commas between digits ("3,500") don't end a clause.
+_CLAUSE = re.compile(r"(?<=[.!?])\s+|\n+|;\s*|,(?!\d)\s*|\s+(?:and|but)\s+", re.IGNORECASE)
+
+
+def beyond_notes(reply: str) -> str:
+    """The reply without its clauses about a kept or dropped note. A note
+    stands behind those, never behind a claimed change to money: "Noted the
+    Goa plan, and I've logged your lunch" is still checked for the lunch."""
+    return " ".join(
+        c
+        for c in _CLAUSE.split(reply)
+        if c.strip() and not _NOTE_LINE.search(c) and not _ACK.search(c)
+    )
