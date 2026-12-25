@@ -21,6 +21,10 @@ def upgrade() -> None:
         "chat_sessions",
         sa.Column("title_set_by_user", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
+    # When a title was asked for: once per chat, whatever came back.
+    op.add_column(
+        "chat_sessions", sa.Column("title_written_at", sa.DateTime(timezone=True), nullable=True)
+    )
     op.create_index(
         "ix_chat_sessions_user_updated", "chat_sessions", ["user_id", "updated_at"]
     )
@@ -28,4 +32,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_chat_sessions_user_updated", table_name="chat_sessions")
+    op.drop_column("chat_sessions", "title_written_at")
     op.drop_column("chat_sessions", "title_set_by_user")

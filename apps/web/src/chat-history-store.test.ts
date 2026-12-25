@@ -91,32 +91,36 @@ describe("chat list in the store", () => {
     expect(useAgentStore.getState().sessions.map((s) => s.id)).toEqual([B]);
   });
 
-  it("keeps older pages when the list refreshes after a turn", async () => {
+  it("drops an older page asked for before the list was replaced", async () => {
     const page = Array.from({ length: 30 }, (_, i) =>
-      chat(`00000000-0000-0000-0000-${String(100 + i).padStart(12, "0")}`, `2026-12-25T${String(23 - Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "00" : "30"}:00Z`),
+      chat(`00000000-0000-0000-0000-${String(100 + i).padStart(12, "0")}`, "2026-12-25T10:00:00Z"),
     );
-    const older = chat(A, "2026-12-01T09:00:00Z");
-    // The list as loaded: a first page, then an older page.
     mockedSessions.mockResolvedValueOnce(page);
     await useAgentStore.getState().loadSessions("");
-    useAgentStore.setState({ sessions: [...page, older], sessionsHasMore: true });
-    mockedSessions.mockResolvedValueOnce(page);
-    await useAgentStore.getState().loadSessions(undefined, { keepOlder: true });
-    const ids = useAgentStore.getState().sessions.map((s) => s.id);
-    expect(ids.at(-1)).toBe(A);
-    expect(ids).toHaveLength(31);
+    let finishMore: (v: ReturnType<typeof chat>[]) => void = () => undefined;
+    mockedSessions
+      .mockImplementationOnce(() => new Promise((r) => (finishMore = r)))
+      .mockResolvedValueOnce([chat(B, "2026-12-26T10:00:00Z")]);
+    const more = useAgentStore.getState().loadMoreSessions();
+    await useAgentStore.getState().loadSessions("");
+    finishMore([chat(A, "2026-11-01T10:00:00Z")]);
+    await more;
+    expect(useAgentStore.getState().sessions.map((s) => s.id)).toEqual([B]);
   });
 
-  it("doesn't merge a refresh for another search into the list", async () => {
+  it("drops an older page that lands after sign-out", async () => {
     const page = Array.from({ length: 30 }, (_, i) =>
-      chat(`00000000-0000-0000-0000-${String(200 + i).padStart(12, "0")}`, "2026-12-25T10:00:00Z"),
+      chat(`00000000-0000-0000-0000-${String(300 + i).padStart(12, "0")}`, "2026-12-25T10:00:00Z"),
     );
-    mockedSessions.mockResolvedValueOnce([chat(A, "2026-12-01T09:00:00Z")]);
-    await useAgentStore.getState().loadSessions("");
-    useAgentStore.setState({ sessionsQuery: "rent" });
     mockedSessions.mockResolvedValueOnce(page);
-    await useAgentStore.getState().loadSessions(undefined, { keepOlder: true });
-    expect(useAgentStore.getState().sessions.map((s) => s.id)).not.toContain(A);
+    await useAgentStore.getState().loadSessions("");
+    let finishMore: (v: ReturnType<typeof chat>[]) => void = () => undefined;
+    mockedSessions.mockImplementationOnce(() => new Promise((r) => (finishMore = r)));
+    const more = useAgentStore.getState().loadMoreSessions();
+    useAgentStore.getState().reset();
+    finishMore([chat(A, "2026-11-01T10:00:00Z")]);
+    await more;
+    expect(useAgentStore.getState().sessions).toEqual([]);
   });
 
   it("a new chat wins over a chat still loading", async () => {

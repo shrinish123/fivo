@@ -126,18 +126,6 @@ def _in_drafting_order(
     return sorted(drafts, key=lambda d: made.index(str(d.id)) if str(d.id) in made else len(made))
 
 
-async def _first_message(session: AsyncSession, session_id: uuid.UUID) -> str:
-    first = (
-        await session.execute(
-            select(ChatMessage.content)
-            .where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
-            .order_by(ChatMessage.created_at)
-            .limit(1)
-        )
-    ).scalar()
-    return first or ""
-
-
 async def _get_agent_session(
     session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
 ) -> ChatSession:
@@ -446,12 +434,13 @@ async def run_turn(
         if (
             record.guard_action == "release"
             and not chat.title_set_by_user
-            and chat.title == _derive_title(await _first_message(session, chat.id))
+            and chat.title_written_at is None
         ):
-            # The first reply from the model in a chat still titled with
-            # its cut first message (a refused message is never sent off
-            # for a title, and the next real turn gets one): a short title,
-            # written in the background (D5.6).
+            # The chat's first turn the model answered (a refused message
+            # is never sent off for a title): a short title, asked for once
+            # and written in the background (D5.6).
+            chat.title_written_at = datetime.now(UTC)
+            await session.commit()
             titles.start(chat.id, user.id, user_text.strip(), record.text)
 
         yield _sse("done", {"message_id": str(assistant_msg_id)})
