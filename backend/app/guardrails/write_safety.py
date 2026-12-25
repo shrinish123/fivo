@@ -46,6 +46,8 @@ _CLAIM = re.compile(
     rf"\b(has|have)\s+been\s+({_DONE_VERBS}|set)\b"
     rf"|\b(i've|i\s+have|i)\s+(just\s+|now\s+)?({_DONE_VERBS}|set\s+up|drafted)\b"
     rf"|\b(is|are)\s+(now\s+)?(saved|logged|recorded|added|updated|deleted|paused|cancell?ed)\b"
+    # "I've set your food budget to 4,000" (a bare "I set" can be a question).
+    r"|\b(i've|i\s+have)\s+(just\s+|now\s+)?set\s+(your|the|a|an|it|that)\b"
     # A standing rule said to be in force: "Swiggy will now go under
     # Food", "goes under Shopping from now on", or a bare "Done."
     r"|\b(will|goes|go)\s+(now\s+)?(go\s+|be\s+filed\s+)?under\b|\bfrom\s+now\s+on\b"
@@ -153,3 +155,29 @@ def wants_change(user_text: str) -> bool:
 
 def claims_change(reply: str) -> bool:
     return bool(_CLAIM.search(reply))
+
+
+# A sentence about a note the agent kept or dropped (remember, forget):
+# "From now on I'll leave rent out", "Noted", "I'll keep that in mind".
+_NOTE_LINE = re.compile(
+    r"\b(from\s+now\s+on|keep(ing)?\s+(that|this|it)?\s*in\s+mind|kept\s+in\s+mind|noted"
+    r"|i'?ll\s+remember|remembered|won'?t\s+count|leave\s+.{1,40}\s+out|left\s+.{1,40}\s+out"
+    r"|set\s+aside|no\s+longer\s+keep|dropped\s+(that|the)\s+note|forgot(ten)?\s+(that|the))\b",
+    re.IGNORECASE,
+)
+# A bare acknowledgement, which a kept note makes true.
+_ACK = re.compile(r"^\W*(done|got\s+it|okay|ok|sure|updated|all\s+set)\W*$", re.IGNORECASE)
+# Commas between digits ("3,500") don't end a clause.
+_CLAUSE = re.compile(r"(?<=[.!?])\s+|\n+|;\s*|,(?!\d)\s*|\s+(?:and|but)\s+", re.IGNORECASE)
+
+
+def beyond_notes(reply: str) -> str:
+    """The reply without what a kept or dropped note makes true: bare
+    acknowledgements, and the note phrases themselves ("from now on",
+    "won't count"). Only the phrase goes, not its clause, so a claimed
+    change beside it is still checked: "I've deleted the Amazon order so
+    it won't count" keeps "I've deleted the Amazon order", and "Noted the
+    Goa plan, and I've logged your lunch" keeps the lunch."""
+    return " ".join(
+        _NOTE_LINE.sub(" ", c) for c in _CLAUSE.split(reply) if c.strip() and not _ACK.search(c)
+    )

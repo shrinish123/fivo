@@ -48,6 +48,7 @@ from app.agent.tool_schemas import tool_definitions
 from app.core import llm_usage
 from app.guardrails import Verdict, classifier, identity, policy, rules, write_safety
 from app.models.user import User
+from app.services import fact_service
 from trustdates import lex
 from trustdates.read import Line
 
@@ -262,6 +263,8 @@ _STEP_LABELS = {
     "list_accounts": "Checking accounts",
     "list_insights": "Reading insights",
     "prepare_export": "Preparing the export",
+    "remember": "Keeping that in mind",
+    "forget": "Dropping that note",
 }
 
 
@@ -290,6 +293,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
     check = surface.write_check
     guard_writes = check.applies(turn.text)
     backed = False  # a tool that stands behind a claimed change succeeded this turn
+    noted = False  # a note was kept or dropped this turn (remember, forget)
     committed = False  # a tool saved something outright this turn
     nudged = False
 
@@ -460,7 +464,9 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                     # round: its tools never run, so what it wrote is all
                     # the answer there will be.)
                     text = ""
-                elif unchecked and check.claims(text):
+                elif unchecked and check.claims(
+                    write_safety.beyond_notes(text) if noted else text
+                ):
                     # Claimed a change with no tool behind it.
                     logger.warning(
                         "agent claimed a change with no tool behind it (%s, target %s)",
@@ -563,6 +569,12 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         json.dumps(result, default=str, ensure_ascii=False)
                     )
                     spec = tool_registry.REGISTRY.get(use["name"])
+                    if result.get("ok") and spec is not None and spec.notes:
+                        # "From now on I'll leave rent out" is true. It
+                        # backs sentences about the note only (below), and
+                        # is saved now, whatever happens to the reply.
+                        noted = True
+                        saved_now = True
                     if result.get("ok") and spec is not None and spec.writes:
                         saved_now = True
                         backed = backed or check.backs(spec, result)
@@ -742,6 +754,13 @@ async def _run_tool(
             "ok": True,
             "added": [{"name": n, "summary": tool_registry.REGISTRY[n].summary} for n in added],
         }
+    if (
+        name == "remember"
+        and args.get("every_chat")
+        and not fact_service.says_every_chat(turn.text)
+    ):
+        # Only the user's own words make a note hold in every chat.
+        args = {**args, "every_chat": False}
     return await tool_registry.dispatch(
         name,
         args,

@@ -1,0 +1,96 @@
+"""remember and forget: what the user asked the chat agent to keep in mind
+(app/services/fact_service.py)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.services import fact_service
+
+
+class RememberArgs(BaseModel):
+    text: str = Field(
+        ...,
+        min_length=2,
+        max_length=300,
+        description=(
+            "What to keep in mind, short and in the user's terms, every figure exactly as "
+            "they gave it: 'Goa trip set-aside is 3,500, not 3,000', 'leave rent out of "
+            "spending totals'."
+        ),
+    )
+    kind: Literal["correction", "plan", "rule"] = Field(
+        ...,
+        description=(
+            "correction: something said earlier was wrong. plan: an amount set aside, a "
+            "target, something they mean to do. rule: how to answer them from now on."
+        ),
+    )
+    every_chat: bool = Field(
+        default=False,
+        description="True only when they say it holds in every chat ('always', 'from now on').",
+    )
+    replaces: str | None = Field(
+        default=None,
+        description="The id of a KEPT IN MIND fact this one corrects or updates.",
+    )
+
+    @field_validator("text")
+    @classmethod
+    def _squash(cls, v: str) -> str:
+        return " ".join(v.split())
+
+
+class ForgetArgs(BaseModel):
+    fact_id: str = Field(..., description="The id of the KEPT IN MIND fact to drop.")
+
+
+async def remember(
+    args: RememberArgs,
+    *,
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> dict[str, Any]:
+    replaces = None
+    if args.replaces:
+        replaces = await fact_service.find(session, user_id, args.replaces, session_id)
+        if replaces is None:
+            return {
+                "ok": False,
+                "error": f"No kept fact has the id {args.replaces!r}. Check KEPT IN MIND.",
+            }
+    fact = await fact_service.add(
+        session,
+        user_id,
+        session_id,
+        kind=args.kind,
+        text=args.text,
+        source="tool",
+        every_chat=args.every_chat,
+        replaces=replaces,
+    )
+    where = "every chat" if fact.session_id is None else "this chat"
+    return {
+        "summary": f"Kept in mind for {where}: {fact.text}",
+        "fact_id": fact_service.short_id(fact),
+        **({"replaced": args.replaces} if replaces is not None else {}),
+    }
+
+
+async def forget(
+    args: ForgetArgs,
+    *,
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> dict[str, Any]:
+    fact = await fact_service.find(session, user_id, args.fact_id, session_id)
+    if fact is None:
+        return {"ok": False, "error": f"No kept fact has the id {args.fact_id!r}."}
+    await fact_service.drop(session, fact)
+    return {"summary": f"No longer keeping in mind: {fact.text}"}

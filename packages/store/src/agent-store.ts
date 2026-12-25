@@ -2,10 +2,13 @@ import { create } from "zustand";
 import {
   cancelAgentProposal,
   commitAgentProposal,
+  deleteAgentFact,
+  listAgentFacts,
   listAgentMessages,
   listAgentSessions,
   streamAgentTurn,
   type AgentEvent,
+  type AgentFact,
   type AgentMessageResponse,
   type AgentSessionResponse,
   type AgentToolResult,
@@ -84,6 +87,8 @@ interface AgentState {
   sessions: AgentSessionResponse[];
   messages: AgentMessage[];
   currentTurn: CurrentTurn | null;
+  // What the agent keeps in mind in this chat (D4), oldest first.
+  facts: AgentFact[];
 
   newSession: () => void;
   // Forget everything (sign-out, or another user signing in).
@@ -96,12 +101,18 @@ interface AgentState {
     edits?: Record<string, unknown>,
   ) => Promise<void>;
   cancelProposal: (proposalId: string) => Promise<void>;
+  forgetFact: (factId: string) => Promise<void>;
 }
+
+
 
 // The stream of the turn in flight, so a new turn, a new chat or a reset
 // can stop it.
 let activeStream: AbortController | null = null;
 let turnCounter = 0;
+// Bumped by every local change to the notes, so a list read before it
+// (the reload after a reply) can't bring a removed note back.
+let factsVersion = 0;
 
 function stopActiveStream(): void {
   activeStream?.abort();
@@ -168,15 +179,16 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   sessions: [],
   messages: [],
   currentTurn: null,
+  facts: [],
 
   newSession: () => {
     stopActiveStream();
-    set({ sessionId: null, messages: [], currentTurn: null });
+    set({ sessionId: null, messages: [], currentTurn: null, facts: [] });
   },
 
   reset: () => {
     stopActiveStream();
-    set({ sessionId: null, sessions: [], messages: [], currentTurn: null });
+    set({ sessionId: null, sessions: [], messages: [], currentTurn: null, facts: [] });
   },
 
   loadSessions: async () => {
@@ -185,7 +197,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   loadSession: async (id) => {
-    const res = await listAgentMessages(id);
+    const [res, facts] = await Promise.all([
+      listAgentMessages(id),
+      listAgentFacts(id).catch(() => [] as AgentFact[]),
+    ]);
     // A turn that started while this was loading (a voice note handed to
     // the agent) wins: don't replace it with the older conversation.
     if (get().currentTurn) return;
@@ -193,7 +208,27 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       sessionId: id,
       messages: res.messages.map(hydrateMessage),
       currentTurn: null,
+      facts,
     });
+  },
+
+  forgetFact: async (factId) => {
+    const sessionId = get().sessionId;
+    const removed = get().facts.find((f) => f.id === factId);
+    factsVersion += 1;
+    set((s) => ({ facts: s.facts.filter((f) => f.id !== factId) }));
+    try {
+      await deleteAgentFact(factId);
+    } catch (err) {
+      // Gone already (the agent forgot it): nothing to put back.
+      if ((err as { status?: number }).status === 404) return;
+      // Put back only this note, and only in the chat it was removed from.
+      if (removed && get().sessionId === sessionId) {
+        set((s) => ({
+          facts: s.facts.some((f) => f.id === removed.id) ? s.facts : [...s.facts, removed],
+        }));
+      }
+    }
   },
 
   confirmProposal: async (proposalId, edits) => {
@@ -426,9 +461,28 @@ function handleEvent(
       }));
       return;
 
+    case "fact.kept": {
+      const { type: _type, ...fact } = event;
+      factsVersion += 1;
+      set((s) => ({ facts: [...s.facts.filter((f) => f.id !== fact.id), fact] }));
+      return;
+    }
+
     case "done": {
       const turn = get().currentTurn;
       if (!turn) return;
+      // Read the notes again after every turn: the agent may have kept or
+      // dropped one, and a new chat shows the user's notes for every chat
+      // once it exists.
+      const sessionId = get().sessionId;
+      if (sessionId) {
+        const version = factsVersion;
+        void listAgentFacts(sessionId)
+          .then((facts) => {
+            if (get().sessionId === sessionId && version === factsVersion) set({ facts });
+          })
+          .catch(() => undefined);
+      }
       const message: AgentMessage = {
         id: event.message_id,
         role: "assistant",

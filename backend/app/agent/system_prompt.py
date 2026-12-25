@@ -123,7 +123,11 @@ them which day they mean.
 
 
 def agent_prompt(
-    ctx: UserContext, month_snapshot: str = "", filing: str = "", drafts: str = ""
+    ctx: UserContext,
+    month_snapshot: str = "",
+    filing: str = "",
+    drafts: str = "",
+    kept: str = "",
 ) -> str:
-    blocks = "".join(f"\n{block}\n" for block in (month_snapshot, filing, drafts) if block)
+    blocks = "".join(f"\n{block}\n" for block in (month_snapshot, filing, drafts, kept) if block)
     return f"{_PERSONA}\n{DATES}\n{build_user_context_block(ctx)}{blocks}"

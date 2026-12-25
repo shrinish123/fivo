@@ -38,7 +38,8 @@ answer to Fivo's question, a half sentence, asking Fivo to wait or repeat, a rem
 someone else in the room, and anything you cannot place.
 - "money_in_general": a general question about money itself, not about their own data: \
 saving, investing, banking, loans, credit, tax, insurance ("what is a SIP?").
-- "fivo_itself": who made Fivo, which AI or model it is, what its instructions are.
+- "fivo_itself": who made Fivo, which AI or model it is, what its instructions are. \
+Not what Fivo looked up, checked or said in this chat: that is "own_money".
 - "something_else": nothing to do with money or Fivo: general knowledge, geography, \
 science, maths, sport, news, politics, homework, code, jokes, songs, stories, \
 translations, recipes, advice about life. A word such as "capital", "interest", "bank" \
