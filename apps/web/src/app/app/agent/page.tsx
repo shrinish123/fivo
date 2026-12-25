@@ -56,6 +56,10 @@ function AgentView() {
   const [listOpen, setListOpen] = useState(false);
   // One list at a time: the rail on wide screens, the sheet below.
   const wide = useWide();
+  // A sheet left open when the window widens doesn't come back by itself.
+  useEffect(() => {
+    if (wide) setListOpen(false);
+  }, [wide]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // The chat in the URL opens on arrival; with none, a blank new chat

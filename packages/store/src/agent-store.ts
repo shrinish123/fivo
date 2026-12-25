@@ -129,6 +129,23 @@ const TITLE_WAIT_MS = 4000;
 // later is dropped.
 let sessionsRequest = 0;
 let sessionLoad = 0;
+// The search the loaded list belongs to: pages merge only into a list of
+// the same search.
+let listQuery: string | null = null;
+
+// updated_at as a sortable key: the server leaves out a zero fraction
+// ("…00Z" next to "…00.5Z"), so pad it before comparing.
+function timeKey(iso: string): string {
+  const m = iso.match(/^(.*?:\d\d)(\.\d+)?(.*)$/);
+  return m ? m[1] + (m[2] ?? ".").padEnd(7, "0") : iso;
+}
+
+// Is a older than b in the list's order (updated_at, then id, newest first)?
+function olderThan(a: AgentSessionResponse, b: AgentSessionResponse): boolean {
+  const ka = timeKey(a.updated_at);
+  const kb = timeKey(b.updated_at);
+  return ka < kb || (ka === kb && a.id < b.id);
+}
 let turnCounter = 0;
 // Notes removed in this tab: filtered out of every notes answer, so one
 // read before the delete landed (the reload after a reply) can't bring a
@@ -207,11 +224,16 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   newSession: () => {
     stopActiveStream();
+    sessionLoad += 1; // a chat still loading doesn't open over the new one
     set({ sessionId: null, messages: [], currentTurn: null, facts: [] });
   },
 
   reset: () => {
     stopActiveStream();
+    // Nothing still in flight lands in the next user's store.
+    sessionLoad += 1;
+    sessionsRequest += 1;
+    listQuery = null;
     set({
       sessionId: null,
       sessions: [],
@@ -230,7 +252,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const page = await listAgentSessions({ q: q || undefined, limit: SESSIONS_PAGE });
     // A slower answer to an older request doesn't replace a newer one.
     if (request !== sessionsRequest) return;
-    if (!opts?.keepOlder || page.length < SESSIONS_PAGE) {
+    if (!opts?.keepOlder || page.length < SESSIONS_PAGE || listQuery !== q) {
+      listQuery = q;
       set({ sessions: page, sessionsHasMore: page.length === SESSIONS_PAGE });
       return;
     }
@@ -239,9 +262,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     set((s) => ({
       sessions: [
         ...page,
-        ...s.sessions.filter(
-          (x) => !page.some((p) => p.id === x.id) && x.updated_at < last.updated_at,
-        ),
+        ...s.sessions.filter((x) => !page.some((p) => p.id === x.id) && olderThan(x, last)),
       ],
     }));
   },
@@ -250,14 +271,16 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const { sessions, sessionsQuery: q } = get();
     const last = sessions.at(-1);
     if (!last) return;
-    const request = ++sessionsRequest;
+    // Not numbered with the refreshes: neither cancels the other. Only a
+    // change of search (or sign-out) makes these rows wrong.
+    if (listQuery !== q) return;
     const more = await listAgentSessions({
       q: q || undefined,
       before: last.updated_at,
       beforeId: last.id,
       limit: SESSIONS_PAGE,
     });
-    if (request !== sessionsRequest) return;
+    if (listQuery !== q || get().sessionsQuery !== q) return;
     set((s) => ({
       sessions: [...s.sessions, ...more.filter((m) => !s.sessions.some((x) => x.id === m.id))],
       sessionsHasMore: more.length === SESSIONS_PAGE,
@@ -286,6 +309,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   loadSession: async (id, opts) => {
+    const turn = get().currentTurn;
+    // Already open with a reply on its way: leave it be (Back to the page,
+    // or the open chat picked again).
+    if (id === get().sessionId && turn && !turn.error) return;
     const load = ++sessionLoad;
     if (opts?.force) {
       stopActiveStream();

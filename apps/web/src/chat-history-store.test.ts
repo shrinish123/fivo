@@ -96,12 +96,53 @@ describe("chat list in the store", () => {
       chat(`00000000-0000-0000-0000-${String(100 + i).padStart(12, "0")}`, `2026-12-25T${String(23 - Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "00" : "30"}:00Z`),
     );
     const older = chat(A, "2026-12-01T09:00:00Z");
+    // The list as loaded: a first page, then an older page.
+    mockedSessions.mockResolvedValueOnce(page);
+    await useAgentStore.getState().loadSessions("");
     useAgentStore.setState({ sessions: [...page, older], sessionsHasMore: true });
     mockedSessions.mockResolvedValueOnce(page);
     await useAgentStore.getState().loadSessions(undefined, { keepOlder: true });
     const ids = useAgentStore.getState().sessions.map((s) => s.id);
     expect(ids.at(-1)).toBe(A);
     expect(ids).toHaveLength(31);
+  });
+
+  it("doesn't merge a refresh for another search into the list", async () => {
+    const page = Array.from({ length: 30 }, (_, i) =>
+      chat(`00000000-0000-0000-0000-${String(200 + i).padStart(12, "0")}`, "2026-12-25T10:00:00Z"),
+    );
+    mockedSessions.mockResolvedValueOnce([chat(A, "2026-12-01T09:00:00Z")]);
+    await useAgentStore.getState().loadSessions("");
+    useAgentStore.setState({ sessionsQuery: "rent" });
+    mockedSessions.mockResolvedValueOnce(page);
+    await useAgentStore.getState().loadSessions(undefined, { keepOlder: true });
+    expect(useAgentStore.getState().sessions.map((s) => s.id)).not.toContain(A);
+  });
+
+  it("a new chat wins over a chat still loading", async () => {
+    let finish: (v: ReturnType<typeof replay>) => void = () => undefined;
+    mockedMessages.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    const pick = useAgentStore.getState().loadSession(B, { force: true });
+    useAgentStore.getState().newSession();
+    finish(replay(B));
+    await pick;
+    expect(useAgentStore.getState().sessionId).toBeNull();
+  });
+
+  it("re-opening the chat with a reply on its way leaves the reply alone", async () => {
+    const turn = {
+      id: 2,
+      userText: "hi",
+      messageId: null,
+      text: "Working on",
+      toolSteps: [],
+      proposals: [],
+      error: null,
+    };
+    useAgentStore.setState({ sessionId: A, currentTurn: turn });
+    await useAgentStore.getState().loadSession(A, { force: true });
+    expect(useAgentStore.getState().currentTurn).toEqual(turn);
+    expect(mockedMessages).not.toHaveBeenCalled();
   });
 
   it("forgets the search on sign-out", () => {
