@@ -140,6 +140,12 @@ function ChatRow({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const keepRef = useRef<HTMLButtonElement | null>(null);
   const wasOpen = useRef(false);
+  // Closed because focus or a click went elsewhere: leave focus there.
+  const leftAlone = useRef(false);
+  const closeQuietly = () => {
+    leftAlone.current = true;
+    setModeRaw("view");
+  };
 
   // Each mode starts clean; leaving one puts focus back on the row's button.
   const setMode = (next: typeof mode) => {
@@ -155,9 +161,10 @@ function ChatRow({
       keepRef.current?.focus();
     } else if (mode === "menu") {
       menuRef.current?.querySelector("button")?.focus();
-    } else if (wasOpen.current) {
+    } else if (wasOpen.current && !leftAlone.current) {
       triggerRef.current?.focus();
     }
+    leftAlone.current = false;
     wasOpen.current = mode !== "view";
   }, [mode]);
 
@@ -171,7 +178,7 @@ function ChatRow({
     };
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (!menuRef.current?.contains(t) && !triggerRef.current?.contains(t)) setModeRaw("view");
+      if (!menuRef.current?.contains(t) && !triggerRef.current?.contains(t)) closeQuietly();
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onDown);
@@ -284,7 +291,7 @@ function ChatRow({
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;
         if (mode === "menu" && to && !e.currentTarget.contains(to)) {
-          setModeRaw("view");
+          closeQuietly();
         }
       }}
     >
