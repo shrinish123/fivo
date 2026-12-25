@@ -75,10 +75,11 @@ NOTE_NUDGE: dict[str, Any] = {
     "role": "user",
     "content": (
         "(Check: the note you kept or dropped is saved; don't do it again. But your reply "
-        "says something else changed, and nothing else was drafted or saved. A "
+        "reads as if something else changed, and nothing else was drafted or saved: a "
         "note never sets a budget or changes a transaction. If I asked for such a "
-        "change, call the right propose_* tool or set_merchant_category now; if "
-        "not, say only what the note does.)"
+        "change, call the right propose_* tool or set_merchant_category now. If not, "
+        "reply again in one or two natural sentences saying what you'll keep in mind; "
+        "don't list what didn't change.)"
     ),
 }
 
