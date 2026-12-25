@@ -432,15 +432,15 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 }));
 
-// After a rename or delete is saved: a list read before it (a refresh
-// after a reply, an older page) is dropped, and the list is read again,
-// so the old title or the deleted chat can't come back.
+// After a rename or delete is saved: a list answer read before it (a
+// refresh after a reply, an older page) is dropped, so the old title or
+// the deleted chat can't come back. The rows shown stay, older pages
+// included; only a search still on its way is asked again.
 function settleList() {
+  sessionsRequest += 1;
   listVersion += 1;
-  void useAgentStore
-    .getState()
-    .loadSessions()
-    .catch(() => undefined);
+  const state = useAgentStore.getState();
+  if (state.sessionsQuery !== shownQuery) void state.loadSessions().catch(() => undefined);
 }
 
 // Patches one proposal card, wherever it lives: on the in-flight
