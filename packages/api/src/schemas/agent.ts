@@ -53,6 +53,17 @@ export const agentMessageResponse = z.object({
 });
 export type AgentMessageResponse = z.infer<typeof agentMessageResponse>;
 
+// What the user asked the agent to keep in mind (D4): a correction, an
+// amount set aside or plan, a rule for its answers.
+export const agentFact = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(["correction", "plan", "rule"]),
+  text: z.string(),
+  every_chat: z.boolean(),
+  created_at: z.string().nullable(),
+});
+export type AgentFact = z.infer<typeof agentFact>;
+
 export const agentMessageListResponse = z.object({
   session_id: z.string().uuid(),
   messages: z.array(agentMessageResponse),
@@ -113,10 +124,20 @@ export const agentEvent = z.discriminatedUnion("type", [
     retriable: z.boolean(),
   }),
   z.object({
+    type: z.literal("fact.kept"),
+    ...agentFact.shape,
+  }),
+  z.object({
     type: z.literal("done"),
     message_id: z.string().uuid(),
   }),
 ]);
+
+// Event names this client knows. A newer server may send others; those
+// are skipped, not reported as errors.
+export const agentEventTypes: ReadonlySet<string> = new Set(
+  agentEvent.options.map((o) => o.shape.type.value),
+);
 export type AgentEvent = z.infer<typeof agentEvent>;
 
 // --- Proposal payloads + commit/cancel responses ---------------------------

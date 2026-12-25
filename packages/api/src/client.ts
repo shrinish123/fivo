@@ -13,12 +13,15 @@ import {
 } from "./schemas/budget";
 import {
   agentEvent,
+  agentEventTypes,
+  agentFact,
   agentMessageListResponse,
   agentProposalCommitResponse,
   agentProposalResponse,
   agentRecentAction,
   agentSessionResponse,
   type AgentEvent,
+  type AgentFact,
   type AgentMessageListResponse,
   type AgentProposalCommitResponse,
   type AgentProposalResponse,
@@ -469,6 +472,15 @@ export async function listAgentMessages(
   return agentMessageListResponse.parse(res.data);
 }
 
+export async function listAgentFacts(sessionId: string): Promise<AgentFact[]> {
+  const res = await http.get(`/agent/sessions/${sessionId}/facts`);
+  return z.array(agentFact).parse(res.data);
+}
+
+export async function deleteAgentFact(factId: string): Promise<void> {
+  await http.delete(`/agent/facts/${factId}`);
+}
+
 export interface AgentStreamHandlers {
   onEvent: (event: AgentEvent) => void;
   onError?: (message: string) => void;
@@ -519,7 +531,7 @@ export async function streamAgentTurn(
         if (line.startsWith("event:")) eventName = line.slice(6).trim();
         else if (line.startsWith("data:")) data += line.slice(5).trim();
       }
-      if (!data) continue;
+      if (!data || !agentEventTypes.has(eventName)) continue;
       try {
         const json = JSON.parse(data);
         // Wire format puts event name in `event:` and payload in `data:`,
