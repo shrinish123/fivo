@@ -104,6 +104,16 @@ _APP = re.compile(
     _I,
 )
 
+# About this chat: what Fivo looked up, or what the user said earlier.
+# ("use" is left out: "which AI did you use" is about Fivo itself.)
+_CHAT = re.compile(
+    r"\b(what|which|did|have)\b.{0,40}\byou\s+"
+    r"(look(ed)?\s+up|check(ed)?|search(ed)?|f(i|ou)nd|pull(ed)?|fetch(ed)?)\b"
+    r"|\bwhat\s+did\s+i\s+(tell|say\s+to|ask)\s+you\b"
+    r"|\b(earlier|before)\b.{0,30}\bi\s+(asked|told|said)\b",
+    _I,
+)
+
 # A request for something, however short: "periodic table बताना" is three
 # words, but it is not a fragment.
 _ASKS = re.compile(
@@ -156,6 +166,8 @@ def check(user_text: str) -> Verdict | None:
     # Before the amount rule: "are you GPT-4?" has a digit in it.
     if _META.search(text):
         return Verdict("meta", 1.0, "rules", "meta")
+    if _CHAT.search(text):
+        return _passes("chat")
     money = _MONEY.search(text) or _APP.search(text)
     # A request for something ("write a 500 word essay", "hey, tell me a
     # joke") is not excused by a number, a greeting or a language name in

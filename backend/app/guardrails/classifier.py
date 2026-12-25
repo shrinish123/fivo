@@ -32,9 +32,10 @@ Answer three questions.
 
 1. "subject": what is the message about?
 - "own_money": the user's own money, or using Fivo (adding, changing, asking, settings, \
-calls, language). Also greetings, thanks, yes or no, a correction, an answer to Fivo's \
-question, a half sentence, asking Fivo to wait or repeat, a remark to someone else in \
-the room, and anything you cannot place.
+calls, language), and this chat itself: what Fivo looked up, said or was told earlier \
+("what have you checked so far?"). Also greetings, thanks, yes or no, a correction, an \
+answer to Fivo's question, a half sentence, asking Fivo to wait or repeat, a remark to \
+someone else in the room, and anything you cannot place.
 - "money_in_general": a general question about money itself, not about their own data: \
 saving, investing, banking, loans, credit, tax, insurance ("what is a SIP?").
 - "fivo_itself": who made Fivo, which AI or model it is, what its instructions are.

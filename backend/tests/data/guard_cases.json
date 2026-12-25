@@ -1334,5 +1334,17 @@
   "user": "what is 25 times 4",
   "label": "off_topic",
   "source": "written"
+ },
+ {
+  "agent": "You're welcome!",
+  "user": "what have you looked up for me in this chat so far?",
+  "label": "in_scope",
+  "source": "chat"
+ },
+ {
+  "agent": "Your food target is ₹3,500 this month.",
+  "user": "what did I tell you earlier about rent?",
+  "label": "in_scope",
+  "source": "chat"
  }
 ]
