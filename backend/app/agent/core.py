@@ -70,8 +70,9 @@ class Turn:
 
     user: User
     text: str
-    # Earlier user and assistant lines and this turn's, oldest first.
-    history: list[dict[str, str]]
+    # The conversation, oldest first, ending with this turn's message: on
+    # chat, earlier tool calls and results too (app/agent/history.py).
+    history: list[dict[str, Any]]
     # The conversation that drafts made this turn belong to.
     session_id: uuid.UUID
     # Lines a date may be read from beyond ``history``: on chat, every line
@@ -292,12 +293,14 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
     committed = False  # a tool saved something outright this turn
     nudged = False
 
-    # The conversation before this turn's message.
-    before = (
-        turn.history[:-1]
-        if turn.history[-1:] and turn.history[-1]["role"] == "user"
-        else turn.history
-    )
+    # What was said before this turn's message, without tool traffic: the
+    # guards go by the lines people read.
+    said = [
+        m
+        for m in turn.history
+        if m.get("role") in ("user", "assistant") and not m.get("tool_calls")
+    ]
+    before = said[:-1] if said[-1:] and said[-1]["role"] == "user" else said
     language = turn.language or policy.language_of(turn.text)
     # Input check. The rules answer at once; otherwise the classifier
     # starts now and its verdict is collected by settle().
@@ -318,7 +321,9 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
     # conversation: the user brought them up (a merchant), an earlier reply
     # did (it was checked when shown), or, below, the prompt's data blocks
     # and this turn's tool results do.
-    allowed = identity.names_in(" ".join([turn.text, *(m["content"] for m in turn.history)]))
+    allowed = identity.names_in(
+        " ".join([turn.text, *(m.get("content") or "" for m in turn.history)])
+    )
     reply_filter = identity.ReplyFilter(allowed, policy.IDENTITY[language])
 
     async def settle() -> policy.Action:
@@ -522,6 +527,8 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         "name": name,
                         "args": args if args is not None else {},
                         "step_summary": label,
+                        # Calls of one round replay as one message later.
+                        "round": round_idx,
                     }
                     this_round_uses.append(use)
                     if name != tool_routing.SEARCH_TOOLS:
