@@ -25,6 +25,7 @@ vi.mock("@fivo/api", async () => {
 import {
   cancelAgentProposal,
   commitAgentProposal,
+  listAgentFacts,
   listAgentMessages,
   streamAgentTurn,
 } from "@fivo/api";
@@ -508,5 +509,41 @@ describe("agent store reducer", () => {
       messages: [],
       currentTurn: null,
     });
+  });
+
+  it("does not bring back a note removed while the notes were reloading", async () => {
+    const note = {
+      id: "f1",
+      kind: "plan",
+      text: "gift fund 500",
+      every_chat: false,
+      created_at: "2026-12-26T10:00:00Z",
+    };
+    let answer: (facts: (typeof note)[]) => void = () => undefined;
+    vi.mocked(listAgentFacts).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve as typeof answer)),
+    );
+    driveStream([
+      {
+        type: "message.created",
+        message_id: "00000000-0000-0000-0000-000000000aaa",
+        session_id: "00000000-0000-0000-0000-000000000bbb",
+      },
+      { type: "text.delta", delta: "Noted." },
+      { type: "done", message_id: "00000000-0000-0000-0000-000000000aaa" },
+    ]);
+    useAgentStore.setState({ facts: [note] as never });
+    await act(async () => {
+      await useAgentStore.getState().startTurn("keep 500 for a gift");
+    });
+    await act(async () => {
+      await useAgentStore.getState().forgetFact("f1");
+    });
+    // The reload, read before the delete, answers now.
+    await act(async () => {
+      answer([note]);
+      await Promise.resolve();
+    });
+    expect(useAgentStore.getState().facts).toEqual([]);
   });
 });

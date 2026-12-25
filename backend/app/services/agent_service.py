@@ -208,7 +208,7 @@ FACT_CHECK_WAIT_S = 3.0
 # Longer than this, a message that opens like small talk ("no, ...",
 # "actually ...") may be a correction, and is checked.
 SMALL_TALK_WORDS = 3
-_KEEP_TOOLS = frozenset({"remember", "forget"})
+_SKIP_TOOLS = frozenset({"remember", "forget"})
 
 
 async def _start_fact_check(
@@ -226,7 +226,7 @@ async def _start_fact_check(
     ):
         return asyncio.create_task(_nothing())
     facts = await fact_service.active(session, user.id, session_id)
-    return asyncio.create_task(
+    task = asyncio.create_task(
         fact_check.check(
             _last_agent_line(turn.history),
             turn.text,
@@ -235,6 +235,9 @@ async def _start_fact_check(
             turn_id=uuid.uuid4().hex,
         )
     )
+    # Read its exception even when the turn ends before collecting it.
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    return task
 
 
 async def _nothing() -> None:
@@ -258,14 +261,15 @@ async def _keep_what_the_check_found(
     session_id: uuid.UUID,
     record: core.TurnRecord,
     checking: asyncio.Task[fact_check.Found | None],
+    user_text: str,
 ) -> dict[str, Any] | None:
     """Save the fact check's note, unless the agent kept or dropped a note
     itself this turn (it saw the whole turn; the check saw one message), or
     the guards answered the turn themselves (a refused message is never
     kept)."""
-    if record.guard_action != "release" or any(
-        u.get("name") in _KEEP_TOOLS for u in record.tool_uses
-    ):
+    if record.guard_action != "release" or record.proposal_ids or _ran_ok(record, _SKIP_TOOLS):
+        # A turn that drafted a change, or ran a write: the note would
+        # restate a change the user may still cancel.
         checking.cancel()
         return None
     # asyncio.wait, not wait_for: a cancel from outside (the client left)
@@ -293,10 +297,23 @@ async def _keep_what_the_check_found(
         kind=found.kind,
         text=found.text,
         source="check",
-        every_chat=found.every_chat,
+        every_chat=found.every_chat and fact_service.says_every_chat(user_text),
         replaces=replaces,
     )
     return fact_view(fact)
+
+
+def _ran_ok(record: core.TurnRecord, names: frozenset[str]) -> bool:
+    """A tool in ``names``, or any write, succeeded this turn. A failed
+    remember (a wrong id) doesn't count: the check still saves the note."""
+    ok = {r.get("tool_use_id") for r in record.tool_results if r.get("ok")}
+    for u in record.tool_uses:
+        if u.get("tool_use_id") not in ok:
+            continue
+        spec = tool_registry.REGISTRY.get(u.get("name") or "")
+        if u.get("name") in names or (spec is not None and spec.writes):
+            return True
+    return False
 
 
 async def list_facts(
@@ -406,7 +423,9 @@ async def run_turn(
             yield _sse("error", _INTERNAL_ERROR)
             return
 
-        kept = await _keep_what_the_check_found(session, user, chat.id, record, checking)
+        kept = await _keep_what_the_check_found(
+            session, user, chat.id, record, checking, user_text
+        )
         if kept is not None:
             yield _sse("fact.kept", kept)
 

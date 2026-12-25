@@ -110,6 +110,9 @@ interface AgentState {
 // can stop it.
 let activeStream: AbortController | null = null;
 let turnCounter = 0;
+// Bumped by every local change to the notes, so a list read before it
+// (the reload after a reply) can't bring a removed note back.
+let factsVersion = 0;
 
 function stopActiveStream(): void {
   activeStream?.abort();
@@ -212,6 +215,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   forgetFact: async (factId) => {
     const sessionId = get().sessionId;
     const removed = get().facts.find((f) => f.id === factId);
+    factsVersion += 1;
     set((s) => ({ facts: s.facts.filter((f) => f.id !== factId) }));
     try {
       await deleteAgentFact(factId);
@@ -459,6 +463,7 @@ function handleEvent(
 
     case "fact.kept": {
       const { type: _type, ...fact } = event;
+      factsVersion += 1;
       set((s) => ({ facts: [...s.facts.filter((f) => f.id !== fact.id), fact] }));
       return;
     }
@@ -471,9 +476,10 @@ function handleEvent(
       // once it exists.
       const sessionId = get().sessionId;
       if (sessionId) {
+        const version = factsVersion;
         void listAgentFacts(sessionId)
           .then((facts) => {
-            if (get().sessionId === sessionId) set({ facts });
+            if (get().sessionId === sessionId && version === factsVersion) set({ facts });
           })
           .catch(() => undefined);
       }

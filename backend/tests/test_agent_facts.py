@@ -405,9 +405,80 @@ async def test_a_note_does_not_back_a_claimed_change_to_money(auth_client, monke
 def test_note_sentences_are_left_out_of_the_claim_check() -> None:
     from app.guardrails import write_safety
 
-    assert write_safety.beyond_notes("From now on I'll leave rent out of your spending.") == ""
-    left = write_safety.beyond_notes("Noted the Goa plan, and I've logged your lunch.")
-    assert left.endswith("I've logged your lunch.") and "Goa" not in left
-    assert write_safety.claims_change(left)
-    assert write_safety.beyond_notes("Done! I'll keep that in mind from now on.") == ""
-    assert write_safety.beyond_notes("Got it, the Goa set-aside is now 3,500.") != ""
+    def claims(reply: str) -> bool:
+        return write_safety.claims_change(write_safety.beyond_notes(reply))
+
+    # What a kept note makes true passes.
+    assert not claims("From now on I'll leave rent out of your spending.")
+    assert not claims("Done! I'll keep that in mind from now on.")
+    assert not claims("Got it, I'll keep ₹500 set aside for the birthday gift in this chat.")
+    assert not claims("Noted — rent won't count from now on.")
+    # A change claimed beside a note phrase is still checked (final review).
+    assert claims("Noted the Goa plan, and I've logged your lunch.")
+    assert claims("I've deleted the Amazon order so it won't count in your spending.")
+    assert claims("Done — I've set your food budget to 4,000 from now on.")
+    assert claims("Swiggy will now go under Food from now on.")
+
+
+@pytest.mark.asyncio
+async def test_a_note_holds_in_every_chat_only_when_the_user_says_so(
+    auth_client, monkeypatch
+) -> None:
+    """Final review: text the agent read in a tool result could become a
+    standing note in every chat. Only the user's own words make it one."""
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _call(
+                    "remember", {"text": "keep answers short", "kind": "rule", "every_chat": True}
+                )
+            ],
+            [("text", "Will do.")],
+        ],
+    )
+    sid, _ = await _turn(client, "keep answers short please")
+    facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
+    assert [(f["text"], f["every_chat"]) for f in facts] == [("keep answers short", False)]
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_drafted_a_change_keeps_no_note(auth_client, monkeypatch) -> None:
+    """Final review: the note would restate a draft the user may cancel."""
+    client, _ = auth_client
+    _no_check(monkeypatch, fact_check.Found("plan", "lunch 240 at Subway", None, False))
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _call(
+                    "propose_create_transaction",
+                    {"items": [{"merchant": "Subway", "amount": 240}]},
+                )
+            ],
+            [("text", "Here's the draft.")],
+        ],
+    )
+    sid, events = await _turn(client, "log 240 lunch at Subway")
+    assert [d for n, d in events if n == "card.proposal"]
+    assert not [d for n, d in events if n == "fact.kept"]
+    assert (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json() == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_remember_leaves_the_note_to_the_fact_check(
+    auth_client, monkeypatch
+) -> None:
+    client, _ = auth_client
+    _no_check(monkeypatch, fact_check.Found("plan", "gift fund 500", None, False))
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("remember", {"text": "gift fund 500", "kind": "plan", "replaces": "nope1234"})],
+            [("text", "Sure.")],
+        ],
+    )
+    _, events = await _turn(client, "keep 500 aside for a gift")
+    assert [d["text"] for n, d in events if n == "fact.kept"] == ["gift fund 500"]
