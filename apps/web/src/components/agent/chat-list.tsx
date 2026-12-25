@@ -277,9 +277,13 @@ function ChatRow({
   return (
     <li
       className="group relative"
-      // Focus leaving the row closes its menu (Tab past Delete).
+      // Focus leaving the row closes its menu (Tab past Delete). A blur
+      // with nowhere to go is a click (Safari doesn't focus a clicked
+      // button): the click handler above closes the menu for clicks
+      // outside it, and one on Delete must still land.
       onBlur={(e) => {
-        if (mode === "menu" && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        const to = e.relatedTarget as Node | null;
+        if (mode === "menu" && to && !e.currentTarget.contains(to)) {
           setModeRaw("view");
         }
       }}

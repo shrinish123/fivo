@@ -280,12 +280,14 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       }
       throw err;
     }
+    settleList();
   },
 
   deleteSession: async (id) => {
     await deleteAgentSession(id);
     set((s) => ({ sessions: s.sessions.filter((x) => x.id !== id) }));
     if (get().sessionId === id) get().newSession();
+    settleList();
   },
 
   loadSession: async (id, opts) => {
@@ -426,6 +428,17 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
   },
 }));
+
+// After a rename or delete is saved: a list read before it (a refresh
+// after a reply, an older page) is dropped, and the list is read again,
+// so the old title or the deleted chat can't come back.
+function settleList() {
+  listVersion += 1;
+  void useAgentStore
+    .getState()
+    .loadSessions()
+    .catch(() => undefined);
+}
 
 // Patches one proposal card, wherever it lives: on the in-flight
 // `currentTurn` (it just streamed in) or on a finalized `messages[]`
