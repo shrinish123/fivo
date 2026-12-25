@@ -172,6 +172,16 @@ ROUTES = {
             time_budget_s=10,
             max_attempts=2,
         ),
+        # Does a reply claim more than the notes kept that turn
+        # (app/guardrails/note_claims.py)? Held replies wait on it, so a
+        # short budget; an unanswered check counts as a claim.
+        Route(
+            "chat.claims",
+            JSON,
+            (RouteEntry("anthropic/haiku-5-5"), RouteEntry("gemini/flash-lite")),
+            time_budget_s=4,
+            max_attempts=2,
+        ),
         # Voice-note intent and insights. Eval 7 Dec (5 intents + insights,
         # the app's own prompts): all five pass.
         Route(
