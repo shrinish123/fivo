@@ -3,6 +3,8 @@ import {
   cancelAgentProposal,
   commitAgentProposal,
   deleteAgentFact,
+  deleteAgentSession,
+  renameAgentSession,
   listAgentFacts,
   listAgentMessages,
   listAgentSessions,
@@ -89,11 +91,17 @@ interface AgentState {
   currentTurn: CurrentTurn | null;
   // What the agent keeps in mind in this chat (D4), oldest first.
   facts: AgentFact[];
+  // The chat list (D5): the search it shows, and whether more pages exist.
+  sessionsQuery: string;
+  sessionsHasMore: boolean;
 
   newSession: () => void;
   // Forget everything (sign-out, or another user signing in).
   reset: () => void;
-  loadSessions: () => Promise<void>;
+  loadSessions: (query?: string) => Promise<void>;
+  loadMoreSessions: () => Promise<void>;
+  renameSession: (id: string, title: string) => Promise<void>;
+  deleteSession: (id: string) => Promise<void>;
   loadSession: (id: string) => Promise<void>;
   startTurn: (text: string) => Promise<void>;
   confirmProposal: (
@@ -109,6 +117,11 @@ interface AgentState {
 // The stream of the turn in flight, so a new turn, a new chat or a reset
 // can stop it.
 let activeStream: AbortController | null = null;
+
+// Chats per page of the list, and how long after a new chat's first reply
+// its written title is read.
+const SESSIONS_PAGE = 30;
+const TITLE_WAIT_MS = 4000;
 let turnCounter = 0;
 // Notes removed in this tab: filtered out of every notes answer, so one
 // read before the delete landed (the reload after a reply) can't bring a
@@ -182,6 +195,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   messages: [],
   currentTurn: null,
   facts: [],
+  sessionsQuery: "",
+  sessionsHasMore: false,
 
   newSession: () => {
     stopActiveStream();
@@ -193,9 +208,50 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     set({ sessionId: null, sessions: [], messages: [], currentTurn: null, facts: [] });
   },
 
-  loadSessions: async () => {
-    const sessions = await listAgentSessions();
-    set({ sessions });
+  loadSessions: async (query) => {
+    const q = (query ?? get().sessionsQuery).trim();
+    set({ sessionsQuery: q });
+    const sessions = await listAgentSessions({ q: q || undefined, limit: SESSIONS_PAGE });
+    // A slower answer to an older search doesn't replace a newer one.
+    if (get().sessionsQuery !== q) return;
+    set({ sessions, sessionsHasMore: sessions.length === SESSIONS_PAGE });
+  },
+
+  loadMoreSessions: async () => {
+    const { sessions, sessionsQuery: q } = get();
+    const last = sessions.at(-1);
+    if (!last) return;
+    const more = await listAgentSessions({
+      q: q || undefined,
+      before: last.updated_at,
+      limit: SESSIONS_PAGE,
+    });
+    if (get().sessionsQuery !== q) return;
+    set((s) => ({
+      sessions: [...s.sessions, ...more.filter((m) => !s.sessions.some((x) => x.id === m.id))],
+      sessionsHasMore: more.length === SESSIONS_PAGE,
+    }));
+  },
+
+  renameSession: async (id, title) => {
+    const before = get().sessions.find((x) => x.id === id);
+    set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, title } : x)) }));
+    try {
+      await renameAgentSession(id, title);
+    } catch (err) {
+      if (before) {
+        set((s) => ({
+          sessions: s.sessions.map((x) => (x.id === id ? { ...x, title: before.title } : x)),
+        }));
+      }
+      throw err;
+    }
+  },
+
+  deleteSession: async (id) => {
+    await deleteAgentSession(id);
+    set((s) => ({ sessions: s.sessions.filter((x) => x.id !== id) }));
+    if (get().sessionId === id) get().newSession();
   },
 
   loadSession: async (id) => {
@@ -477,6 +533,13 @@ function handleEvent(
       // dropped one, and a new chat shows the user's notes for every chat
       // once it exists.
       const sessionId = get().sessionId;
+      // The chat moves to the top of the list. A new one gets its written
+      // title a moment after its first reply, so read the list once more.
+      const isNew = !!sessionId && !get().sessions.some((x) => x.id === sessionId);
+      void get().loadSessions().catch(() => undefined);
+      if (isNew) {
+        setTimeout(() => void get().loadSessions().catch(() => undefined), TITLE_WAIT_MS);
+      }
       if (sessionId) {
         void listAgentFacts(sessionId)
           .then((facts) => {

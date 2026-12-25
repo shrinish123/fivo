@@ -19,36 +19,71 @@ import { DistributeConfirm } from "@/components/agent/distribute-confirm";
 import { RecurringConfirm } from "@/components/agent/recurring-confirm";
 import { ReplyText } from "@/components/agent/reply-text";
 import { TransactionConfirm } from "@/components/agent/transaction-confirm";
+import { ChatHistory } from "@/components/agent/chat-list";
 import { KeptInMind } from "@/components/agent/kept-in-mind";
 import { Workspace } from "@/components/agent/workspace";
 import { BrandMark } from "@/components/brand-mark";
 import { useUser } from "@/components/user-provider";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-// P1 view of the agent. Single column (no Workspace yet — that lands in P5
-// alongside the distribute proposal flow). Hub greeting renders when
-// messages.length === 0; otherwise a ChatList + Composer.
+// The agent: the chat list (D5) as a rail on wide screens or a sheet,
+// the chat with its composer, and the Workspace on the right. The hub
+// greeting shows in a chat with no messages yet.
 
 export default function AgentPage() {
+  // useSearchParams needs a Suspense boundary under static export.
+  return (
+    <Suspense fallback={null}>
+      <AgentView />
+    </Suspense>
+  );
+}
+
+function AgentView() {
   const sessionId = useAgentStore((s) => s.sessionId);
   const messages = useAgentStore((s) => s.messages);
   const currentTurn = useAgentStore((s) => s.currentTurn);
   const newSession = useAgentStore((s) => s.newSession);
   const startTurn = useAgentStore((s) => s.startTurn);
   const loadSessions = useAgentStore((s) => s.loadSessions);
+  const loadSession = useAgentStore((s) => s.loadSession);
+  const params = useSearchParams();
+  const router = useRouter();
 
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Load any prior agent sessions for the history dropdown (P8 will wire
-  // the dropdown UI; for now we just preload so the list isn't empty later).
+  // The chat in the URL opens on arrival; with none, a blank new chat
+  // (D5 decision 1), with the list beside it.
+  const opened = useRef(false);
   useEffect(() => {
-    loadSessions().catch(() => {});
-    // Reset to a fresh session on mount — agent UX is "start where you
-    // left off only if explicitly resumed", per the design.
-    newSession();
-  }, [loadSessions, newSession]);
+    if (opened.current) return;
+    opened.current = true;
+    loadSessions("").catch(() => {});
+    const chat = params.get("chat");
+    if (chat) {
+      loadSession(chat).catch(() => {
+        newSession();
+        router.replace("/app/agent/");
+      });
+    } else {
+      newSession();
+    }
+  }, [params, loadSessions, loadSession, newSession, router]);
+
+  // The open chat lives in the URL, so a reload or Back returns to it.
+  useEffect(() => {
+    if (!opened.current) return;
+    const inUrl = params.get("chat");
+    if (sessionId && inUrl !== sessionId) {
+      router.replace(`/app/agent/?chat=${sessionId}`);
+    } else if (!sessionId && inUrl) {
+      router.replace("/app/agent/");
+    }
+  }, [sessionId, params, router]);
 
   // Auto-scroll on new messages / streaming deltas.
   useEffect(() => {
@@ -79,9 +114,48 @@ export default function AgentPage() {
     // Full-bleed two-pane layout: cancel the shell's main padding so the
     // chat fills the viewport under the top bar, with the composer docked
     // to the bottom edge and the workspace as a full-height right rail.
-    <div className="-mx-4 -my-5 flex h-[calc(100vh-3.5rem)] min-h-0 md:-mx-8 md:-my-6">
+    <div className="relative -mx-4 -my-5 flex h-[calc(100vh-3.5rem)] min-h-0 md:-mx-8 md:-my-6">
+      {/* Wide screens: the chat list as a rail. */}
+      <aside className="hidden w-[280px] shrink-0 flex-col border-r border-outline-variant bg-surface-container-low min-[1400px]:flex">
+        <ChatHistory />
+      </aside>
+      {/* Narrower screens: the same list as a sheet over the chat. */}
+      {listOpen && (
+        <div className="absolute inset-0 z-30 flex min-[1400px]:hidden">
+          <aside
+            aria-label="Chats"
+            className="flex w-[300px] max-w-[85%] flex-col border-r border-outline-variant bg-surface-container-low shadow-xl"
+          >
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-outline-variant px-3">
+              <h2 className="text-[14px] font-semibold text-on-surface">Chats</h2>
+              <button
+                type="button"
+                onClick={() => setListOpen(false)}
+                aria-label="Close chats"
+                className="ui-btn ui-btn-ghost w-8 px-0"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden>
+                  close
+                </span>
+              </button>
+            </div>
+            <ChatHistory onPicked={() => setListOpen(false)} />
+          </aside>
+          <button
+            type="button"
+            aria-label="Close chats"
+            onClick={() => setListOpen(false)}
+            className="flex-1 bg-black/30"
+          />
+        </div>
+      )}
       <section className="flex min-w-0 flex-1 flex-col">
-        <AgentHeader hasSession={!!sessionId} onNew={newSession} busy={sending} />
+        <AgentHeader
+          hasSession={!!sessionId}
+          onNew={newSession}
+          busy={sending}
+          onShowChats={() => setListOpen(true)}
+        />
         <KeptInMind />
 
         <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -119,19 +193,33 @@ function AgentHeader({
   hasSession,
   onNew,
   busy,
+  onShowChats,
 }: {
   hasSession: boolean;
   onNew: () => void;
   busy: boolean;
+  onShowChats: () => void;
 }) {
-  const sessions = useAgentStore((s) => s.sessions);
-  const loadSession = useAgentStore((s) => s.loadSession);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const title = useAgentStore(
+    (s) => s.sessions.find((x) => x.id === s.sessionId)?.title ?? null,
+  );
   return (
     <header className="relative flex h-12 shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-6">
       <div className="flex min-w-0 items-center gap-2.5">
-        <h1 className="text-[14px] font-semibold text-on-surface">Agent</h1>
-        <span className="ui-meta flex items-center gap-1.5 truncate">
+        <button
+          type="button"
+          onClick={onShowChats}
+          aria-label="Show chats"
+          className="ui-btn ui-btn-ghost -ml-2 w-8 px-0 min-[1400px]:hidden"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden>
+            history
+          </span>
+        </button>
+        <h1 className="truncate text-[14px] font-semibold text-on-surface">
+          {hasSession && title ? title : "Agent"}
+        </h1>
+        <span className="ui-meta flex shrink-0 items-center gap-1.5">
           <span
             className={`size-1.5 rounded-full ${busy ? "animate-pulse bg-tertiary" : "bg-primary"}`}
             aria-hidden
@@ -139,68 +227,17 @@ function AgentHeader({
           {busy ? "Working…" : "Ready · acts with your approval"}
         </span>
       </div>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => setHistoryOpen((v) => !v)}
-          disabled={sessions.length === 0}
-          aria-label="Past sessions"
-          aria-haspopup="menu"
-          aria-expanded={historyOpen}
-          className="ui-btn ui-btn-ghost w-8 px-0"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden>
-            history
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={onNew}
-          disabled={!hasSession}
-          className="ui-btn ui-btn-secondary ui-btn-sm"
-        >
-          <span className="material-symbols-outlined !text-[16px]" aria-hidden>
-            add
-          </span>
-          New chat
-        </button>
-        {historyOpen ? (
-          <div
-            role="menu"
-            className="ui-panel absolute right-0 top-full z-10 mt-1 max-h-80 w-72 overflow-y-auto"
-          >
-            {sessions.length === 0 ? (
-              <p className="ui-meta px-4 py-3">No past chats yet.</p>
-            ) : (
-              <ul className="ui-list" role="none">
-                {sessions.map((s) => (
-                  <li key={s.id} role="none">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setHistoryOpen(false);
-                        void loadSession(s.id);
-                      }}
-                      className="ui-row-hover block w-full px-4 py-2 text-left"
-                    >
-                      <p className="truncate text-[13.5px] text-on-surface">
-                        {s.title || "Untitled chat"}
-                      </p>
-                      <p className="ui-meta ui-num text-[12px]">
-                        {new Date(s.updated_at).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                        })}
-                      </p>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ) : null}
-      </div>
+      <button
+        type="button"
+        onClick={onNew}
+        disabled={!hasSession}
+        className="ui-btn ui-btn-secondary ui-btn-sm shrink-0 min-[1400px]:hidden"
+      >
+        <span className="material-symbols-outlined !text-[16px]" aria-hidden>
+          add
+        </span>
+        New chat
+      </button>
     </header>
   );
 }
