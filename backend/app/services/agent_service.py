@@ -20,10 +20,10 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import desc, exists, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import core, fact_check, history, surfaces, tool_registry
+from app.agent import core, fact_check, history, surfaces, titles, tool_registry
 from app.core.exceptions import NotFoundError
 from app.guardrails import rules
 from app.models.chat import ChatMessage, ChatSession
@@ -52,27 +52,6 @@ async def create_session(
     await session.flush()
     await session.refresh(chat)
     return chat
-
-
-async def list_agent_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[ChatSession]:
-    """The user's Assistant conversations, newest first. A phone call
-    keeps its turns in a session too; those belong to Calls, not here, or
-    the Assistant would open on last night's call."""
-    from app.models.voice_call import VoiceCall
-
-    result = await session.execute(
-        select(ChatSession)
-        .where(
-            ChatSession.user_id == user_id,
-            ~exists().where(
-                # By user first: that column is indexed, session_id is not.
-                VoiceCall.user_id == user_id,
-                VoiceCall.session_id == ChatSession.id,
-            ),
-        )
-        .order_by(desc(ChatSession.updated_at))
-    )
-    return list(result.scalars().all())
 
 
 async def list_messages(
@@ -446,6 +425,13 @@ async def run_turn(
             await _attach_message_to_proposal(session, uuid.UUID(proposal_id), assistant_msg_id)
 
         await session.commit()
+
+        if not chat.title_set_by_user and not any(
+            m.get("role") == "assistant" for m in turn.history
+        ):
+            # The chat's first reply: a short title replaces the cut first
+            # message, written in the background (D5.6).
+            titles.start(chat.id, user.id, user_text.strip(), record.text)
 
         yield _sse("done", {"message_id": str(assistant_msg_id)})
     finally:
