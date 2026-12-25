@@ -9,6 +9,7 @@ into SSE, and stores the reply with its tool trace.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -22,11 +23,14 @@ from typing import Any
 from sqlalchemy import desc, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import core, history, surfaces, tool_registry
+from app.agent import core, fact_check, history, surfaces, tool_registry
 from app.core.exceptions import NotFoundError
+from app.guardrails import rules
 from app.models.chat import ChatMessage, ChatSession
+from app.models.chat_fact import ChatFact
 from app.models.user import User
 from app.schemas.agent import AgentMessageProposal, AgentMessageResponse
+from app.services import fact_service
 from trustdates.read import Line
 
 logger = logging.getLogger(__name__)
@@ -198,6 +202,108 @@ async def _user_lines(session: AsyncSession, user: User, session_id: uuid.UUID) 
 # ---------------------------------------------------------------------------
 
 
+# How long the end of a turn waits for the fact check, which started with
+# the turn and has nearly always answered by then.
+FACT_CHECK_WAIT_S = 3.0
+_KEEP_TOOLS = frozenset({"remember", "forget"})
+
+
+async def _start_fact_check(
+    session: AsyncSession, user: User, session_id: uuid.UUID, turn: core.Turn
+) -> asyncio.Task[fact_check.Found | None]:
+    """The fact check on this turn's message, running. Greetings, thanks
+    and the like hold nothing to keep, and skip the model call."""
+    verdict = rules.check(turn.text)
+    if verdict is not None and verdict.rule in ("small_talk", "empty"):
+        return asyncio.create_task(_nothing())
+    facts = await fact_service.active(session, user.id, session_id)
+    return asyncio.create_task(
+        fact_check.check(
+            _last_agent_line(turn.history),
+            turn.text,
+            facts,
+            user_id=str(user.id),
+            turn_id=str(session_id),
+        )
+    )
+
+
+async def _nothing() -> None:
+    return None
+
+
+def _last_agent_line(messages: list[dict[str, Any]]) -> str:
+    return next(
+        (
+            m.get("content") or ""
+            for m in reversed(messages)
+            if m.get("role") == "assistant" and not m.get("tool_calls") and m.get("content")
+        ),
+        "",
+    )
+
+
+async def _keep_what_the_check_found(
+    session: AsyncSession,
+    user: User,
+    session_id: uuid.UUID,
+    record: core.TurnRecord,
+    checking: asyncio.Task[fact_check.Found | None],
+) -> dict[str, Any] | None:
+    """Save the fact check's note, unless the agent kept or dropped a note
+    itself this turn (it saw the whole turn; the check saw one message)."""
+    if any(u.get("name") in _KEEP_TOOLS for u in record.tool_uses):
+        checking.cancel()
+        return None
+    try:
+        found = await asyncio.wait_for(checking, timeout=FACT_CHECK_WAIT_S)
+    except (TimeoutError, asyncio.CancelledError):
+        return None
+    except Exception:  # noqa: BLE001 — a missed note never fails the turn
+        logger.warning("fact check failed", exc_info=True)
+        return None
+    if found is None:
+        return None
+    replaces = (
+        await fact_service.find(session, user.id, found.replaces) if found.replaces else None
+    )
+    fact = await fact_service.add(
+        session,
+        user.id,
+        session_id,
+        kind=found.kind,
+        text=found.text,
+        source="check",
+        every_chat=found.every_chat,
+        replaces=replaces,
+    )
+    return fact_view(fact)
+
+
+async def list_facts(
+    session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    await _get_agent_session(session, user_id, session_id)
+    return [fact_view(f) for f in await fact_service.active(session, user_id, session_id)]
+
+
+async def forget_fact(session: AsyncSession, user_id: uuid.UUID, fact_id: uuid.UUID) -> None:
+    fact = await fact_service.find(session, user_id, str(fact_id))
+    if fact is None:
+        raise NotFoundError("Note", str(fact_id))
+    await fact_service.drop(session, fact)
+
+
+def fact_view(fact: ChatFact) -> dict[str, Any]:
+    return {
+        "id": str(fact.id),
+        "kind": fact.kind,
+        "text": fact.text,
+        "every_chat": fact.session_id is None,
+        "created_at": fact.created_at.isoformat() if fact.created_at else None,
+    }
+
+
 def _sse(event: str, data: dict[str, Any]) -> bytes:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
 
@@ -245,6 +351,8 @@ async def run_turn(
         session_id=chat.id,
         said=await _user_lines(session, user, chat.id),
     )
+    # Started now, beside the turn, so it adds no wait; read at the end.
+    checking = await _start_fact_check(session, user, chat.id, turn)
     record: core.TurnRecord | None = None
     # Whatever goes wrong turning events into SSE, the stream still ends
     # with an error event rather than being cut off.
@@ -273,8 +381,13 @@ async def run_turn(
             logger.exception("agent turn: event could not be sent")
             record = None
     if record is None:
+        checking.cancel()
         yield _sse("error", _INTERNAL_ERROR)
         return
+
+    kept = await _keep_what_the_check_found(session, user, chat.id, record, checking)
+    if kept is not None:
+        yield _sse("fact.kept", kept)
 
     # Persist assistant message with the tool trace.
     assistant_msg = ChatMessage(

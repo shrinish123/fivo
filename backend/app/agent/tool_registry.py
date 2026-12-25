@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.tools import calls, dated, reads, writes
+from app.agent.tools import calls, dated, facts, reads, writes
 from app.agent.tools.errors import ToolError
 from app.core import local_time
 from app.models.user import User
@@ -54,6 +54,8 @@ class ToolSpec:
     returns_proposal: bool = False
     # Changes something at once, with no draft of its own.
     commits: bool = False
+    # Handed the conversation's id (a note kept for this chat).
+    needs_session: bool = False
     surfaces: frozenset[str] = _CHAT_ONLY
     # On a call, the tool runs only while this setting of the user's is on:
     # (the User field, what to tell them when it's off).
@@ -445,6 +447,36 @@ register(
 )
 
 
+# --- Kept in mind (chat) ----------------------------------------------------
+# Notes, not data: nothing about the user's money changes, so no card.
+
+register(
+    ToolSpec(
+        name="remember",
+        summary=(
+            "Keep something in mind for the rest of this chat, when the user corrects "
+            "something said earlier, sets an amount aside or states a plan or target, or "
+            "gives a rule for your answers ('leave rent out', 'don't count the Amazon "
+            "order'). It shows under KEPT IN MIND in every later turn. Not for logging or "
+            "changing money: that is a draft."
+        ),
+        args_model=facts.RememberArgs,
+        handler=facts.remember,
+        needs_session=True,
+    )
+)
+
+register(
+    ToolSpec(
+        name="forget",
+        summary="Drop a KEPT IN MIND fact the user no longer wants kept.",
+        args_model=facts.ForgetArgs,
+        handler=facts.forget,
+        needs_session=True,
+    )
+)
+
+
 # --- Voice calls only -------------------------------------------------------
 # No card to tap on a call: the agent reads back and saves after a spoken yes.
 
@@ -817,7 +849,7 @@ async def dispatch(
         parsed = spec.for_call(parsed)
 
     context: dict[str, Any] = {"session": session, "user_id": user_id}
-    if spec.returns_proposal or spec.needs_call:
+    if spec.returns_proposal or spec.needs_call or spec.needs_session:
         if session_id is None:
             return {
                 "ok": False,

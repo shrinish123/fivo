@@ -61,6 +61,27 @@ async def list_agent_messages(
     return AgentMessageListResponse(session_id=session_id, messages=messages)
 
 
+@router.get("/sessions/{session_id}/facts")
+async def list_agent_facts(
+    session_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict[str, object]]:
+    """What the agent keeps in mind in this chat: its own notes and the
+    ones the user wants in every chat."""
+    return await agent_service.list_facts(session, user.id, session_id)
+
+
+@router.delete("/facts/{fact_id}", status_code=204)
+async def delete_agent_fact(
+    fact_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    await agent_service.forget_fact(session, user.id, fact_id)
+    await session.commit()
+
+
 @router.post("/messages")
 async def stream_agent_turn(
     data: AgentTurnRequest,

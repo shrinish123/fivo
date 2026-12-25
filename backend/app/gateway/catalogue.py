@@ -162,6 +162,16 @@ ROUTES = {
             time_budget_s=4,
             max_attempts=2,
         ),
+        # The chat's fact check (app/agent/fact_check.py): one short JSON
+        # answer per message, run beside the turn. Haiku first: a missed or
+        # made-up note shows in every later turn.
+        Route(
+            "chat.facts",
+            JSON,
+            (RouteEntry("anthropic/haiku-5-5"), RouteEntry("gemini/flash-lite")),
+            time_budget_s=10,
+            max_attempts=2,
+        ),
         # Voice-note intent and insights. Eval 7 Dec (5 intents + insights,
         # the app's own prompts): all five pass.
         Route(

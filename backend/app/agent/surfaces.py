@@ -18,9 +18,17 @@ from app.agent.system_prompt import UserContext, agent_prompt, filing_block
 from app.core import local_time
 from app.guardrails import write_safety
 from app.models.agent_proposal import AgentProposal
-from app.services import analytics_service, category_service, merchant_category_service
+from app.services import (
+    analytics_service,
+    category_service,
+    fact_service,
+    merchant_category_service,
+)
 
 logger = logging.getLogger(__name__)
+
+
+KEEP_TOOLS = ("remember", "forget")
 
 
 async def _chat_prompt(db: AsyncSession, turn: Turn) -> str:
@@ -33,11 +41,16 @@ async def _chat_prompt(db: AsyncSession, turn: Turn) -> str:
         preferred_currency=turn.user.preferred_currency,
         today=local_time.local_now(turn.user).date(),
     )
+    tz = local_time.user_tz(turn.user)
+    kept = fact_service.prompt_block(
+        await fact_service.active(db, turn.user.id, turn.session_id), tz
+    )
     return agent_prompt(
         ctx,
         await _month_snapshot(db, turn.user.id, ctx.today),
         await _filing(db, turn.user.id),
         await _drafts_so_far(db, turn.session_id),
+        kept,
     )
 
 
@@ -45,7 +58,8 @@ def _chat_tools(turn: Turn) -> list[str]:
     """The most-used tools, and the groups this message or the conversation
     so far points at; ``search_tools`` finds any other tool mid-turn."""
     earlier = history.texts(turn.history[:-1])
-    return tool_routing.select_tools(turn.text, earlier)
+    # Anything the user says may be a correction or a plan to keep.
+    return [*tool_routing.select_tools(turn.text, earlier), *KEEP_TOOLS]
 
 
 CHAT = Surface(

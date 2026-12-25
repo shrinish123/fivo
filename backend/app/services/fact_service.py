@@ -1,0 +1,133 @@
+"""What the user told the chat agent to keep in mind (app/models/chat_fact.py).
+
+A fact belongs to one chat, or to every chat when the user said so. The
+active ones go into each prompt in the user's words, newest last; a
+correction replaces the fact it corrects, which stays in the table but
+drops out of the prompt.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from datetime import tzinfo
+
+from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.chat_fact import ChatFact
+
+KINDS = ("correction", "plan", "rule")
+# Facts in one prompt; past this the oldest give way (a user with this many
+# standing notes in one chat is rare).
+MAX_IN_PROMPT = 30
+# Length of the id shown to the model ("f3a9c1d2"): enough to be unique
+# among one user's facts, short enough to copy.
+SHORT_ID = 8
+
+
+def short_id(fact: ChatFact) -> str:
+    return fact.id.hex[:SHORT_ID]
+
+
+async def active(
+    db: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID | None
+) -> list[ChatFact]:
+    """The facts in force for this chat, oldest first: its own and the
+    user's facts for every chat."""
+    scope: ColumnElement[bool] = ChatFact.session_id.is_(None)
+    if session_id is not None:
+        scope = or_(scope, ChatFact.session_id == session_id)
+    rows = (
+        (
+            await db.execute(
+                select(ChatFact)
+                .where(ChatFact.user_id == user_id, ChatFact.active.is_(True), scope)
+                .order_by(ChatFact.created_at.desc())
+                .limit(MAX_IN_PROMPT)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return list(reversed(rows))
+
+
+async def find(db: AsyncSession, user_id: uuid.UUID, ref: str) -> ChatFact | None:
+    """An active fact of the user's, by its full id or the short one the
+    prompt shows."""
+    ref = ref.strip().lower().removeprefix("f:").strip("[] ")
+    if not ref:
+        return None
+    try:
+        return await _owned(db, user_id, uuid.UUID(ref))
+    except ValueError:
+        pass
+    if len(ref) < 4 or not all(c in "0123456789abcdef" for c in ref):
+        return None
+    rows = (
+        (
+            await db.execute(
+                select(ChatFact).where(ChatFact.user_id == user_id, ChatFact.active.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    matches = [f for f in rows if f.id.hex.startswith(ref)]
+    return matches[0] if len(matches) == 1 else None
+
+
+async def _owned(db: AsyncSession, user_id: uuid.UUID, fact_id: uuid.UUID) -> ChatFact | None:
+    fact = await db.get(ChatFact, fact_id)
+    return fact if fact is not None and fact.user_id == user_id and fact.active else None
+
+
+async def add(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID | None,
+    *,
+    kind: str,
+    text: str,
+    source: str,
+    every_chat: bool = False,
+    replaces: ChatFact | None = None,
+) -> ChatFact:
+    """Keep ``text``. A fact it replaces stops being in force."""
+    if kind not in KINDS:
+        kind = "plan"
+    fact = ChatFact(
+        user_id=user_id,
+        session_id=None if every_chat else session_id,
+        kind=kind,
+        text=" ".join(text.split())[:300],
+        source=source,
+        replaces_id=replaces.id if replaces is not None else None,
+    )
+    if replaces is not None:
+        replaces.active = False
+    db.add(fact)
+    await db.flush()
+    return fact
+
+
+async def drop(db: AsyncSession, fact: ChatFact) -> None:
+    fact.active = False
+    await db.flush()
+
+
+def prompt_block(facts: Sequence[ChatFact], tz: tzinfo) -> str:
+    """The facts as the model reads them, or "" when there are none."""
+    if not facts:
+        return ""
+    lines = []
+    for f in facts:
+        day = f.created_at.astimezone(tz).strftime("%-d %b")
+        where = "every chat" if f.session_id is None else "this chat"
+        lines.append(f"- [{short_id(f)}] {day}, {where}, {f.kind}: {f.text}")
+    return (
+        "KEPT IN MIND (what the user asked you to remember, oldest first; these hold over "
+        "anything earlier in the chat that disagrees. Change one with remember and its id "
+        "in replaces; drop one with forget.)\n" + "\n".join(lines)
+    )

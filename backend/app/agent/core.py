@@ -262,6 +262,8 @@ _STEP_LABELS = {
     "list_accounts": "Checking accounts",
     "list_insights": "Reading insights",
     "prepare_export": "Preparing the export",
+    "remember": "Keeping that in mind",
+    "forget": "Dropping that note",
 }
 
 
