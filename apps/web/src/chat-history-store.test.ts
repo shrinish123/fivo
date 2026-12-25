@@ -17,7 +17,12 @@ vi.mock("@fivo/api", async () => ({
   cancelAgentProposal: vi.fn(),
 }));
 
-import { listAgentMessages, listAgentSessions, renameAgentSession } from "@fivo/api";
+import {
+  listAgentMessages,
+  listAgentSessions,
+  renameAgentSession,
+  streamAgentTurn,
+} from "@fivo/api";
 import { useAgentStore } from "@fivo/store";
 
 const mockedMessages = vi.mocked(listAgentMessages);
@@ -128,6 +133,37 @@ describe("chat list in the store", () => {
     const failing = useAgentStore.getState().loadSession(A, { force: true });
     useAgentStore.getState().newSession();
     await expect(failing).resolves.toBeUndefined();
+  });
+
+  it("a list asked for after a rename was saved shows the server's title", async () => {
+    useAgentStore.setState({ sessions: [chat(A, "2026-12-25T10:00:00Z")] });
+    vi.mocked(renameAgentSession).mockResolvedValueOnce({
+      ...chat(A, "2026-12-25T10:00:00Z"),
+      title: "Goa",
+    });
+    await useAgentStore.getState().renameSession(A, "Goa");
+    // Another tab renamed it since.
+    mockedSessions.mockResolvedValueOnce([{ ...chat(A, "2026-12-25T10:00:00Z"), title: "Beach" }]);
+    await useAgentStore.getState().loadSessions("");
+    expect(useAgentStore.getState().sessions[0].title).toBe("Beach");
+  });
+
+  it("refuses a second rename of a chat while one is saving", async () => {
+    useAgentStore.setState({ sessions: [chat(A, "2026-12-25T10:00:00Z")] });
+    vi.mocked(renameAgentSession).mockImplementationOnce(() => new Promise(() => undefined));
+    void useAgentStore.getState().renameSession(A, "Goa");
+    await expect(useAgentStore.getState().renameSession(A, "Beach")).rejects.toThrow();
+  });
+
+  it("a turn started while a linked chat loads wins even if that load fails", async () => {
+    let fail: (e: Error) => void = () => undefined;
+    mockedMessages.mockImplementationOnce(() => new Promise((_r, j) => (fail = j)));
+    const loading = useAgentStore.getState().loadSession(A, { force: true });
+    vi.mocked(streamAgentTurn).mockImplementationOnce(async () => undefined);
+    await useAgentStore.getState().startTurn("hi");
+    useAgentStore.setState({ currentTurn: null }); // the turn has finished
+    fail(new Error("502"));
+    await expect(loading).resolves.toBeUndefined();
   });
 
   it("a rename keeps the older pages shown", async () => {

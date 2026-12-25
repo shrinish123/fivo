@@ -188,14 +188,19 @@ function ChatRow({
     };
   }, [mode]);
 
+  const [saving, setSaving] = useState(false);
   const save = async () => {
     const next = title.trim();
+    if (saving) return;
     if (!next || next === chat.title) return setMode("view");
+    setSaving(true);
     try {
       await renameSession(chat.id, next);
       setMode("view");
     } catch {
       setError("Couldn't rename the chat. Try again.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -227,8 +232,8 @@ function ChatRow({
             onChange={(e) => setTitle(e.target.value)}
             className="ui-input min-w-0 flex-1"
           />
-          <button type="submit" className="ui-btn ui-btn-primary ui-btn-sm">
-            Save
+          <button type="submit" disabled={saving} className="ui-btn ui-btn-primary ui-btn-sm">
+            {saving ? "Saving…" : "Save"}
           </button>
         </form>
         {error && <p className="mt-1 text-[12px] text-error">{error}</p>}
