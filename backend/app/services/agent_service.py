@@ -205,16 +205,25 @@ async def _user_lines(session: AsyncSession, user: User, session_id: uuid.UUID) 
 # How long the end of a turn waits for the fact check, which started with
 # the turn and has nearly always answered by then.
 FACT_CHECK_WAIT_S = 3.0
+# Longer than this, a message that opens like small talk ("no, ...",
+# "actually ...") may be a correction, and is checked.
+SMALL_TALK_WORDS = 3
 _KEEP_TOOLS = frozenset({"remember", "forget"})
 
 
 async def _start_fact_check(
     session: AsyncSession, user: User, session_id: uuid.UUID, turn: core.Turn
 ) -> asyncio.Task[fact_check.Found | None]:
-    """The fact check on this turn's message, running. Greetings, thanks
-    and the like hold nothing to keep, and skip the model call."""
+    """The fact check on this turn's message, running. A short greeting or
+    thanks holds nothing to keep, and a message the rules refuse must never
+    become a standing note: both skip the model call. ("No, the BigBasket
+    one wasn't food" starts like small talk, so only short ones skip.)"""
     verdict = rules.check(turn.text)
-    if verdict is not None and verdict.rule in ("small_talk", "empty"):
+    if verdict is not None and (
+        verdict.label != "in_scope"
+        or verdict.rule == "empty"
+        or (verdict.rule == "small_talk" and len(turn.text.split()) <= SMALL_TALK_WORDS)
+    ):
         return asyncio.create_task(_nothing())
     facts = await fact_service.active(session, user.id, session_id)
     return asyncio.create_task(
@@ -223,7 +232,7 @@ async def _start_fact_check(
             turn.text,
             facts,
             user_id=str(user.id),
-            turn_id=str(session_id),
+            turn_id=uuid.uuid4().hex,
         )
     )
 
@@ -251,21 +260,31 @@ async def _keep_what_the_check_found(
     checking: asyncio.Task[fact_check.Found | None],
 ) -> dict[str, Any] | None:
     """Save the fact check's note, unless the agent kept or dropped a note
-    itself this turn (it saw the whole turn; the check saw one message)."""
-    if any(u.get("name") in _KEEP_TOOLS for u in record.tool_uses):
+    itself this turn (it saw the whole turn; the check saw one message), or
+    the guards answered the turn themselves (a refused message is never
+    kept)."""
+    if record.guard_action != "release" or any(
+        u.get("name") in _KEEP_TOOLS for u in record.tool_uses
+    ):
+        checking.cancel()
+        return None
+    # asyncio.wait, not wait_for: a cancel from outside (the client left)
+    # still ends the turn; only the check's own slowness is let go.
+    done, _ = await asyncio.wait({checking}, timeout=FACT_CHECK_WAIT_S)
+    if not done:
         checking.cancel()
         return None
     try:
-        found = await asyncio.wait_for(checking, timeout=FACT_CHECK_WAIT_S)
-    except (TimeoutError, asyncio.CancelledError):
-        return None
+        found = checking.result()
     except Exception:  # noqa: BLE001 — a missed note never fails the turn
         logger.warning("fact check failed", exc_info=True)
         return None
     if found is None:
         return None
     replaces = (
-        await fact_service.find(session, user.id, found.replaces) if found.replaces else None
+        await fact_service.find(session, user.id, found.replaces, session_id)
+        if found.replaces
+        else None
     )
     fact = await fact_service.add(
         session,
@@ -284,7 +303,9 @@ async def list_facts(
     session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
 ) -> list[dict[str, Any]]:
     await _get_agent_session(session, user_id, session_id)
-    return [fact_view(f) for f in await fact_service.active(session, user_id, session_id)]
+    # All of them: the prompt holds the newest 30, the list shows every one.
+    facts = await fact_service.active(session, user_id, session_id, limit=500)
+    return [fact_view(f) for f in facts]
 
 
 async def forget_fact(session: AsyncSession, user_id: uuid.UUID, fact_id: uuid.UUID) -> None:
@@ -353,61 +374,66 @@ async def run_turn(
     )
     # Started now, beside the turn, so it adds no wait; read at the end.
     checking = await _start_fact_check(session, user, chat.id, turn)
-    record: core.TurnRecord | None = None
-    # Whatever goes wrong turning events into SSE, the stream still ends
-    # with an error event rather than being cut off.
-    async with aclosing(core.run_turn(session, surfaces.CHAT, turn)) as events:
-        try:
-            async for event in events:
-                match event:
-                    case core.TextDelta(delta=delta):
-                        yield _sse("text.delta", {"delta": delta})
-                    case core.ToolStart():
-                        yield _sse("tool.start", _fields(event))
-                    case core.ToolResult():
-                        yield _sse("tool.result", _fields(event))
-                    case core.ProposalMade():
-                        data = _fields(event)
-                        yield _sse("card.proposal", data)
-                        # The Workspace pane on web mirrors the active
-                        # proposal under its own event.
-                        yield _sse("workspace.update", data)
-                    case core.TurnError():
-                        yield _sse("error", _fields(event))
-                        return
-                    case core.TurnDone(record=done):
-                        record = done
-        except Exception:  # noqa: BLE001 — never cut the stream off without a word
-            logger.exception("agent turn: event could not be sent")
-            record = None
-    if record is None:
-        checking.cancel()
-        yield _sse("error", _INTERNAL_ERROR)
-        return
+    try:
+        record: core.TurnRecord | None = None
+        # Whatever goes wrong turning events into SSE, the stream still ends
+        # with an error event rather than being cut off.
+        async with aclosing(core.run_turn(session, surfaces.CHAT, turn)) as events:
+            try:
+                async for event in events:
+                    match event:
+                        case core.TextDelta(delta=delta):
+                            yield _sse("text.delta", {"delta": delta})
+                        case core.ToolStart():
+                            yield _sse("tool.start", _fields(event))
+                        case core.ToolResult():
+                            yield _sse("tool.result", _fields(event))
+                        case core.ProposalMade():
+                            data = _fields(event)
+                            yield _sse("card.proposal", data)
+                            # The Workspace pane on web mirrors the active
+                            # proposal under its own event.
+                            yield _sse("workspace.update", data)
+                        case core.TurnError():
+                            yield _sse("error", _fields(event))
+                            return
+                        case core.TurnDone(record=done):
+                            record = done
+            except Exception:  # noqa: BLE001 — never cut the stream off without a word
+                logger.exception("agent turn: event could not be sent")
+                record = None
+        if record is None:
+            yield _sse("error", _INTERNAL_ERROR)
+            return
 
-    kept = await _keep_what_the_check_found(session, user, chat.id, record, checking)
-    if kept is not None:
-        yield _sse("fact.kept", kept)
+        kept = await _keep_what_the_check_found(session, user, chat.id, record, checking)
+        if kept is not None:
+            yield _sse("fact.kept", kept)
 
-    # Persist assistant message with the tool trace.
-    assistant_msg = ChatMessage(
-        id=assistant_msg_id,
-        session_id=chat.id,
-        role="assistant",
-        content=record.text,
-        tool_uses=record.tool_uses or None,
-        tool_results=record.tool_results or None,
-    )
-    session.add(assistant_msg)
-    await session.flush()
+        # Persist assistant message with the tool trace.
+        assistant_msg = ChatMessage(
+            id=assistant_msg_id,
+            session_id=chat.id,
+            role="assistant",
+            content=record.text,
+            tool_uses=record.tool_uses or None,
+            tool_results=record.tool_results or None,
+        )
+        session.add(assistant_msg)
+        await session.flush()
 
-    # Back-fill message_id on every proposal created mid-turn.
-    for proposal_id in record.proposal_ids:
-        await _attach_message_to_proposal(session, uuid.UUID(proposal_id), assistant_msg_id)
+        # Back-fill message_id on every proposal created mid-turn.
+        for proposal_id in record.proposal_ids:
+            await _attach_message_to_proposal(session, uuid.UUID(proposal_id), assistant_msg_id)
 
-    await session.commit()
+        await session.commit()
 
-    yield _sse("done", {"message_id": str(assistant_msg_id)})
+        yield _sse("done", {"message_id": str(assistant_msg_id)})
+    finally:
+        # An error, a scripted reply or a client that left: the check
+        # never outlives the turn.
+        if not checking.done():
+            checking.cancel()
 
 
 async def _attach_message_to_proposal(

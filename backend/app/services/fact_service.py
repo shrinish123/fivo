@@ -31,7 +31,10 @@ def short_id(fact: ChatFact) -> str:
 
 
 async def active(
-    db: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID | None
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID | None,
+    limit: int = MAX_IN_PROMPT,
 ) -> list[ChatFact]:
     """The facts in force for this chat, oldest first: its own and the
     user's facts for every chat."""
@@ -43,8 +46,8 @@ async def active(
             await db.execute(
                 select(ChatFact)
                 .where(ChatFact.user_id == user_id, ChatFact.active.is_(True), scope)
-                .order_by(ChatFact.created_at.desc())
-                .limit(MAX_IN_PROMPT)
+                .order_by(ChatFact.created_at.desc(), ChatFact.id.desc())
+                .limit(limit)
             )
         )
         .scalars()
@@ -53,16 +56,21 @@ async def active(
     return list(reversed(rows))
 
 
-async def find(db: AsyncSession, user_id: uuid.UUID, ref: str) -> ChatFact | None:
+async def find(
+    db: AsyncSession, user_id: uuid.UUID, ref: str, session_id: uuid.UUID | None = None
+) -> ChatFact | None:
     """An active fact of the user's, by its full id or the short one the
-    prompt shows."""
+    prompt shows. With ``session_id``, only one in force in that chat: its
+    own or one for every chat."""
     ref = ref.strip().lower().removeprefix("f:").strip("[] ")
     if not ref:
         return None
     try:
-        return await _owned(db, user_id, uuid.UUID(ref))
+        fact = await _owned(db, user_id, uuid.UUID(ref))
     except ValueError:
         pass
+    else:
+        return fact if fact is not None and _in_chat(fact, session_id) else None
     if len(ref) < 4 or not all(c in "0123456789abcdef" for c in ref):
         return None
     rows = (
@@ -74,8 +82,12 @@ async def find(db: AsyncSession, user_id: uuid.UUID, ref: str) -> ChatFact | Non
         .scalars()
         .all()
     )
-    matches = [f for f in rows if f.id.hex.startswith(ref)]
+    matches = [f for f in rows if f.id.hex.startswith(ref) and _in_chat(f, session_id)]
     return matches[0] if len(matches) == 1 else None
+
+
+def _in_chat(fact: ChatFact, session_id: uuid.UUID | None) -> bool:
+    return session_id is None or fact.session_id is None or fact.session_id == session_id
 
 
 async def _owned(db: AsyncSession, user_id: uuid.UUID, fact_id: uuid.UUID) -> ChatFact | None:
@@ -97,6 +109,8 @@ async def add(
     """Keep ``text``. A fact it replaces stops being in force."""
     if kind not in KINDS:
         kind = "plan"
+    # A correction of a note for every chat is for every chat too.
+    every_chat = every_chat or (replaces is not None and replaces.session_id is None)
     fact = ChatFact(
         user_id=user_id,
         session_id=None if every_chat else session_id,

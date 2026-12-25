@@ -58,7 +58,7 @@ async def remember(
 ) -> dict[str, Any]:
     replaces = None
     if args.replaces:
-        replaces = await fact_service.find(session, user_id, args.replaces)
+        replaces = await fact_service.find(session, user_id, args.replaces, session_id)
         if replaces is None:
             return {
                 "ok": False,
@@ -74,7 +74,7 @@ async def remember(
         every_chat=args.every_chat,
         replaces=replaces,
     )
-    where = "every chat" if args.every_chat else "this chat"
+    where = "every chat" if fact.session_id is None else "this chat"
     return {
         "summary": f"Kept in mind for {where}: {fact.text}",
         "fact_id": fact_service.short_id(fact),
@@ -89,7 +89,7 @@ async def forget(
     user_id: uuid.UUID,
     session_id: uuid.UUID,
 ) -> dict[str, Any]:
-    fact = await fact_service.find(session, user_id, args.fact_id)
+    fact = await fact_service.find(session, user_id, args.fact_id, session_id)
     if fact is None:
         return {"ok": False, "error": f"No kept fact has the id {args.fact_id!r}."}
     await fact_service.drop(session, fact)
