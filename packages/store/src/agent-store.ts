@@ -134,16 +134,27 @@ let listVersion = 0;
 // The search the shown list was loaded with (the box may hold a newer one
 // whose answer hasn't come, or failed): older pages follow this one.
 let shownQuery = "";
-// Renames and deletes saved from this tab, laid over every list answer:
-// one read before the change landed (a refresh after a reply, an older
-// page) can't show the old title or bring a deleted chat back. A written
-// title never replaces one the user set, so these stay true.
-const renamed = new Map<string, string | null>();
+// Renames and deletes made in this tab, laid over list answers: one read
+// before the change landed (a refresh after a reply, an older page) can't
+// show the old title or bring a deleted chat back. A rename's entry holds
+// until a list request made after it was saved answers: that answer has
+// the server's title, which may be a newer one from another tab.
+let listAsk = 0;
+const renamed = new Map<string, { title: string | null; savedAt: number | null }>();
+const renaming = new Set<string>(); // one rename per chat at a time
 const deleted = new Set<string>();
-function withEdits(rows: AgentSessionResponse[]): AgentSessionResponse[] {
+function withEdits(rows: AgentSessionResponse[], ask: number): AgentSessionResponse[] {
   return rows
     .filter((r) => !deleted.has(r.id))
-    .map((r) => (renamed.has(r.id) ? { ...r, title: renamed.get(r.id) ?? null } : r));
+    .map((r) => {
+      const edit = renamed.get(r.id);
+      if (!edit) return r;
+      if (edit.savedAt !== null && ask > edit.savedAt) {
+        renamed.delete(r.id);
+        return r;
+      }
+      return { ...r, title: edit.title };
+    });
 }
 let turnCounter = 0;
 // Notes removed in this tab: filtered out of every notes answer, so one
@@ -235,6 +246,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     listVersion += 1;
     shownQuery = "";
     renamed.clear();
+    renaming.clear();
     deleted.clear();
     set({
       sessionId: null,
@@ -250,6 +262,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   loadSessions: async (query) => {
     const q = (query ?? get().sessionsQuery).trim();
     const request = ++sessionsRequest;
+    const ask = ++listAsk;
     set({ sessionsQuery: q });
     const page = await listAgentSessions({ q: q || undefined, limit: SESSIONS_PAGE });
     // A slower answer to an older request doesn't replace a newer one.
@@ -258,7 +271,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // "Show older chats" brings them back.)
     listVersion += 1;
     shownQuery = q;
-    set({ sessions: withEdits(page), sessionsHasMore: page.length === SESSIONS_PAGE });
+    set({ sessions: withEdits(page, ask), sessionsHasMore: page.length === SESSIONS_PAGE });
   },
 
   loadMoreSessions: async () => {
@@ -267,6 +280,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (!last) return;
     const version = listVersion;
     const q = shownQuery;
+    const ask = ++listAsk;
     const more = await listAgentSessions({
       q: q || undefined,
       before: last.updated_at,
@@ -279,39 +293,36 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     set((s) => ({
       sessions: [
         ...s.sessions,
-        ...withEdits(more).filter((m) => !s.sessions.some((x) => x.id === m.id)),
+        ...withEdits(more, ask).filter((m) => !s.sessions.some((x) => x.id === m.id)),
       ],
       sessionsHasMore: more.length === SESSIONS_PAGE,
     }));
   },
 
   renameSession: async (id, title) => {
+    // A second rename while one is saving waits its turn in the form; the
+    // title to put back on failure is then always one the server has.
+    if (renaming.has(id)) throw new Error("A rename of this chat is still saving.");
+    renaming.add(id);
     const before = get().sessions.find((x) => x.id === id);
-    const hadEdit = renamed.has(id);
     const earlier = renamed.get(id);
-    const show = (t: string | null) => {
-      renamed.set(id, t);
+    const show = (t: string | null) =>
       set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, title: t } : x)) }));
-    };
+    renamed.set(id, { title, savedAt: null });
     show(title);
-    let saved: AgentSessionResponse;
     try {
-      saved = await renameAgentSession(id, title);
+      const saved = await renameAgentSession(id, title);
+      // The title as the server keeps it (spaces collapsed, cut to length).
+      renamed.set(id, { title: saved.title, savedAt: listAsk });
+      show(saved.title);
     } catch (err) {
-      // Put the old title back, unless a newer rename has replaced this one.
-      if (renamed.get(id) === title) {
-        if (hadEdit) renamed.set(id, earlier ?? null);
-        else renamed.delete(id);
-        if (before) {
-          set((s) => ({
-            sessions: s.sessions.map((x) => (x.id === id ? { ...x, title: before.title } : x)),
-          }));
-        }
-      }
+      if (earlier) renamed.set(id, earlier);
+      else renamed.delete(id);
+      if (before) show(before.title);
       throw err;
+    } finally {
+      renaming.delete(id);
     }
-    // The title as the server keeps it (spaces collapsed, cut to length).
-    if (renamed.get(id) === title) show(saved.title);
   },
 
   deleteSession: async (id) => {
@@ -414,6 +425,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   startTurn: async (text) => {
     const trimmed = text.trim();
     if (!trimmed) return;
+    // A chat still loading (a ?chat= link) gives way to the turn, whether
+    // that load later succeeds or fails.
+    sessionLoad += 1;
     // Optimistic user message — assigned a temp id; the assistant
     // message_id arrives in the first SSE event.
     const userMsg: AgentMessage = {
