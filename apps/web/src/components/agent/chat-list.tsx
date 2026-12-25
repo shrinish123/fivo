@@ -164,7 +164,11 @@ function ChatRow({
   // The menu closes on Escape or a click anywhere else.
   useEffect(() => {
     if (mode !== "menu") return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setModeRaw("view");
+    // Escape inside the menu is handled on the menu itself (so a sheet
+    // around it stays open); this catches it with focus elsewhere.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !menuRef.current?.contains(e.target as Node)) setModeRaw("view");
+    };
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (!menuRef.current?.contains(t) && !triggerRef.current?.contains(t)) setModeRaw("view");
@@ -207,7 +211,11 @@ function ChatRow({
             value={title}
             maxLength={200}
             onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setMode("view")}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.stopPropagation(); // the sheet stays open
+              setMode("view");
+            }}
             className="ui-input min-w-0 flex-1"
           />
           <button type="submit" className="ui-btn ui-btn-primary ui-btn-sm">
@@ -223,7 +231,11 @@ function ChatRow({
     return (
       <li
         className="rounded-lg bg-surface-container px-3 py-2.5"
-        onKeyDown={(e) => e.key === "Escape" && setMode("view")}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.stopPropagation(); // the sheet stays open
+          setMode("view");
+        }}
       >
         <p className="text-[13px] text-on-surface">Delete “{chat.title || "Untitled chat"}”?</p>
         <p className="ui-meta mt-0.5 text-[12px]">
@@ -295,7 +307,15 @@ function ChatRow({
         </span>
       </button>
       {mode === "menu" && (
-        <div ref={menuRef} className="ui-panel absolute right-1 top-10 z-20 w-36 py-1">
+        <div
+          ref={menuRef}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation(); // the sheet stays open
+            setMode("view");
+          }}
+          className="ui-panel absolute right-1 top-10 z-20 w-36 py-1"
+        >
           <button
             type="button"
             onClick={() => {
