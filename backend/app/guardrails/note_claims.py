@@ -43,8 +43,7 @@ async def claims_more(
     reply: str, notes: Sequence[str], *, user_id: str, turn_id: str
 ) -> bool | None:
     """True when the reply claims a change beyond the notes; None when the
-    check can't answer (the caller falls back to the plain write check, so
-    a slow model never turns a true note reply into "nothing saved")."""
+    check can't answer (the caller lets the reply stand)."""
     req = gateway.Request(
         route=ROUTE,
         messages=[
