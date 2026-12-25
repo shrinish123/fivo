@@ -98,11 +98,14 @@ interface AgentState {
   newSession: () => void;
   // Forget everything (sign-out, or another user signing in).
   reset: () => void;
-  loadSessions: (query?: string) => Promise<void>;
+  // keepOlder: a refresh that keeps the older pages already loaded.
+  loadSessions: (query?: string, opts?: { keepOlder?: boolean }) => Promise<void>;
   loadMoreSessions: () => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
-  loadSession: (id: string) => Promise<void>;
+  // force: the user picked this chat, so a turn in flight (or one that
+  // failed) gives way. Without it a turn that started meanwhile wins.
+  loadSession: (id: string, opts?: { force?: boolean }) => Promise<void>;
   startTurn: (text: string) => Promise<void>;
   confirmProposal: (
     proposalId: string,
@@ -122,6 +125,10 @@ let activeStream: AbortController | null = null;
 // its written title is read.
 const SESSIONS_PAGE = 30;
 const TITLE_WAIT_MS = 4000;
+// The newest list request and chat load: an older answer that lands
+// later is dropped.
+let sessionsRequest = 0;
+let sessionLoad = 0;
 let turnCounter = 0;
 // Bumped by every local change to the notes, so a list read before it
 // (the reload after a reply) can't bring a removed note back.
@@ -203,28 +210,52 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   reset: () => {
     stopActiveStream();
-    set({ sessionId: null, sessions: [], messages: [], currentTurn: null, facts: [] });
+    set({
+      sessionId: null,
+      sessions: [],
+      messages: [],
+      currentTurn: null,
+      facts: [],
+      sessionsQuery: "",
+      sessionsHasMore: false,
+    });
   },
 
-  loadSessions: async (query) => {
+  loadSessions: async (query, opts) => {
     const q = (query ?? get().sessionsQuery).trim();
+    const request = ++sessionsRequest;
     set({ sessionsQuery: q });
-    const sessions = await listAgentSessions({ q: q || undefined, limit: SESSIONS_PAGE });
-    // A slower answer to an older search doesn't replace a newer one.
-    if (get().sessionsQuery !== q) return;
-    set({ sessions, sessionsHasMore: sessions.length === SESSIONS_PAGE });
+    const page = await listAgentSessions({ q: q || undefined, limit: SESSIONS_PAGE });
+    // A slower answer to an older request doesn't replace a newer one.
+    if (request !== sessionsRequest) return;
+    if (!opts?.keepOlder || page.length < SESSIONS_PAGE) {
+      set({ sessions: page, sessionsHasMore: page.length === SESSIONS_PAGE });
+      return;
+    }
+    // Keep the older pages already loaded, below the fresh first page.
+    const last = page[page.length - 1];
+    set((s) => ({
+      sessions: [
+        ...page,
+        ...s.sessions.filter(
+          (x) => !page.some((p) => p.id === x.id) && x.updated_at < last.updated_at,
+        ),
+      ],
+    }));
   },
 
   loadMoreSessions: async () => {
     const { sessions, sessionsQuery: q } = get();
     const last = sessions.at(-1);
     if (!last) return;
+    const request = ++sessionsRequest;
     const more = await listAgentSessions({
       q: q || undefined,
       before: last.updated_at,
+      beforeId: last.id,
       limit: SESSIONS_PAGE,
     });
-    if (get().sessionsQuery !== q) return;
+    if (request !== sessionsRequest) return;
     set((s) => ({
       sessions: [...s.sessions, ...more.filter((m) => !s.sessions.some((x) => x.id === m.id))],
       sessionsHasMore: more.length === SESSIONS_PAGE,
@@ -252,11 +283,18 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (get().sessionId === id) get().newSession();
   },
 
-  loadSession: async (id) => {
+  loadSession: async (id, opts) => {
+    const load = ++sessionLoad;
+    if (opts?.force) {
+      stopActiveStream();
+      set({ currentTurn: null });
+    }
     const [res, facts] = await Promise.all([
       listAgentMessages(id),
       listAgentFacts(id).catch(() => [] as AgentFact[]),
     ]);
+    // The last chat picked wins over an earlier one that loaded slower.
+    if (load !== sessionLoad) return;
     // A turn that started while this was loading (a voice note handed to
     // the agent) wins: don't replace it with the older conversation.
     if (get().currentTurn) return;
@@ -534,10 +572,12 @@ function handleEvent(
       // The chat moves to the top of the list. A new one gets its written
       // title a moment after its first reply, so read the list once more.
       const isNew = !!sessionId && !get().sessions.some((x) => x.id === sessionId);
-      void get().loadSessions().catch(() => undefined);
-      if (isNew) {
-        setTimeout(() => void get().loadSessions().catch(() => undefined), TITLE_WAIT_MS);
-      }
+      const refresh = () =>
+        void get()
+          .loadSessions(undefined, { keepOlder: true })
+          .catch(() => undefined);
+      refresh();
+      if (isNew) setTimeout(refresh, TITLE_WAIT_MS);
       if (sessionId) {
         const version = factsVersion;
         void listAgentFacts(sessionId)

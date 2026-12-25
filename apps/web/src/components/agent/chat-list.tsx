@@ -24,13 +24,19 @@ export function ChatHistory({ onPicked }: { onPicked?: () => void }) {
 
   const [search, setSearch] = useState(query);
   const [loadingMore, setLoadingMore] = useState(false);
+  // What this box last searched for: only its own new text starts a search.
+  const searched = useRef(query);
 
   // Search as the user types, once they pause.
   useEffect(() => {
-    if (search.trim() === query) return;
-    const t = setTimeout(() => void loadSessions(search).catch(() => undefined), SEARCH_WAIT_MS);
+    const q = search.trim();
+    if (q === searched.current) return;
+    const t = setTimeout(() => {
+      searched.current = q;
+      void loadSessions(q).catch(() => undefined);
+    }, SEARCH_WAIT_MS);
     return () => clearTimeout(t);
-  }, [search, query, loadSessions]);
+  }, [search, loadSessions]);
 
   const groups = groupByDay(sessions);
 
@@ -85,7 +91,10 @@ export function ChatHistory({ onPicked }: { onPicked?: () => void }) {
                     chat={s}
                     active={s.id === sessionId}
                     onOpen={() => {
-                      void loadSession(s.id);
+                      // Gone since the list was read (another tab): read it again.
+                      loadSession(s.id, { force: true }).catch(
+                        () => void loadSessions().catch(() => undefined),
+                      );
                       onPicked?.();
                     }}
                   />
@@ -123,13 +132,49 @@ function ChatRow({
 }) {
   const renameSession = useAgentStore((s) => s.renameSession);
   const deleteSession = useAgentStore((s) => s.deleteSession);
-  const [mode, setMode] = useState<"view" | "menu" | "rename" | "delete">("view");
+  const [mode, setModeRaw] = useState<"view" | "menu" | "rename" | "delete">("view");
   const [title, setTitle] = useState(chat.title ?? "");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const keepRef = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef(false);
+
+  // Each mode starts clean; leaving one puts focus back on the row's button.
+  const setMode = (next: typeof mode) => {
+    setError(null);
+    setModeRaw(next);
+  };
 
   useEffect(() => {
-    if (mode === "rename") inputRef.current?.select();
+    if (mode === "rename") {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    } else if (mode === "delete") {
+      keepRef.current?.focus();
+    } else if (mode === "menu") {
+      menuRef.current?.querySelector("button")?.focus();
+    } else if (wasOpen.current) {
+      triggerRef.current?.focus();
+    }
+    wasOpen.current = mode !== "view";
+  }, [mode]);
+
+  // The menu closes on Escape or a click anywhere else.
+  useEffect(() => {
+    if (mode !== "menu") return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setModeRaw("view");
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!menuRef.current?.contains(t) && !triggerRef.current?.contains(t)) setModeRaw("view");
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
   }, [mode]);
 
   const save = async () => {
@@ -176,10 +221,14 @@ function ChatRow({
 
   if (mode === "delete") {
     return (
-      <li className="rounded-lg bg-surface-container px-3 py-2.5">
+      <li
+        className="rounded-lg bg-surface-container px-3 py-2.5"
+        onKeyDown={(e) => e.key === "Escape" && setMode("view")}
+      >
         <p className="text-[13px] text-on-surface">Delete “{chat.title || "Untitled chat"}”?</p>
         <p className="ui-meta mt-0.5 text-[12px]">
-          Its messages, drafts and notes go. Anything already saved from it stays.
+          Its messages, drafts, notes and recent actions go. Transactions and budgets already
+          saved from it stay.
         </p>
         <div className="mt-2 flex gap-2">
           <button
@@ -191,7 +240,12 @@ function ChatRow({
           >
             Delete chat
           </button>
-          <button type="button" onClick={() => setMode("view")} className="ui-btn ui-btn-ghost ui-btn-sm">
+          <button
+            ref={keepRef}
+            type="button"
+            onClick={() => setMode("view")}
+            className="ui-btn ui-btn-ghost ui-btn-sm"
+          >
             Keep it
           </button>
         </div>
@@ -225,13 +279,15 @@ function ChatRow({
         <p className="ui-meta ui-num text-[11.5px]">{meta.join(" · ")}</p>
       </button>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setMode(mode === "menu" ? "view" : "menu")}
         aria-label={`More for ${chat.title || "this chat"}`}
-        aria-haspopup="menu"
         aria-expanded={mode === "menu"}
         className={`ui-btn ui-btn-ghost absolute right-1 top-2 w-7 px-0 ${
-          mode === "menu" ? "" : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+          mode === "menu" || active
+            ? ""
+            : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         }`}
       >
         <span className="material-symbols-outlined text-[18px]" aria-hidden>
@@ -239,10 +295,9 @@ function ChatRow({
         </span>
       </button>
       {mode === "menu" && (
-        <div role="menu" className="ui-panel absolute right-1 top-10 z-20 w-36 py-1">
+        <div ref={menuRef} className="ui-panel absolute right-1 top-10 z-20 w-36 py-1">
           <button
             type="button"
-            role="menuitem"
             onClick={() => {
               setTitle(chat.title ?? "");
               setMode("rename");
@@ -256,7 +311,6 @@ function ChatRow({
           </button>
           <button
             type="button"
-            role="menuitem"
             onClick={() => setMode("delete")}
             className="ui-row-hover flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-error"
           >

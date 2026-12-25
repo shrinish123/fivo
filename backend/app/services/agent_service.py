@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import core, fact_check, history, surfaces, titles, tool_registry
@@ -126,13 +126,29 @@ def _in_drafting_order(
     return sorted(drafts, key=lambda d: made.index(str(d.id)) if str(d.id) in made else len(made))
 
 
+async def _replies_in(session: AsyncSession, session_id: uuid.UUID) -> int:
+    return int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(ChatMessage)
+                .where(ChatMessage.session_id == session_id, ChatMessage.role == "assistant")
+            )
+        ).scalar_one()
+    )
+
+
 async def _get_agent_session(
     session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
 ) -> ChatSession:
+    from app.models.voice_call import VoiceCall
+
     result = await session.execute(
         select(ChatSession).where(
             ChatSession.id == session_id,
             ChatSession.user_id == user_id,
+            # A call's chat belongs to Calls: not opened or continued here.
+            ~exists().where(VoiceCall.user_id == user_id, VoiceCall.session_id == ChatSession.id),
         )
     )
     chat = result.scalar_one_or_none()
@@ -426,11 +442,14 @@ async def run_turn(
 
         await session.commit()
 
-        if not chat.title_set_by_user and not any(
-            m.get("role") == "assistant" for m in turn.history
+        if (
+            record.guard_action == "release"
+            and not chat.title_set_by_user
+            and await _replies_in(session, chat.id) == 1
         ):
-            # The chat's first reply: a short title replaces the cut first
-            # message, written in the background (D5.6).
+            # The chat's first reply, from the model (a refused message is
+            # never sent off for a title): a short title replaces the cut
+            # first message, written in the background (D5.6).
             titles.start(chat.id, user.id, user_text.strip(), record.text)
 
         yield _sse("done", {"message_id": str(assistant_msg_id)})
