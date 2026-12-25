@@ -14,6 +14,12 @@ export const agentSessionResponse = z.object({
   title: z.string().nullable(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
+  // The chat list (D5): last reply, drafts waiting, notes kept, and for a
+  // search, the line that matched.
+  preview: z.string().nullable().optional(),
+  drafts_waiting: z.number().int().optional(),
+  notes: z.number().int().optional(),
+  match: z.string().nullable().optional(),
 });
 export type AgentSessionResponse = z.infer<typeof agentSessionResponse>;
 
