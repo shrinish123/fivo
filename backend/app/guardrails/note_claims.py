@@ -56,7 +56,8 @@ async def claims_more(
             },
         ],
         json_mode=True,
-        max_output_tokens=20,
+        # Room for the Gemini fallback's thinking, which counts against it.
+        max_output_tokens=300,
         temperature=0,
         user_id=user_id,
         surface="chat",
