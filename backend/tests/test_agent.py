@@ -2991,7 +2991,9 @@ async def test_sessions_can_be_created_and_listed_newest_first(auth_client) -> N
     listed = await client.get("/api/v1/agent/sessions")
     assert listed.status_code == 200, listed.text
     assert [s["id"] for s in listed.json()] == [second.json()["id"], first.json()["id"]]
-    assert set(listed.json()[0]) == {"id", "title", "created_at", "updated_at"}
+    assert set(listed.json()[0]) == {
+        "id", "title", "created_at", "updated_at", "preview", "drafts_waiting", "notes", "match"
+    }  # fmt: skip
 
 
 @pytest.mark.asyncio

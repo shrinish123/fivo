@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import desc, exists, func, select
+from sqlalchemy import desc, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import core, fact_check, history, surfaces, titles, tool_registry
@@ -126,16 +126,16 @@ def _in_drafting_order(
     return sorted(drafts, key=lambda d: made.index(str(d.id)) if str(d.id) in made else len(made))
 
 
-async def _replies_in(session: AsyncSession, session_id: uuid.UUID) -> int:
-    return int(
-        (
-            await session.execute(
-                select(func.count())
-                .select_from(ChatMessage)
-                .where(ChatMessage.session_id == session_id, ChatMessage.role == "assistant")
-            )
-        ).scalar_one()
-    )
+async def _first_message(session: AsyncSession, session_id: uuid.UUID) -> str:
+    first = (
+        await session.execute(
+            select(ChatMessage.content)
+            .where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
+            .order_by(ChatMessage.created_at)
+            .limit(1)
+        )
+    ).scalar()
+    return first or ""
 
 
 async def _get_agent_session(
@@ -446,11 +446,12 @@ async def run_turn(
         if (
             record.guard_action == "release"
             and not chat.title_set_by_user
-            and await _replies_in(session, chat.id) == 1
+            and chat.title == _derive_title(await _first_message(session, chat.id))
         ):
-            # The chat's first reply, from the model (a refused message is
-            # never sent off for a title): a short title replaces the cut
-            # first message, written in the background (D5.6).
+            # The first reply from the model in a chat still titled with
+            # its cut first message (a refused message is never sent off
+            # for a title, and the next real turn gets one): a short title,
+            # written in the background (D5.6).
             titles.start(chat.id, user.id, user_text.strip(), record.text)
 
         yield _sse("done", {"message_id": str(assistant_msg_id)})
