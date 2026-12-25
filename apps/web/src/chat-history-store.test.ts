@@ -108,6 +108,21 @@ describe("chat list in the store", () => {
     expect(useAgentStore.getState().sessions.map((s) => s.id)).toEqual([B]);
   });
 
+  it("pages with the search the shown list came from, not one that failed", async () => {
+    const page = Array.from({ length: 30 }, (_, i) =>
+      chat(`00000000-0000-0000-0000-${String(400 + i).padStart(12, "0")}`, "2026-12-25T10:00:00Z"),
+    );
+    mockedSessions.mockResolvedValueOnce(page);
+    await useAgentStore.getState().loadSessions("");
+    mockedSessions.mockRejectedValueOnce(new Error("offline"));
+    await useAgentStore.getState().loadSessions("rent").catch(() => undefined);
+    mockedSessions.mockResolvedValueOnce([chat(A, "2026-11-01T10:00:00Z")]);
+    await useAgentStore.getState().loadMoreSessions();
+    expect(mockedSessions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: undefined, beforeId: page[29].id }),
+    );
+  });
+
   it("drops an older page that lands after sign-out", async () => {
     const page = Array.from({ length: 30 }, (_, i) =>
       chat(`00000000-0000-0000-0000-${String(300 + i).padStart(12, "0")}`, "2026-12-25T10:00:00Z"),
