@@ -98,8 +98,7 @@ interface AgentState {
   newSession: () => void;
   // Forget everything (sign-out, or another user signing in).
   reset: () => void;
-  // keepOlder: a refresh that keeps the older pages already loaded.
-  loadSessions: (query?: string, opts?: { keepOlder?: boolean }) => Promise<void>;
+  loadSessions: (query?: string) => Promise<void>;
   loadMoreSessions: () => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
@@ -129,23 +128,9 @@ const TITLE_WAIT_MS = 4000;
 // later is dropped.
 let sessionsRequest = 0;
 let sessionLoad = 0;
-// The search the loaded list belongs to: pages merge only into a list of
-// the same search.
-let listQuery: string | null = null;
-
-// updated_at as a sortable key: the server leaves out a zero fraction
-// ("…00Z" next to "…00.5Z"), so pad it before comparing.
-function timeKey(iso: string): string {
-  const m = iso.match(/^(.*?:\d\d)(\.\d+)?(.*)$/);
-  return m ? m[1] + (m[2] ?? ".").padEnd(7, "0") : iso;
-}
-
-// Is a older than b in the list's order (updated_at, then id, newest first)?
-function olderThan(a: AgentSessionResponse, b: AgentSessionResponse): boolean {
-  const ka = timeKey(a.updated_at);
-  const kb = timeKey(b.updated_at);
-  return ka < kb || (ka === kb && a.id < b.id);
-}
+// Bumped whenever the list is replaced (or the store reset): an older
+// page asked for before that doesn't belong to the new list.
+let listVersion = 0;
 let turnCounter = 0;
 // Bumped by every local change to the notes, so a list read before it
 // (the reload after a reply) can't bring a removed note back.
@@ -231,7 +216,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // Nothing still in flight lands in the next user's store.
     sessionLoad += 1;
     sessionsRequest += 1;
-    listQuery = null;
+    listVersion += 1;
     set({
       sessionId: null,
       sessions: [],
@@ -243,42 +228,33 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     });
   },
 
-  loadSessions: async (query, opts) => {
+  loadSessions: async (query) => {
     const q = (query ?? get().sessionsQuery).trim();
     const request = ++sessionsRequest;
     set({ sessionsQuery: q });
     const page = await listAgentSessions({ q: q || undefined, limit: SESSIONS_PAGE });
     // A slower answer to an older request doesn't replace a newer one.
     if (request !== sessionsRequest) return;
-    if (!opts?.keepOlder || page.length < SESSIONS_PAGE || listQuery !== q) {
-      listQuery = q;
-      set({ sessions: page, sessionsHasMore: page.length === SESSIONS_PAGE });
-      return;
-    }
-    // Keep the older pages already loaded, below the fresh first page.
-    const last = page[page.length - 1];
-    set((s) => ({
-      sessions: [
-        ...page,
-        ...s.sessions.filter((x) => !page.some((p) => p.id === x.id) && olderThan(x, last)),
-      ],
-    }));
+    // The newest page replaces the list. (Older pages shown before go;
+    // "Show older chats" brings them back.)
+    listVersion += 1;
+    set({ sessions: page, sessionsHasMore: page.length === SESSIONS_PAGE });
   },
 
   loadMoreSessions: async () => {
     const { sessions, sessionsQuery: q } = get();
     const last = sessions.at(-1);
     if (!last) return;
-    // Not numbered with the refreshes: neither cancels the other. Only a
-    // change of search (or sign-out) makes these rows wrong.
-    if (listQuery !== q) return;
+    const version = listVersion;
     const more = await listAgentSessions({
       q: q || undefined,
       before: last.updated_at,
       beforeId: last.id,
       limit: SESSIONS_PAGE,
     });
-    if (listQuery !== q || get().sessionsQuery !== q) return;
+    // The list was replaced meanwhile (a refresh, a search, sign-out):
+    // these rows follow a list that is gone.
+    if (version !== listVersion) return;
     set((s) => ({
       sessions: [...s.sessions, ...more.filter((m) => !s.sessions.some((x) => x.id === m.id))],
       sessionsHasMore: more.length === SESSIONS_PAGE,
@@ -599,10 +575,7 @@ function handleEvent(
       // The chat moves to the top of the list. A new one gets its written
       // title a moment after its first reply, so read the list once more.
       const isNew = !!sessionId && !get().sessions.some((x) => x.id === sessionId);
-      const refresh = () =>
-        void get()
-          .loadSessions(undefined, { keepOlder: true })
-          .catch(() => undefined);
+      const refresh = () => void get().loadSessions().catch(() => undefined);
       refresh();
       if (isNew) setTimeout(refresh, TITLE_WAIT_MS);
       if (sessionId) {
