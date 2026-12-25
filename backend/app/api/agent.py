@@ -45,14 +45,17 @@ async def create_agent_session(
 async def list_agent_sessions(
     q: str | None = Query(default=None, max_length=200),
     before: datetime | None = None,
+    before_id: uuid.UUID | None = None,
     limit: int = Query(default=chat_history.PAGE, ge=1, le=chat_history.MAX_PAGE),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[AgentSessionResponse]:
     """The user's chats, newest first, a page at a time: pass the last
-    row's updated_at as ``before`` for the next page. ``q`` searches titles
-    and messages."""
-    rows = await chat_history.list_chats(session, user.id, q=q, before=before, limit=limit)
+    row's updated_at and id as ``before`` and ``before_id`` for the next
+    page. ``q`` searches titles and messages."""
+    rows = await chat_history.list_chats(
+        session, user.id, q=q, before=before, before_id=before_id, limit=limit
+    )
     return [AgentSessionResponse.model_validate(r) for r in rows]
 
 
