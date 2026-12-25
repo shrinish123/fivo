@@ -15,6 +15,8 @@ vi.mock("@fivo/api", async () => {
     streamAgentTurn: vi.fn(),
     listAgentSessions: vi.fn(async () => []),
     listAgentMessages: vi.fn(),
+    listAgentFacts: vi.fn(async () => []),
+    deleteAgentFact: vi.fn(async () => undefined),
     commitAgentProposal: vi.fn(),
     cancelAgentProposal: vi.fn(),
   };

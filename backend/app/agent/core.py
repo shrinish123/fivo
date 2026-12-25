@@ -565,6 +565,9 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         json.dumps(result, default=str, ensure_ascii=False)
                     )
                     spec = tool_registry.REGISTRY.get(use["name"])
+                    if result.get("ok") and spec is not None and spec.notes:
+                        # "From now on I'll leave rent out" is true: noted.
+                        backed = True
                     if result.get("ok") and spec is not None and spec.writes:
                         saved_now = True
                         backed = backed or check.backs(spec, result)

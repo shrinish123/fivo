@@ -56,6 +56,9 @@ class ToolSpec:
     commits: bool = False
     # Handed the conversation's id (a note kept for this chat).
     needs_session: bool = False
+    # Keeps or drops a note the agent reads later (remember, forget): no
+    # money changes, but a reply may rightly say it was noted or done.
+    notes: bool = False
     surfaces: frozenset[str] = _CHAT_ONLY
     # On a call, the tool runs only while this setting of the user's is on:
     # (the User field, what to tell them when it's off).
@@ -463,6 +466,7 @@ register(
         args_model=facts.RememberArgs,
         handler=facts.remember,
         needs_session=True,
+        notes=True,
     )
 )
 
@@ -473,6 +477,7 @@ register(
         args_model=facts.ForgetArgs,
         handler=facts.forget,
         needs_session=True,
+        notes=True,
     )
 )
 

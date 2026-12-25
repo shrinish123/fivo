@@ -104,9 +104,7 @@ interface AgentState {
   forgetFact: (factId: string) => Promise<void>;
 }
 
-// Tools that change what the agent keeps in mind: after a turn that ran
-// one, the list is read again.
-const KEEP_TOOLS = new Set(["remember", "forget"]);
+
 
 // The stream of the turn in flight, so a new turn, a new chat or a reset
 // can stop it.
@@ -212,12 +210,20 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   forgetFact: async (factId) => {
-    const before = get().facts;
-    set({ facts: before.filter((f) => f.id !== factId) });
+    const sessionId = get().sessionId;
+    const removed = get().facts.find((f) => f.id === factId);
+    set((s) => ({ facts: s.facts.filter((f) => f.id !== factId) }));
     try {
       await deleteAgentFact(factId);
-    } catch {
-      set({ facts: before });
+    } catch (err) {
+      // Gone already (the agent forgot it): nothing to put back.
+      if ((err as { status?: number }).status === 404) return;
+      // Put back only this note, and only in the chat it was removed from.
+      if (removed && get().sessionId === sessionId) {
+        set((s) => ({
+          facts: s.facts.some((f) => f.id === removed.id) ? s.facts : [...s.facts, removed],
+        }));
+      }
     }
   },
 
@@ -460,8 +466,11 @@ function handleEvent(
     case "done": {
       const turn = get().currentTurn;
       if (!turn) return;
+      // Read the notes again after every turn: the agent may have kept or
+      // dropped one, and a new chat shows the user's notes for every chat
+      // once it exists.
       const sessionId = get().sessionId;
-      if (sessionId && turn.toolSteps.some((t) => KEEP_TOOLS.has(t.name))) {
+      if (sessionId) {
         void listAgentFacts(sessionId)
           .then((facts) => {
             if (get().sessionId === sessionId) set({ facts });
