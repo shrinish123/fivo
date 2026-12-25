@@ -363,9 +363,15 @@ async def run_case(base: str, case: dict[str, Any], fillers: list[str], offset: 
                 log, session_id = await say(client, token, session_id, said)
                 res.turns.append(log)
                 if log.error:
-                    # The rest of the chat would run without what this
-                    # turn should have added: not a test of the model.
-                    res.infra = f"turn {len(res.turns)} failed: {log.error}"
+                    # The agent's own error (a provider refusing the
+                    # history, every target too large) is what this eval
+                    # exists to catch: a fail. Only a failed request is
+                    # not the agent's doing.
+                    why = f"turn {len(res.turns)} failed: {log.error}"
+                    if log.error.startswith("HTTP"):
+                        res.infra = why
+                    else:
+                        res.ok, res.why = False, why
                     return res
         acct = await load_account(user_id)
         res.truth = str(truth(acct, case["check"]["truth"])) if "truth" in case["check"] else None

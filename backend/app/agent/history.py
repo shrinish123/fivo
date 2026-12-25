@@ -144,7 +144,10 @@ def _render(turn: _Turn, n: int, *, whole: bool) -> list[dict[str, Any]]:
                         {"ok": False, "error": "No result was kept for this call."}
                     )
                 else:
-                    if isinstance(result, dict) and result.get("proposals"):
+                    # One draft has a top-level proposal_id; a bulk one, proposals.
+                    if isinstance(result, dict) and (
+                        result.get("proposals") or result.get("proposal_id")
+                    ):
                         result = {**result, "note": DRAFT_NOTE}
                     content = trim(result)
                 out.append({"role": "tool", "tool_call_id": i, "content": content})
