@@ -54,6 +54,8 @@ function AgentView() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  // One list at a time: the rail on wide screens, the sheet below.
+  const wide = useWide();
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // The chat in the URL opens on arrival; with none, a blank new chat
@@ -65,7 +67,7 @@ function AgentView() {
     loadSessions("").catch(() => {});
     const chat = params.get("chat");
     if (chat) {
-      loadSession(chat).catch(() => {
+      loadSession(chat, { force: true }).catch(() => {
         newSession();
         router.replace("/app/agent/");
       });
@@ -116,12 +118,17 @@ function AgentView() {
     // to the bottom edge and the workspace as a full-height right rail.
     <div className="relative -mx-4 -my-5 flex h-[calc(100vh-3.5rem)] min-h-0 md:-mx-8 md:-my-6">
       {/* Wide screens: the chat list as a rail. */}
-      <aside className="hidden w-[280px] shrink-0 flex-col border-r border-outline-variant bg-surface-container-low min-[1400px]:flex">
-        <ChatHistory />
-      </aside>
+      {wide && (
+        <aside className="flex w-[280px] shrink-0 flex-col border-r border-outline-variant bg-surface-container-low">
+          <ChatHistory />
+        </aside>
+      )}
       {/* Narrower screens: the same list as a sheet over the chat. */}
-      {listOpen && (
-        <div className="absolute inset-0 z-30 flex min-[1400px]:hidden">
+      {!wide && listOpen && (
+        <div
+          className="absolute inset-0 z-30 flex"
+          onKeyDown={(e) => e.key === "Escape" && setListOpen(false)}
+        >
           <aside
             aria-label="Chats"
             className="flex w-[300px] max-w-[85%] flex-col border-r border-outline-variant bg-surface-container-low shadow-xl"
@@ -154,6 +161,7 @@ function AgentView() {
           hasSession={!!sessionId}
           onNew={newSession}
           busy={sending}
+          wide={wide}
           onShowChats={() => setListOpen(true)}
         />
         <KeptInMind />
@@ -193,11 +201,13 @@ function AgentHeader({
   hasSession,
   onNew,
   busy,
+  wide,
   onShowChats,
 }: {
   hasSession: boolean;
   onNew: () => void;
   busy: boolean;
+  wide: boolean;
   onShowChats: () => void;
 }) {
   const title = useAgentStore(
@@ -206,16 +216,18 @@ function AgentHeader({
   return (
     <header className="relative flex h-12 shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-6">
       <div className="flex min-w-0 items-center gap-2.5">
-        <button
-          type="button"
-          onClick={onShowChats}
-          aria-label="Show chats"
-          className="ui-btn ui-btn-ghost -ml-2 w-8 px-0 min-[1400px]:hidden"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden>
-            history
-          </span>
-        </button>
+        {!wide && (
+          <button
+            type="button"
+            onClick={onShowChats}
+            aria-label="Show chats"
+            className="ui-btn ui-btn-ghost -ml-2 w-8 px-0"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>
+              history
+            </span>
+          </button>
+        )}
         <h1 className="truncate text-[14px] font-semibold text-on-surface">
           {hasSession && title ? title : "Agent"}
         </h1>
@@ -227,19 +239,36 @@ function AgentHeader({
           {busy ? "Working…" : "Ready · acts with your approval"}
         </span>
       </div>
-      <button
-        type="button"
-        onClick={onNew}
-        disabled={!hasSession}
-        className="ui-btn ui-btn-secondary ui-btn-sm shrink-0 min-[1400px]:hidden"
-      >
-        <span className="material-symbols-outlined !text-[16px]" aria-hidden>
-          add
-        </span>
-        New chat
-      </button>
+      {!wide && (
+        <button
+          type="button"
+          onClick={onNew}
+          disabled={!hasSession}
+          className="ui-btn ui-btn-secondary ui-btn-sm shrink-0"
+        >
+          <span className="material-symbols-outlined !text-[16px]" aria-hidden>
+            add
+          </span>
+          New chat
+        </button>
+      )}
     </header>
   );
+}
+
+// Wide enough for the chats rail beside the chat and the Workspace.
+const WIDE_QUERY = "(min-width: 1400px)";
+
+function useWide(): boolean {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia(WIDE_QUERY);
+    const on = () => setWide(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return wide;
 }
 
 // -------------------------------------------------------------------- hub

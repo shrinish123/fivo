@@ -62,15 +62,24 @@ async def list_chats(
     *,
     q: str | None = None,
     before: datetime | None = None,
+    before_id: uuid.UUID | None = None,
     limit: int = PAGE,
 ) -> list[Row]:
-    """A page of the user's chats, newest first. ``before`` is the
-    ``updated_at`` of the last row of the previous page. ``q`` keeps chats
-    whose title or messages contain it, and says where."""
+    """A page of the user's chats, newest first. ``before`` and
+    ``before_id`` are the last row of the previous page (two chats can
+    share a time, so the id breaks the tie). ``q`` keeps chats whose title
+    or messages contain it, and says where."""
     limit = max(1, min(limit, MAX_PAGE))
     q = " ".join((q or "").split()) or None
     cond = [ChatSession.user_id == user_id, _not_a_call(user_id)]
-    if before is not None:
+    if before is not None and before_id is not None:
+        cond.append(
+            or_(
+                ChatSession.updated_at < before,
+                and_(ChatSession.updated_at == before, ChatSession.id < before_id),
+            )
+        )
+    elif before is not None:
         cond.append(ChatSession.updated_at < before)
     if q is not None:
         pattern = _like(q)
