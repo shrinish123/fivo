@@ -45,7 +45,9 @@ _THIS_CHAT_ONLY = re.compile(
 def says_every_chat(user_text: str, agent_line: str = "") -> bool:
     """The user's message says a note holds beyond this chat, or answers
     yes when Fivo's last line asked that."""
-    if _THIS_CHAT_ONLY.search(user_text):
+    only = _THIS_CHAT_ONLY.search(user_text)
+    # ...but not "every chat, not just this chat".
+    if only and not re.search(r"\bnot\s*$", user_text[: only.start()], re.IGNORECASE):
         return False
     if _EVERY_CHAT.search(user_text):
         return True

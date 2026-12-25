@@ -477,6 +477,9 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                         messages.append({"role": "assistant", "content": text})
                         messages.append(write_safety.NOTE_NUDGE if notes_kept else check.nudge)
                         continue
+                    elif notes_kept:
+                        # The note is saved: don't say nothing was.
+                        text = write_safety.NOTE_SAFE_REPLY
                     elif await check.certainly_false(db, turn):
                         text = check.safe_reply(language)
                 # What the round has left to show: all of a held round, or
@@ -717,13 +720,18 @@ async def _claims(
 ) -> bool:
     """Does the reply claim a change no tool made? A kept note makes
     "noted" true, never a change to money: then a model reads the reply
-    against the notes, and the word lists answer only if it can't."""
-    if notes_kept and text.strip():
+    against the notes. The word lists can't tell "from now on I'll leave
+    rent out" from a claim, so when that model gives no answer the reply
+    stands (logged): the note it talks about is saved."""
+    if notes_kept:
+        if not text.strip():
+            return False
         verdict = await note_claims.claims_more(
             text, notes_kept, user_id=str(turn.user.id), turn_id=turn_id
         )
-        if verdict is not None:
-            return verdict
+        if verdict is None:
+            logger.warning("note claims: no answer; the reply on a note turn stands")
+        return bool(verdict)
     return check.claims(text)
 
 

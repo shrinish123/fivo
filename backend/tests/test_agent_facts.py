@@ -497,11 +497,10 @@ async def test_the_note_check_reads_its_model_answer(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_without_a_note_check_answer_the_word_lists_decide(
-    auth_client, monkeypatch
-) -> None:
-    """Review: a slow judge counted as a claim twice gave a user who only
-    set a rule "I haven't saved anything yet"."""
+async def test_without_a_note_check_answer_a_note_reply_stands(auth_client, monkeypatch) -> None:
+    """Review: a slow judge (and then the word lists, which read "from now
+    on" as a claim) gave a user who only set a rule "I haven't saved
+    anything yet"."""
     client, _ = auth_client
     _no_check(monkeypatch)
 
@@ -509,7 +508,7 @@ async def test_without_a_note_check_answer_the_word_lists_decide(
         return None
 
     monkeypatch.setattr(note_claims, "claims_more", silent)
-    reply = "Okay, I'll keep answers short."
+    reply = "Got it, from now on I'll keep answers short."
     sent = _script_rounds(
         monkeypatch,
         [[_call("remember", {"text": "keep answers short", "kind": "rule"})], [("text", reply)]],
@@ -547,6 +546,7 @@ def test_every_chat_needs_the_users_words() -> None:
     assert not says("yes", "Should I log 500 for lunch?")
     assert not says("ok, just this chat", "Should I keep this for every chat?")
     assert not says("ok", "Noted, from now on I'll leave rent out.")
+    assert says("keep it for every chat, not just this chat")
 
 
 @pytest.mark.asyncio
@@ -611,3 +611,25 @@ async def test_a_failed_remember_leaves_the_note_to_the_fact_check(
     )
     _, events = await _turn(client, "keep 500 aside for a gift")
     assert [d["text"] for n, d in events if n == "fact.kept"] == ["gift fund 500"]
+
+
+@pytest.mark.asyncio
+async def test_a_note_turn_that_claims_more_twice_says_the_note_is_kept(
+    auth_client, monkeypatch
+) -> None:
+    from app.guardrails import write_safety
+
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    claim = "Noted, and your food budget is now 4,000."
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("remember", {"text": "food under 4,000", "kind": "plan"})],
+            [("text", claim)],
+            [("text", claim)],
+        ],
+    )
+    _, events = await _turn(client, "keep food under 4000")
+    shown = "".join(d["delta"] for n, d in events if n == "text.delta")
+    assert shown == write_safety.NOTE_SAFE_REPLY

@@ -174,7 +174,7 @@ ROUTES = {
         ),
         # Does a reply claim more than the notes kept that turn
         # (app/guardrails/note_claims.py)? Held replies wait on it, so a
-        # short budget; an unanswered check counts as a claim.
+        # short budget; with no answer the reply stands.
         Route(
             "chat.claims",
             JSON,

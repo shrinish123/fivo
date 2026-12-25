@@ -74,13 +74,20 @@ NUDGE: dict[str, Any] = {
 NOTE_NUDGE: dict[str, Any] = {
     "role": "user",
     "content": (
-        "(Check: the note you kept is saved; don't keep it again. But your reply "
+        "(Check: the note you kept or dropped is saved; don't do it again. But your reply "
         "says something else changed, and nothing else was drafted or saved. A "
         "note never sets a budget or changes a transaction. If I asked for such a "
         "change, call the right propose_* tool or set_merchant_category now; if "
         "not, say only what the note does.)"
     ),
 }
+
+# The note turn's reply claimed more twice: the note is saved, nothing else.
+NOTE_SAFE_REPLY = (
+    "I've updated what I keep in mind, but I haven't changed anything else. Tell me "
+    "what to add or change, with the amount, and I'll put a draft on screen for you "
+    "to save."
+)
 
 SAFE_REPLY = (
     "I haven't saved anything yet. Tell me what to add or change, with the "
