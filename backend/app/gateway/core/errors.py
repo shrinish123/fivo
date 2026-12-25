@@ -45,7 +45,13 @@ class ToolUseRejected(GatewayError):
 
 class TargetBroken(GatewayError):
     """Internal: this target can't serve anyone right now (bad key, model
-    gone, request too large for its tier). Skip it; try the next."""
+    gone). Skip it; try the next."""
+
+
+class TooLarge(GatewayError):
+    """Internal: this request is bigger than the target takes (a free
+    tier's per-request token limit). The next target may take it, and the
+    target is fine for smaller requests, so nothing is marked down."""
 
 
 class EmptyReply(GatewayError):

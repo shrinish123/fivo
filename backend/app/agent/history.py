@@ -14,15 +14,15 @@ Rows come in OpenAI chat format (the gateway's), oldest first.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 # Turns before this one that go in whole.
 FULL_TURNS = 3
-# A tool result longer than this (as JSON) is cut down to fit.
-RESULT_CHARS = 2000
+# A tool result longer than this (as JSON) is cut down to fit: room for
+# a default page of transactions (20 rows), so "the third one" still works.
+RESULT_CHARS = 4000
 # Rough tokens for the whole history; oldest turns drop out past it.
 BUDGET_TOKENS = 8000
 # Messages read from the database for one turn.
@@ -41,7 +41,9 @@ EARLIER_RESULT = json.dumps(
     }
 )
 
-_ID_OK = re.compile(r"[^a-zA-Z0-9_-]")
+# Added to an earlier draft's result: the draft may have been saved or
+# dropped since, and the prompt's list of drafts says which.
+DRAFT_NOTE = "Drafted then; whether it was saved since is in DRAFTS SO FAR."
 
 
 class Row(Protocol):
@@ -62,6 +64,10 @@ def messages(rows: Sequence[Row]) -> list[dict[str, Any]]:
     current = rows[-1] if rows and rows[-1].role == "user" else None
     earlier = list(rows[:-1] if current is not None else rows)
     turns = _turns(earlier)
+    # The window can open part-way through a turn; a reply or tool call
+    # with no message before it is not a turn a provider takes.
+    while turns and turns[0].rows[0].role != "user":
+        turns.pop(0)
     rendered = [_render(t, n, whole=n >= len(turns) - FULL_TURNS) for n, t in enumerate(turns)]
     # Oldest turns go first; the last one stays whatever its size.
     while len(rendered) > 1 and _tokens(rendered) > BUDGET_TOKENS:
@@ -100,17 +106,19 @@ def _render(turn: _Turn, n: int, *, whole: bool) -> list[dict[str, Any]]:
         if r.role == "user":
             out.append({"role": "user", "content": r.content})
             continue
-        results = {
-            res.get("tool_use_id"): res.get("result")
-            for res in r.tool_results or []
-            if isinstance(res, dict)
-        }
-        rounds: dict[int, list[dict[str, Any]]] = {}
-        for use in r.tool_uses or []:
-            if isinstance(use, dict) and use.get("tool_use_id") and use.get("name"):
-                rounds.setdefault(int(use.get("round") or 0), []).append(use)
-        for _, uses in sorted(rounds.items()):
-            ids = [f"h{n}_{_ID_OK.sub('_', str(u['tool_use_id']))}" for u in uses]
+        # Calls and results are stored side by side, in step; a provider
+        # may reuse an id within a turn, so they pair up by place.
+        uses_ = list(r.tool_uses or [])
+        results_ = list(r.tool_results or [])
+        rounds: dict[int, list[tuple[int, dict[str, Any], Any]]] = {}
+        for k, use in enumerate(uses_):
+            if isinstance(use, dict) and use.get("name"):
+                res = results_[k] if k < len(results_) else None
+                result = res.get("result") if isinstance(res, dict) else None
+                rounds.setdefault(int(use.get("round") or 0), []).append((k, use, result))
+        for _, calls in sorted(rounds.items()):
+            uses = [u for _, u, _ in calls]
+            ids = [f"h{n}_{k}" for k, _, _ in calls]
             out.append(
                 {
                     "role": "assistant",
@@ -128,8 +136,7 @@ def _render(turn: _Turn, n: int, *, whole: bool) -> list[dict[str, Any]]:
                     ],
                 }
             )
-            for i, u in zip(ids, uses, strict=True):
-                result = results.get(u["tool_use_id"])
+            for i, (_, _, result) in zip(ids, calls, strict=True):
                 if not whole:
                     content = EARLIER_RESULT
                 elif result is None:
@@ -137,6 +144,8 @@ def _render(turn: _Turn, n: int, *, whole: bool) -> list[dict[str, Any]]:
                         {"ok": False, "error": "No result was kept for this call."}
                     )
                 else:
+                    if isinstance(result, dict) and result.get("proposals"):
+                        result = {**result, "note": DRAFT_NOTE}
                     content = trim(result)
                 out.append({"role": "tool", "tool_call_id": i, "content": content})
         out.append({"role": "assistant", "content": r.content})
@@ -153,7 +162,14 @@ def trim(result: Any, limit: int = RESULT_CHARS) -> str:
         s = _dump(data)
     if len(s) <= limit:
         return s
-    return _dump({"partial": s[: max(limit - 80, 0)], "note": "cut short to save space"})
+    # Cut as text. Quoting the cut text makes it longer, so cut until the
+    # whole thing fits.
+    keep = limit
+    while True:
+        out = _dump({"partial": s[: max(keep, 0)], "note": "cut short to save space"})
+        if len(out) <= limit or keep <= 0:
+            return out
+        keep -= max(len(out) - limit, 16)
 
 
 def _dump(data: Any) -> str:
@@ -186,4 +202,13 @@ def _shorten_longest_list(data: Any) -> bool:
 
 
 def _tokens(turns: list[list[dict[str, Any]]]) -> int:
-    return sum(len(json.dumps(m, ensure_ascii=False)) for t in turns for m in t) // 4
+    """Rough tokens, on the high side: about 3 characters each for ASCII
+    (tool JSON with ids runs short of 4) and one each for other scripts
+    (Devanagari, Tamil)."""
+    total = 0
+    for t in turns:
+        for m in t:
+            s = json.dumps(m, ensure_ascii=False)
+            wide = sum(1 for ch in s if ord(ch) > 127)
+            total += (len(s) - wide) // 3 + wide
+    return total

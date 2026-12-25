@@ -32,7 +32,7 @@ from app.gateway.core.catalogue import (
     RouteEntry,
     Target,
 )
-from app.gateway.core.errors import EmptyReply, TargetBroken
+from app.gateway.core.errors import EmptyReply, TargetBroken, TooLarge
 from app.gateway.core.health import FallbackStore, Health, MemoryStore
 from app.gateway.core.router import Gateway
 from app.gateway.core.types import Usage
@@ -194,6 +194,18 @@ async def test_a_broken_target_is_skipped_for_ten_minutes() -> None:
     assert script.calls == ["a", "b", "b"]
     blk = await gw.health.block("a")
     assert blk is not None and blk.until is not None and blk.until - time.time() > 500
+
+
+async def test_a_request_too_large_for_a_target_moves_on_without_benching_it() -> None:
+    """A long chat can be over a free tier's per-request limit. The next
+    target takes it, and smaller requests still go to the first one: a
+    cooldown here would take that target away from every user."""
+    script = Script({"a": [TooLarge("413"), [("text", "a")]], "b": [[("text", "b")]]})
+    gw = _gw(script, _catalogue("a", "b"))
+    assert (await gw.complete(_req())).target == "b"
+    assert await gw.health.block("a") is None
+    assert (await gw.complete(_req())).target == "a"
+    assert script.calls == ["a", "b", "a"]
 
 
 async def test_three_errors_in_a_minute_pause_a_target() -> None:
@@ -419,7 +431,7 @@ def test_openai_compat_maps_provider_errors() -> None:
         "name": "list_budgets",
         "arguments": "{}",
     }
-    assert isinstance(openai_compat._error(_resp(413, "too large"), "too large"), TargetBroken)
+    assert isinstance(openai_compat._error(_resp(413, "too large"), "too large"), TooLarge)
     assert isinstance(openai_compat._error(_resp(503, "down"), "down"), Unavailable)
     assert isinstance(openai_compat._error(_resp(400, "bad"), "bad"), BadRequest)
 

@@ -81,7 +81,7 @@ def test_ids_stay_unique_when_providers_reuse_them() -> None:
     rows = [R("user", "a"), lookup(0), R("user", "b"), lookup(0), R("user", "c")]
     ids = [m["tool_call_id"] for m in history.messages(rows) if m["role"] == "tool"]
     assert len(set(ids)) == 2
-    assert all(i.replace("_", "").replace("-", "").isalnum() for i in ids)
+    assert all(i.replace("_", "").isalnum() for i in ids)
 
 
 def test_rounds_become_separate_assistant_messages() -> None:
@@ -150,3 +150,74 @@ def test_oldest_turns_drop_out_past_the_budget() -> None:
 def test_texts_leaves_out_tool_traffic() -> None:
     out = history.messages(chat(1))
     assert history.texts(out) == ["question 0", "reply 0", "now"]
+
+
+def test_a_window_that_opens_mid_turn_starts_at_the_next_user_message() -> None:
+    """The rows are read newest first with a limit, so the oldest one can
+    be a reply. A history opening on a tool call is not one providers take."""
+    out = history.messages([lookup(0), R("user", "q"), lookup(1), R("user", "now")])
+    assert out[0] == {"role": "user", "content": "q"}
+
+
+def test_reused_ids_within_a_turn_each_keep_their_own_result() -> None:
+    reply = R(
+        "assistant",
+        "done",
+        tool_uses=[
+            {"tool_use_id": "call_0", "name": "list_budgets", "args": {}, "round": 0},
+            {"tool_use_id": "call_0", "name": "list_accounts", "args": {}, "round": 1},
+        ],
+        tool_results=[
+            {"tool_use_id": "call_0", "result": {"ok": True, "which": "budgets"}, "ok": True},
+            {"tool_use_id": "call_0", "result": {"ok": True, "which": "accounts"}, "ok": True},
+        ],
+    )
+    out = history.messages([R("user", "q"), reply, R("user", "next")])
+    tools = [m for m in out if m["role"] == "tool"]
+    assert [json.loads(t["content"])["which"] for t in tools] == ["budgets", "accounts"]
+    assert len({t["tool_call_id"] for t in tools}) == 2
+
+
+def test_an_earlier_draft_says_where_to_see_if_it_was_saved() -> None:
+    draft = {"ok": True, "summary": "Drafted", "proposals": [{"proposal_id": "p1"}]}
+    out = history.messages([R("user", "log 50 chai"), lookup(0, result=draft), R("user", "next")])
+    tool = next(m for m in out if m["role"] == "tool")
+    assert json.loads(tool["content"])["note"] == history.DRAFT_NOTE
+
+
+def test_a_default_page_of_transactions_goes_in_whole() -> None:
+    rows = [
+        {
+            "id": "6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5",
+            "merchant": "BigBasket groceries",
+            "amount": "1240.00",
+            "category": "Food & Dining",
+            "occurred_at": "2026-12-24T15:10:00+00:00",
+            "payment_method": "upi",
+        }
+    ] * 20
+    s = history.trim({"ok": True, "summary": "Found 20", "items": rows})
+    assert len(json.loads(s)["items"]) == 20
+
+
+def test_text_cut_of_quote_heavy_json_stays_within_the_limit() -> None:
+    s = history.trim({"note": 'a "quoted" \\ value ' * 600})
+    assert len(s) <= history.RESULT_CHARS
+
+
+def test_rendered_history_converts_for_claude() -> None:
+    """Every rendered shape goes through the Anthropic adapter as
+    alternating turns, tool results first in their user message."""
+    from app.gateway.core.adapters.anthropic_sdk import convert_messages
+
+    rows = [lookup(0, round_=None), R("user", "a"), lookup(1)]
+    rows += [R("user", "b"), R("user", "b again"), lookup(2)]
+    for n in range(3, 8):
+        rows += [R("user", f"q{n}"), lookup(n)]
+    _, out = convert_messages(history.messages([*rows, R("user", "now")]))
+    assert out[0]["role"] == "user"
+    roles = [m["role"] for m in out]
+    assert all(x != y for x, y in zip(roles, roles[1:], strict=False))
+    uses = [b["id"] for m in out for b in m["content"] if b["type"] == "tool_use"]
+    results = [b["tool_use_id"] for m in out for b in m["content"] if b["type"] == "tool_result"]
+    assert uses == results and len(set(uses)) == len(uses)

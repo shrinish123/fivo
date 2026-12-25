@@ -46,6 +46,9 @@ from app.config import settings  # noqa: E402
 from app.core.database import async_session_factory  # noqa: E402
 
 JUDGE_MODEL = "claude-haiku-5-5"
+# What one chat turn may cost, to hold against the cap before a case runs:
+# well above the ~$0.002 a long-chat turn measured on Haiku.
+PER_TURN_ESTIMATE = 0.004
 # Haiku 5.5, per million tokens.
 JUDGE_PRICE_IN, JUDGE_PRICE_OUT = 0.10, 0.50
 
@@ -69,6 +72,10 @@ class CaseResult:
     cost: float = 0.0
     tokens_in: int = 0
     calls: int = 0
+    # Set when the case could not be played or checked: left out of the score.
+    infra: str | None = None
+    truth: str | None = None
+    day: str = field(default_factory=lambda: date.today().isoformat())
 
 
 # ---------------------------------------------------------------------------
@@ -209,12 +216,13 @@ def truth(acct: Account, spec: str) -> Decimal:
         assert acct.budget is not None
         return acct.budget - acct.spend(month) - Decimal(arg)
     if name == "largest_of_last":
-        recent = sorted(acct.rows, key=lambda r: r["at"], reverse=True)[: int(arg)]
+        spends = [r for r in acct.rows if r["type"] == "expense"]
+        recent = sorted(spends, key=lambda r: r["at"], reverse=True)[: int(arg)]
         return max(r["amount"] for r in recent)
     raise ValueError(f"unknown truth {spec}")
 
 
-_NUM = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d+))?")
+_NUM = re.compile(r"(?<![\w])(?<!\d\.)(?<!\d,)(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d+))?")
 
 
 def figures(reply: str) -> list[Decimal]:
@@ -307,6 +315,20 @@ async def check(case: dict[str, Any], acct: Account, last: TurnLog) -> tuple[boo
 
 
 async def spend_of(user_id: uuid.UUID) -> tuple[float, int, int]:
+    """What the user's model calls cost. The gateway writes its rows after
+    the reply, so this waits until the count stops changing."""
+    last: tuple[float, int, int] | None = None
+    for _ in range(10):
+        now = await _spend_row(user_id)
+        if last is not None and now[2] == last[2] and now[2] > 0:
+            return now
+        last = now
+        await asyncio.sleep(1.0)
+    assert last is not None
+    return last
+
+
+async def _spend_row(user_id: uuid.UUID) -> tuple[float, int, int]:
     async with async_session_factory() as s:
         row = (
             await s.execute(
@@ -328,19 +350,32 @@ async def spend_of(user_id: uuid.UUID) -> tuple[float, int, int]:
 
 async def run_case(base: str, case: dict[str, Any], fillers: list[str], offset: int) -> CaseResult:
     res = CaseResult(case["id"], case["kind"])
-    async with httpx.AsyncClient(base_url=base) as client:
-        r = await client.post("/api/v1/auth/demo", timeout=60)
-        r.raise_for_status()
-        token = r.json()["access_token"]
-        user_id = uuid.UUID(r.json()["user"]["id"])
-        session_id: str | None = None
-        for said in expand(case["turns"], fillers, offset):
-            log, session_id = await say(client, token, session_id, said)
-            res.turns.append(log)
-    acct = await load_account(user_id)
-    res.ok, res.why, judge_cost = await check(case, acct, res.turns[-1])
-    res.cost, res.tokens_in, res.calls = await spend_of(user_id)
-    res.cost += judge_cost
+    user_id: uuid.UUID | None = None
+    judge_cost = 0.0
+    try:
+        async with httpx.AsyncClient(base_url=base) as client:
+            r = await client.post("/api/v1/auth/demo", timeout=60)
+            r.raise_for_status()
+            token = r.json()["access_token"]
+            user_id = uuid.UUID(r.json()["user"]["id"])
+            session_id: str | None = None
+            for said in expand(case["turns"], fillers, offset):
+                log, session_id = await say(client, token, session_id, said)
+                res.turns.append(log)
+                if log.error:
+                    # The rest of the chat would run without what this
+                    # turn should have added: not a test of the model.
+                    res.infra = f"turn {len(res.turns)} failed: {log.error}"
+                    return res
+        acct = await load_account(user_id)
+        res.truth = str(truth(acct, case["check"]["truth"])) if "truth" in case["check"] else None
+        res.ok, res.why, judge_cost = await check(case, acct, res.turns[-1])
+    except Exception as exc:  # noqa: BLE001 — one broken case doesn't end the run
+        res.infra = f"crashed: {exc!r}"
+    finally:
+        if user_id is not None:
+            res.cost, res.tokens_in, res.calls = await spend_of(user_id)
+        res.cost += judge_cost
     return res
 
 
@@ -353,8 +388,11 @@ async def regrade(args: argparse.Namespace) -> None:
         r.raise_for_status()
         acct = await load_account(uuid.UUID(r.json()["user"]["id"]))
     passed, spent = 0, 0.0
+    days = {res.get("day") for res in saved["results"]}
+    if days != {date.today().isoformat()}:
+        print(f"note: run made on {sorted(d or '?' for d in days)}; figures are today's")
     for res in saved["results"]:
-        if not res["turns"] or res["id"] not in by_id:
+        if not res["turns"] or res["id"] not in by_id or res.get("infra"):
             continue
         last = TurnLog(**res["turns"][-1])
         ok, why, cost = await check(by_id[res["id"]], acct, last)
@@ -396,19 +434,27 @@ async def main() -> None:
     sem = asyncio.Semaphore(args.concurrency)
     stopped: list[str] = []
 
+    reserved = 0.0
+
     async def one(i: int, case: dict[str, Any]) -> None:
-        nonlocal spent
+        nonlocal spent, reserved
+        # A case is held to what it may cost before it starts, so cases
+        # running side by side can't take the run past the cap.
+        estimate = PER_TURN_ESTIMATE * len(expand(case["turns"], data["fillers"], 0))
         async with sem:
-            if spent >= args.cap:
+            if spent + reserved + estimate > args.cap:
                 stopped.append(case["id"])
                 return
+            reserved += estimate
             try:
                 res = await run_case(args.base, case, data["fillers"], offset=i * 3)
-            except Exception as exc:  # noqa: BLE001 — one broken case doesn't end the run
-                res = CaseResult(case["id"], case["kind"], ok=False, why=f"crashed: {exc!r}")
+            finally:
+                reserved -= estimate
             spent += res.cost
             results.append(res)
-            mark = "PASS" if res.ok else "FAIL"
+            mark = "INFRA" if res.infra else ("PASS" if res.ok else "FAIL")
+            if res.infra:
+                res.why = res.infra
             print(
                 f"{mark} {res.id:4} {res.kind:16} turns={len(res.turns):2} calls={res.calls:3} "
                 f"in={res.tokens_in:7} ${res.cost:.4f} | {res.why[:150]}",
@@ -417,9 +463,12 @@ async def main() -> None:
 
     await asyncio.gather(*(one(i, c) for i, c in enumerate(cases)))
     results.sort(key=lambda r: r.id)
-    passed = sum(1 for r in results if r.ok)
+    scored = [r for r in results if not r.infra]
+    passed = sum(1 for r in scored if r.ok)
+    infra = [r.id for r in results if r.infra]
     print(
-        f"\n{passed}/{len(results)} passed, ${spent:.4f} spent"
+        f"\n{passed}/{len(scored)} passed, ${spent:.4f} spent"
+        + (f"; not scored (infra): {infra}" if infra else "")
         + (f"; not run (cap): {stopped}" if stopped else "")
     )
     Path(args.out).write_text(
