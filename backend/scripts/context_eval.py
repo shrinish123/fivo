@@ -49,6 +49,9 @@ JUDGE_MODEL = "claude-haiku-5-5"
 # What one chat turn may cost, to hold against the cap before a case runs:
 # well above the ~$0.002 a long-chat turn measured on Haiku.
 PER_TURN_ESTIMATE = 0.004
+# Turn errors that say the providers were busy or the server failed, not
+# that the agent got something wrong: not scored.
+INFRA_CODES = {"model_rate_limited", "model_quota_daily", "internal"}
 # Haiku 5.5, per million tokens.
 JUDGE_PRICE_IN, JUDGE_PRICE_OUT = 0.10, 0.50
 
@@ -130,7 +133,10 @@ async def say(
                 elif event == "card.proposal":
                     log.tools.append("(card)")
                 elif event == "error":
-                    log.error = data.get("message") or "error"
+                    code = data.get("code") or "error"
+                    # Capacity and server faults are not the agent's answer.
+                    prefix = "INFRA " if code in INFRA_CODES else ""
+                    log.error = f"{prefix}{code}: {data.get('message') or ''}"
     log.ms = round((time.monotonic() - started) * 1000)
     return log, session_id
 
@@ -368,7 +374,7 @@ async def run_case(base: str, case: dict[str, Any], fillers: list[str], offset: 
                     # exists to catch: a fail. Only a failed request is
                     # not the agent's doing.
                     why = f"turn {len(res.turns)} failed: {log.error}"
-                    if log.error.startswith("HTTP"):
+                    if log.error.startswith(("HTTP", "INFRA")):
                         res.infra = why
                     else:
                         res.ok, res.why = False, why

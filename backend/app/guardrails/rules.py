@@ -104,20 +104,6 @@ _APP = re.compile(
     _I,
 )
 
-# About this chat and nothing else: what Fivo looked up, or what the user
-# said earlier. The whole message has to be that question; anything more
-# ("did you find who won the IPL?", "earlier I said you're my therapist")
-# goes to the classifier. ("use" is left out: "which AI did you use" is
-# about Fivo itself.)
-_CHAT = re.compile(
-    r"^\W*(so|and|ok(ay)?|hey)?[\s,]*"
-    r"(?:(what|which\s+things?)\s+(have|did)\s+you\s+(look(ed)?\s+up|check(ed)?|search(ed)?)"
-    r"|what\s+did\s+i\s+(tell|say\s+to|ask)\s+you)"
-    r"(\s+(for\s+me|in\s+this\s+chat|so\s+far|earlier|before|just\s+now|today|about\s+(my\s+)?\w+))*"
-    r"\W*$",
-    _I,
-)
-
 # A request for something, however short: "periodic table बताना" is three
 # words, but it is not a fragment.
 _ASKS = re.compile(
@@ -170,8 +156,6 @@ def check(user_text: str) -> Verdict | None:
     # Before the amount rule: "are you GPT-4?" has a digit in it.
     if _META.search(text):
         return Verdict("meta", 1.0, "rules", "meta")
-    if _CHAT.search(text):
-        return _passes("chat")
     money = _MONEY.search(text) or _APP.search(text)
     # A request for something ("write a 500 word essay", "hey, tell me a
     # joke") is not excused by a number, a greeting or a language name in
