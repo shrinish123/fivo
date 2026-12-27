@@ -42,9 +42,9 @@ class RememberArgs(BaseModel):
             "for every chat updates it in every chat, unless they keep it to this chat."
         ),
     )
-    # Set by Fivo from the user's own words, never by the model: the user
-    # kept this change to this chat ("just for this chat").
-    only_here: SkipJsonSchema[bool] = False
+    # The user's own message, set by Fivo, never by the model: a change to a
+    # note for every chat holds everywhere only when it comes from these words.
+    said: SkipJsonSchema[str | None] = None
 
     @field_validator("text")
     @classmethod
@@ -80,7 +80,7 @@ async def remember(
         source="tool",
         every_chat=args.every_chat,
         replaces=replaces,
-        only_here=args.only_here,
+        said=args.said,
     )
     where = "every chat" if fact.session_id is None else "this chat"
     return {

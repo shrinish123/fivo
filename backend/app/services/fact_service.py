@@ -36,11 +36,17 @@ _YES = re.compile(
 )
 
 
+# Words that keep something to this chat. "In this chat" alone is not
+# enough ("earlier in this chat I said..."): it counts only where it opens
+# the message or a sentence ("For this chat, count rent").
 _THIS_CHAT_ONLY = re.compile(
     r"\b(just|only)\s+((for|in)\s+)?this\s+(chat|conversation)\b"
-    r"|\b(for|in)\s+this\s+(chat|conversation)\b|\b(just|only)\s+here\b"
-    r"|\bhere\s+only\b|\bsirf\s+is\s+chat\b|\bis\s+chat\s+(ke\s+liye|mein|me)\b"
-    r"|(सिर्फ\s*)?इस\s*चैट\s*(के\s*लिए|में)",
+    r"|\bthis\s+(chat|conversation)\s+(only|alone)\b"
+    r"|(?:^|[.;!?]\s+)\W*(for|in)\s+this\s+(chat|conversation)\b"
+    r"(?!\s+(and|or|i|you|we|he|she|it|they)\b)"
+    r"|(?:^|[.;!?]\s+)\W*(just|only)\s+here\b(?!\s+to\b)"
+    r"|\bsirf\s+is\s+chat\b|\bis\s+chat\s+ke\s+liye\b"
+    r"|सिर्फ\s*इस\s*चैट|इस\s*चैट\s*के\s*लिए",
     re.IGNORECASE,
 )
 
@@ -48,10 +54,79 @@ _THIS_CHAT_ONLY = re.compile(
 def says_this_chat_only(user_text: str) -> bool:
     """The user's message keeps something to this chat ("just for this
     chat", "is chat ke liye"), but not "every chat, not just this chat"."""
-    only = _THIS_CHAT_ONLY.search(user_text)
-    return bool(only) and not re.search(
-        r"\bnot\s*$", user_text[: only.start()] if only else "", re.IGNORECASE
+    return any(
+        not re.search(r"\bnot\s*$", user_text[: m.start()], re.IGNORECASE)
+        for m in _THIS_CHAT_ONLY.finditer(user_text)
     )
+
+
+_FILLER = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "but",
+        "by",
+        "for",
+        "from",
+        "i",
+        "in",
+        "is",
+        "it",
+        "its",
+        "me",
+        "my",
+        "no",
+        "not",
+        "now",
+        "of",
+        "on",
+        "or",
+        "our",
+        "out",
+        "so",
+        "than",
+        "that",
+        "the",
+        "then",
+        "this",
+        "to",
+        "too",
+        "was",
+        "were",
+        "with",
+        "you",
+        "your",
+        "actually",
+        "also",
+        "just",
+        "only",
+        "really",
+        "sorry",
+        "wait",
+        "hai",
+        "ka",
+        "ki",
+        "ke",
+        "se",
+    }
+)
+
+
+def _words(text: str) -> set[str]:
+    words = (w.replace(",", "") for w in re.findall(r"\w[\w,]*", text.lower()))
+    return {w for w in words if w and (len(w) > 1 or w.isdigit())}
+
+
+def in_users_words(text: str, old: str, said: str) -> bool:
+    """What ``text`` adds to ``old`` (its figures and words) is all in the
+    user's own message: the correction is theirs, not something the model
+    read in a tool result."""
+    return _words(text) - _words(old) - _FILLER <= _words(said)
 
 
 def says_every_chat(user_text: str, agent_line: str = "") -> bool:
@@ -153,42 +228,42 @@ async def add(
     source: str,
     every_chat: bool = False,
     replaces: ChatFact | None = None,
-    only_here: bool = False,
+    said: str | None = None,
 ) -> ChatFact:
     """Keep ``text``. A fact it replaces stops being in force. A correction
-    of a note for every chat updates it in every chat, unless the user
-    keeps the change to this chat (``only_here``)."""
+    of a note for every chat updates it in every chat when it comes from
+    the user's own message ``said``, and they don't keep it to this chat."""
     if kind not in KINDS:
         kind = "plan"
     text = " ".join(text.split())[:300]
     if replaces is not None and replaces.session_id is None and not every_chat:
-        if only_here:
+        if (
+            said is not None
+            and not says_this_chat_only(said)
+            and in_users_words(text, replaces.text, said)
+        ):
+            # "Salary is 80k, not 70k": the old figure is wrong everywhere.
+            every_chat = True
+        else:
             # A change for this chat only: the note for every chat still
             # holds in the others, and this newer one wins here.
             replaces = None
-        else:
-            # "Salary is 80k, not 70k": the old figure is wrong everywhere.
-            every_chat = True
-    if replaces is None:
-        # The same note again (a retry after a nudge): keep the one there is.
-        same = (
-            (
-                await db.execute(
-                    select(ChatFact).where(
-                        ChatFact.user_id == user_id,
-                        ChatFact.active.is_(True),
-                        ChatFact.text == text,
-                        ChatFact.session_id.is_(None)
-                        if every_chat
-                        else ChatFact.session_id == session_id,
-                    )
-                )
-            )
-            .scalars()
-            .first()
-        )
-        if same is not None:
-            return same
+    # The same note again (a retry after a nudge, or a correction that
+    # matches a note already there): keep the one there is.
+    where = [
+        ChatFact.user_id == user_id,
+        ChatFact.active.is_(True),
+        ChatFact.text == text,
+        ChatFact.session_id.is_(None) if every_chat else ChatFact.session_id == session_id,
+    ]
+    if replaces is not None:
+        where.append(ChatFact.id != replaces.id)
+    same = (await db.execute(select(ChatFact).where(*where))).scalars().first()
+    if same is not None:
+        if replaces is not None:
+            replaces.active = False
+            await db.flush()
+        return same
     fact = ChatFact(
         user_id=user_id,
         session_id=None if every_chat else session_id,
