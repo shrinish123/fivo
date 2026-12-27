@@ -5,15 +5,39 @@ prompt block and the routes that list and delete notes."""
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from app.agent import fact_check
-from app.guardrails import note_claims
+from app.guardrails import note_claims, note_scope
 from app.services import fact_service
 from tests.test_agent import _call, _events, _script_rounds
+
+_real_judge = note_scope.judge
+
+
+@pytest.fixture(autouse=True)
+def _scope(monkeypatch: Any) -> list[tuple[str, str]]:
+    """No test reaches a real model: where a note holds is read from a few
+    plain cues in the user's message. Returns what it was asked."""
+    asked: list[tuple[str, str]] = []
+
+    async def fake(user_text, agent_line, *, user_id, turn_id):
+        asked.append((user_text, agent_line))
+        t = user_text.lower()
+        if re.search(r"\b(just|only)\b", t):
+            return "this_chat"
+        if re.search(r"always|from now on|every chat|all my chats", t):
+            return "every_chat"
+        if re.match(r"(yes|haan)\b", t) and fact_service.asked_every_chat(agent_line):
+            return "every_chat"
+        return "unclear"
+
+    monkeypatch.setattr(note_scope, "judge", fake)
+    return asked
 
 
 @pytest.fixture(autouse=True)
@@ -773,16 +797,32 @@ async def test_a_yes_in_another_chat_after_the_change_cannot_reuse_the_old_note(
     assert await _notes(client, sid) == [("salary is 80k", True)]
 
 
-def test_this_chat_only_and_the_question_read_the_users_words() -> None:
-    assert fact_service.says_this_chat_only("ok, just this chat")
-    assert not fact_service.says_this_chat_only("keep it for every chat, not just this chat")
-    assert fact_service.asked_every_chat("Should I change it in every chat, or only here?")
-    assert not fact_service.asked_every_chat("Changed it in every chat.")
-    # Fifth review: a yes to some other question, and a yes that says no.
-    says = fact_service.says_every_chat
-    assert not says("yes", "Do you always get paid on the 1st?")
-    assert not says("yes", "Anything else you want me to always keep in mind?")
-    assert not says("ok, only this one", "Change it in every chat, or only here?")
-    assert not says("yes but not everywhere", "Change it in every chat, or only here?")
-    assert says("yes please", "Should I change it in all your chats?")
-    assert says("haan", "Har chat mein badal doon?")
+def test_fivo_asked_about_every_chat_only_when_its_question_names_it() -> None:
+    asked = fact_service.asked_every_chat
+    assert asked("Should I change it in every chat too?")
+    assert asked("Har chat mein badal doon?")
+    assert not asked("Changed it in every chat.")
+    assert not asked("Do you always get paid on the 1st?")
+
+
+@pytest.mark.asyncio
+async def test_the_scope_check_reads_its_model_answer(monkeypatch) -> None:
+    from app import gateway
+    from app.guardrails import note_scope
+
+    sent: list = []
+
+    async def fake(req):
+        sent.append(req)
+        return type("R", (), {"text": answers.pop(0)})()
+
+    answers = ['{"scope": "every_chat"}', '{"scope": "maybe"}', "not json"]
+    monkeypatch.setattr(gateway, "complete", fake)
+    monkeypatch.setattr(note_scope, "judge", _real_judge)
+    assert (
+        await note_scope.judge("yes", "Every chat too?", user_id="u", turn_id="t") == "every_chat"
+    )
+    assert await note_scope.judge("hm", "", user_id="u", turn_id="t") is None
+    assert await note_scope.judge("hm", "", user_id="u", turn_id="t") is None
+    assert sent[0].route == "chat.scope"
+    assert "The user's message:\nyes" in sent[0].messages[1]["content"]
