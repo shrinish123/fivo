@@ -42,17 +42,28 @@ _THIS_CHAT_ONLY = re.compile(
 )
 
 
+def says_this_chat_only(user_text: str) -> bool:
+    """The user's message keeps something to this chat ("just this chat"),
+    but not "every chat, not just this chat"."""
+    only = _THIS_CHAT_ONLY.search(user_text)
+    if only is None:
+        return False
+    return not re.search(r"\bnot\s*$", user_text[: only.start()], re.IGNORECASE)
+
+
 def says_every_chat(user_text: str, agent_line: str = "") -> bool:
     """The user's message says a note holds beyond this chat, or answers
     yes when Fivo's last line asked that."""
-    only = _THIS_CHAT_ONLY.search(user_text)
-    # ...but not "every chat, not just this chat".
-    if only and not re.search(r"\bnot\s*$", user_text[: only.start()], re.IGNORECASE):
+    if says_this_chat_only(user_text):
         return False
     if _EVERY_CHAT.search(user_text):
         return True
-    asked = "?" in agent_line and _EVERY_CHAT.search(agent_line)
-    return bool(_YES.search(user_text) and asked)
+    return bool(_YES.search(user_text)) and asked_every_chat(agent_line)
+
+
+def asked_every_chat(agent_line: str) -> bool:
+    """Fivo's last line asked whether something holds in every chat."""
+    return "?" in agent_line and bool(_EVERY_CHAT.search(agent_line))
 
 
 KINDS = ("correction", "plan", "rule")
@@ -144,102 +155,47 @@ async def add(
     every_chat: bool = False,
     replaces: ChatFact | None = None,
 ) -> ChatFact:
-    """Keep ``text``. A fact it replaces stops being in force.
-
-    A change to a note for every chat holds in every chat only when the
-    caller says so (``every_chat``, which only the user's own words set).
-    Otherwise it is kept for this chat, linked to the note it shadows, and
-    the note for every chat still holds in the others. Once the user says
-    the change holds everywhere, both the shadowed note and the chat's
-    copy stop being in force."""
+    """Keep ``text``. A fact it replaces stops being in force."""
     if kind not in KINDS:
         kind = "plan"
     text = " ".join(text.split())[:300]
-    shadows = None
-    if replaces is not None and replaces.session_id is None and not every_chat:
-        shadows, replaces = replaces, None
-    # The same note again (a retry after a nudge, or a change to the words
-    # of a note already there): keep the one there is.
-    where = [
-        ChatFact.user_id == user_id,
-        ChatFact.active.is_(True),
-        ChatFact.text == text,
-        ChatFact.session_id.is_(None) if every_chat else ChatFact.session_id == session_id,
-    ]
-    if replaces is not None:
-        where.append(ChatFact.id != replaces.id)
-    same = (await db.execute(select(ChatFact).where(*where))).scalars().first()
-    if same is not None and shadows is not None and same.replaces_id is None:
-        # This chat's note now stands in for the note for every chat.
-        same.replaces_id = shadows.id
-    if same is None:
-        before = replaces or shadows
-        same = ChatFact(
-            user_id=user_id,
-            session_id=None if every_chat else session_id,
-            kind=kind,
-            text=text,
-            source=source,
-            replaces_id=before.id if before is not None else None,
+    if replaces is None:
+        # The same note again (a retry after a nudge): keep the one there is.
+        same = (
+            (
+                await db.execute(
+                    select(ChatFact).where(
+                        ChatFact.user_id == user_id,
+                        ChatFact.active.is_(True),
+                        ChatFact.text == text,
+                        ChatFact.session_id.is_(None)
+                        if every_chat
+                        else ChatFact.session_id == session_id,
+                    )
+                )
+            )
+            .scalars()
+            .first()
         )
-        db.add(same)
+        if same is not None:
+            return same
+    if replaces is not None and replaces.session_id is None and not every_chat:
+        # A change for this chat only: the note for every chat still holds
+        # in the others, and this newer one wins here.
+        replaces = None
+    fact = ChatFact(
+        user_id=user_id,
+        session_id=None if every_chat else session_id,
+        kind=kind,
+        text=text,
+        source=source,
+        replaces_id=replaces.id if replaces is not None else None,
+    )
     if replaces is not None:
         replaces.active = False
-        if every_chat:
-            await _retire_copies(db, user_id, session_id, replaces, keep=same)
+    db.add(fact)
     await db.flush()
-    return same
-
-
-async def stands_in_for(
-    db: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID | None, fact: ChatFact
-) -> ChatFact | None:
-    """The note for every chat that ``fact``, a note for this chat, stands
-    in for here, followed back through this chat's later changes to it."""
-    cur: ChatFact | None = fact
-    seen: set[uuid.UUID] = set()
-    while cur is not None and cur.session_id is not None:
-        if cur.session_id != session_id or cur.replaces_id is None or cur.replaces_id in seen:
-            return None
-        seen.add(cur.replaces_id)
-        cur = await db.get(ChatFact, cur.replaces_id)
-        if cur is None or cur.user_id != user_id:
-            return None
-    return cur if cur is not fact else None
-
-
-async def _retire_copies(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    session_id: uuid.UUID | None,
-    replaced: ChatFact,
-    *,
-    keep: ChatFact,
-) -> None:
-    """A change now holds in every chat: the note for every chat that
-    ``replaced`` stood in for here, and this chat's own changes to that
-    note, stop being in force too. Other chats' changes stay theirs."""
-    root = (
-        replaced
-        if replaced.session_id is None
-        else await stands_in_for(db, user_id, session_id, replaced)
-    )
-    if root is None:
-        return
-    if root is not keep:
-        root.active = False
-    here = (
-        await db.execute(
-            select(ChatFact).where(
-                ChatFact.user_id == user_id,
-                ChatFact.active.is_(True),
-                ChatFact.session_id == session_id,
-            )
-        )
-    ).scalars()
-    for row in list(here):
-        if row is not keep and await stands_in_for(db, user_id, session_id, row) is root:
-            row.active = False
+    return fact
 
 
 async def drop(db: AsyncSession, fact: ChatFact) -> None:

@@ -251,7 +251,12 @@ async def _keep_what_the_check_found(
     itself this turn (it saw the whole turn; the check saw one message), or
     the guards answered the turn themselves (a refused message is never
     kept)."""
-    if record.guard_action != "release" or record.proposal_ids or _ran_ok(record, _SKIP_TOOLS):
+    if (
+        record.guard_action != "release"
+        or record.proposal_ids
+        or _ran_ok(record, _SKIP_TOOLS)
+        or _asked_about_every_chat(record)
+    ):
         # A turn that drafted a change, or ran a write: the note would
         # restate a change the user may still cancel.
         checking.cancel()
@@ -285,6 +290,12 @@ async def _keep_what_the_check_found(
         replaces=replaces,
     )
     return fact_view(fact)
+
+
+def _asked_about_every_chat(record: core.TurnRecord) -> bool:
+    """remember held a change to a note for every chat until the user
+    says where it holds: the check must not keep it for this chat now."""
+    return any((r.get("result") or {}).get("asks_every_chat") for r in record.tool_results)
 
 
 def _ran_ok(record: core.TurnRecord, names: frozenset[str]) -> bool:
