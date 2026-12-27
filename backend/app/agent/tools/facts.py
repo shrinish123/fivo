@@ -7,7 +7,6 @@ import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
-from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import fact_service
@@ -39,12 +38,9 @@ class RememberArgs(BaseModel):
         default=None,
         description=(
             "The id of a KEPT IN MIND fact this one corrects or updates. A change to a note "
-            "for every chat updates it in every chat, unless they keep it to this chat."
+            "for every chat stays in this chat unless they say it holds in every chat."
         ),
     )
-    # The user's own message, set by Fivo, never by the model: a change to a
-    # note for every chat holds everywhere only when it comes from these words.
-    said: SkipJsonSchema[str | None] = None
 
     @field_validator("text")
     @classmethod
@@ -80,14 +76,19 @@ async def remember(
         source="tool",
         every_chat=args.every_chat,
         replaces=replaces,
-        said=args.said,
     )
     where = "every chat" if fact.session_id is None else "this chat"
-    return {
+    out: dict[str, Any] = {
         "summary": f"Kept in mind for {where}: {fact.text}",
         "fact_id": fact_service.short_id(fact),
         **({"replaced": args.replaces} if replaces is not None else {}),
     }
+    if replaces is not None and replaces.session_id is None and fact.session_id is not None:
+        out["ask"] = (
+            "The note this changes holds in every chat and still does in the others. "
+            "Ask whether to change it in every chat too."
+        )
+    return out
 
 
 async def forget(
