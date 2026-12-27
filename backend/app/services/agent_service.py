@@ -283,7 +283,6 @@ async def _keep_what_the_check_found(
         source="check",
         every_chat=found.every_chat and fact_service.says_every_chat(user_text, agent_line),
         replaces=replaces,
-        said=user_text,
     )
     return fact_view(fact)
 
