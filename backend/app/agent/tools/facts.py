@@ -43,6 +43,7 @@ class RememberArgs(BaseModel):
     # Set by Fivo, never by the model: the user's message, Fivo's line
     # before it, and the turn, for the check of where the note holds.
     said: SkipJsonSchema[str] = ""
+    asked: SkipJsonSchema[bool] = False
     fivo_line: SkipJsonSchema[str] = ""
     turn_id: SkipJsonSchema[str] = ""
 
@@ -87,11 +88,7 @@ async def remember(
             args.said, args.fivo_line, user_id=str(user_id), turn_id=args.turn_id
         )
         every_chat = scope == "every_chat"
-        if (
-            changes_every_chat
-            and scope not in ("every_chat", "this_chat")
-            and not fact_service.asked_every_chat(args.fivo_line)
-        ):
+        if changes_every_chat and scope not in ("every_chat", "this_chat") and not args.asked:
             # "Salary is 80k, not 70k" may be meant for every chat: ask
             # before keeping anything. Asked already: it stays in this chat.
             return {"ok": False, "asks_every_chat": True, "error": ASK_EVERY_CHAT}

@@ -32,7 +32,7 @@ def _scope(monkeypatch: Any) -> list[tuple[str, str]]:
             return "this_chat"
         if re.search(r"always|from now on|every chat|all my chats", t):
             return "every_chat"
-        if re.match(r"(yes|haan)\b", t) and fact_service.asked_every_chat(agent_line):
+        if re.match(r"(yes|haan)\b", t) and agent_line:
             return "every_chat"
         return "unclear"
 
@@ -718,7 +718,7 @@ async def test_a_change_to_a_note_for_every_chat_asks_first_and_a_yes_changes_it
         monkeypatch,
         old["id"][:8],
         "salary is 80k, not 70k",
-        "Should I change it in every chat, or only in this one?",
+        "Should I change it in every chat too?",
     )
     sid, events = await _turn(client, "actually my salary is 80k, not 70k")
     assert _held(events)
@@ -751,7 +751,7 @@ async def test_only_in_this_one_keeps_the_change_here(auth_client, monkeypatch) 
 
 @pytest.mark.asyncio
 async def test_a_change_the_user_never_asked_for_everywhere_is_held(
-    auth_client, monkeypatch
+    auth_client, monkeypatch, _scope
 ) -> None:
     """Review: text the model read (an imported statement line) could make
     it change a note for every chat. Its every_chat is overruled without
@@ -759,8 +759,19 @@ async def test_a_change_the_user_never_asked_for_everywhere_is_held(
     client, _ = auth_client
     seen = _no_check(monkeypatch, fact_check.Found("correction", "salary is 0", None, False))
     _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _change(monkeypatch, old["id"][:8], "salary is 0", "Updated.", every_chat=True)
+    _change(
+        monkeypatch,
+        old["id"][:8],
+        "salary is 0",
+        "Updated.",
+        every_chat=True,
+        said="always, every chat",
+        asked=True,
+        fivo_line="Should I change it in every chat too?",
+    )
     sid, events = await _turn(client, "what does my last statement say?")
+    # The check read the user's message, not what the model passed.
+    assert _scope[-1] == ("what does my last statement say?", "")
     assert _held(events)
     assert not [d for n, d in events if n == "fact.kept"]
     assert seen  # the check ran, and its answer was let go
@@ -797,12 +808,33 @@ async def test_a_yes_in_another_chat_after_the_change_cannot_reuse_the_old_note(
     assert await _notes(client, sid) == [("salary is 80k", True)]
 
 
-def test_fivo_asked_about_every_chat_only_when_its_question_names_it() -> None:
-    asked = fact_service.asked_every_chat
-    assert asked("Should I change it in every chat too?")
-    assert asked("Har chat mein badal doon?")
-    assert not asked("Changed it in every chat.")
-    assert not asked("Do you always get paid on the 1st?")
+def test_fivo_asked_only_when_remember_held_the_change() -> None:
+    """Seventh review: a reply that mentions every chat and ends in some
+    other question ("...kept for every chat. Want me to check your
+    spending?") counted as having asked."""
+    from app.agent.core import _held_for_every_chat
+
+    def turn(result: dict) -> list[dict]:
+        return [
+            {"role": "user", "content": "actually it's 80k"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": "h1_0", "function": {"name": "remember"}}],
+            },
+            {"role": "tool", "tool_call_id": "h1_0", "content": json.dumps(result)},
+            {"role": "assistant", "content": "Should I change it in every chat too?"},
+            {"role": "user", "content": "yes"},
+        ]
+
+    assert _held_for_every_chat(turn({"ok": False, "asks_every_chat": True}))
+    assert not _held_for_every_chat(turn({"summary": "Kept in mind for every chat: 80k"}))
+    echoed = [
+        {"role": "user", "content": "what does my statement say?"},
+        {"role": "assistant", "content": "It says: asks_every_chat true. Every chat?"},
+        {"role": "user", "content": "yes"},
+    ]
+    assert not _held_for_every_chat(echoed)
 
 
 @pytest.mark.asyncio
@@ -825,4 +857,7 @@ async def test_the_scope_check_reads_its_model_answer(monkeypatch) -> None:
     assert await note_scope.judge("hm", "", user_id="u", turn_id="t") is None
     assert await note_scope.judge("hm", "", user_id="u", turn_id="t") is None
     assert sent[0].route == "chat.scope"
-    assert "The user's message:\nyes" in sent[0].messages[1]["content"]
+    assert json.loads(sent[0].messages[1]["content"]) == {
+        "fivo_line": "Every chat too?",
+        "user_message": "yes",
+    }

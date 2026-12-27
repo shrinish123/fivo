@@ -55,21 +55,6 @@ def says_every_chat(user_text: str, agent_line: str = "") -> bool:
     return bool(_YES.search(user_text) and asked)
 
 
-# Fivo asking about every chat names it: "always" in a question ("do you
-# always get paid on the 1st?") is not that question.
-_ALL_CHATS = re.compile(
-    r"\bevery\s*(chat|conversation)s?\b"
-    r"|\ball\s+(of\s+)?(my\s+|your\s+|the\s+)?(chats|conversations)\b"
-    r"|\beverywhere\b|\bhar\s+chat\b|हर\s*चैट",
-    re.IGNORECASE,
-)
-
-
-def asked_every_chat(agent_line: str) -> bool:
-    """Fivo's last line asked whether something holds in every chat."""
-    return "?" in agent_line and bool(_ALL_CHATS.search(agent_line))
-
-
 KINDS = ("correction", "plan", "rule")
 # Facts in one prompt; past this the oldest give way (a user with this many
 # standing notes in one chat is rare).

@@ -746,6 +746,31 @@ def _last_reply(history: list[dict[str, Any]]) -> str:
     )
 
 
+def _held_for_every_chat(history: list[dict[str, Any]]) -> bool:
+    """Fivo's last turn held a change to a note for every chat to ask where
+    it holds: read from that turn's remember results, not from its words."""
+    before = history[:-1]
+    start = max((k for k, m in enumerate(before) if m.get("role") == "user"), default=-1)
+    last_turn = before[start + 1 :]
+    ids = {
+        c.get("id")
+        for m in last_turn
+        if m.get("role") == "assistant"
+        for c in m.get("tool_calls") or []
+        if (c.get("function") or {}).get("name") == "remember"
+    }
+    for m in last_turn:
+        if m.get("role") != "tool" or m.get("tool_call_id") not in ids:
+            continue
+        try:
+            data = json.loads(m.get("content") or "")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("asks_every_chat") is True:
+            return True
+    return False
+
+
 def _lines(turn: Turn) -> list[str | Line]:
     """The lines a date may be read from, searched latest first. On chat,
     every user line comes with its day, so the undated copies in
@@ -789,11 +814,15 @@ async def _run_tool(
             "added": [{"name": n, "summary": tool_registry.REGISTRY[n].summary} for n in added],
         }
     if name == "remember":
-        # remember checks where a note holds against the user's own words.
+        # remember checks where a note holds against the user's own words;
+        # Fivo's line goes with them only when it is the question remember
+        # had Fivo ask (any other line may echo what a tool returned).
+        asked = _held_for_every_chat(turn.history)
         args = {
             **args,
             "said": turn.text,
-            "fivo_line": _last_reply(turn.history),
+            "asked": asked,
+            "fivo_line": _last_reply(turn.history) if asked else "",
             "turn_id": turn_id,
         }
     return await tool_registry.dispatch(
