@@ -734,18 +734,6 @@ async def _claims(
     return check.claims(text)
 
 
-def _last_reply(history: list[dict[str, Any]]) -> str:
-    """Fivo's last written line before this turn's message."""
-    return next(
-        (
-            str(m.get("content") or "")
-            for m in reversed(history[:-1])
-            if m.get("role") == "assistant" and m.get("content")
-        ),
-        "",
-    )
-
-
 def _last_turn(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Fivo's side of the turn before this one: after its user message."""
     before = history[:-1]
