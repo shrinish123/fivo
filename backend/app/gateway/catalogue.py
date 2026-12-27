@@ -182,8 +182,9 @@ ROUTES = {
             time_budget_s=4,
             max_attempts=2,
         ),
-        # Where a note holds (app/guardrails/note_scope.py), only when
-        # remember asks for every chat; with no answer it stays in the chat.
+        # Where a note holds (app/guardrails/note_scope.py), when remember
+        # asks for every chat or changes a note for every chat. No answer
+        # counts as unclear: a new note stays in the chat, a change asks.
         Route(
             "chat.scope",
             JSON,

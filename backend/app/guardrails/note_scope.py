@@ -25,8 +25,9 @@ SCOPES = ("every_chat", "this_chat", "unclear")
 
 PROMPT = """\
 Fivo is a personal-finance assistant that keeps notes for the user, either for one \
-chat or for every chat. You read the user's latest message, with Fivo's line just \
-before it. Decide where the user wants the note this message is about to hold.
+chat or for every chat. You get JSON with the user's latest message ("user_message") \
+and, when Fivo had just asked a question about it, Fivo's line ("fivo_line", else \
+empty). Decide where the user wants the note this message is about to hold.
 
 - "every_chat": the user's own message says it holds always, from now on, in every \
 chat or everywhere, in any language ("always keep answers short", "hamesha", "har \
@@ -53,8 +54,8 @@ async def judge(user_text: str, agent_line: str, *, user_id: str, turn_id: str) 
             {"role": "system", "content": PROMPT},
             {
                 "role": "user",
-                "content": (
-                    f"Fivo's line:\n{agent_line or '(none)'}\n\nThe user's message:\n{user_text}"
+                "content": json.dumps(
+                    {"fivo_line": agent_line, "user_message": user_text}, ensure_ascii=False
                 ),
             },
         ],
