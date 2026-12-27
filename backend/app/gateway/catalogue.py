@@ -182,6 +182,15 @@ ROUTES = {
             time_budget_s=4,
             max_attempts=2,
         ),
+        # Where a note holds (app/guardrails/note_scope.py), only when
+        # remember asks for every chat; with no answer it stays in the chat.
+        Route(
+            "chat.scope",
+            JSON,
+            (RouteEntry("anthropic/haiku-5-5"), RouteEntry("gemini/flash-lite")),
+            time_budget_s=4,
+            max_attempts=2,
+        ),
         # A chat's title after its first reply (app/agent/titles.py): a few
         # words, off the reply's path.
         Route(

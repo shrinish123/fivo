@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.guardrails import note_scope
 from app.services import fact_service
 
 
@@ -39,9 +40,11 @@ class RememberArgs(BaseModel):
         default=None,
         description="The id of a KEPT IN MIND fact this one corrects or updates.",
     )
-    # Set by Fivo, never by the model: its last line asked the user whether
-    # a change holds in every chat.
-    asked: SkipJsonSchema[bool] = False
+    # Set by Fivo, never by the model: the user's message, Fivo's line
+    # before it, and the turn, for the check of where the note holds.
+    said: SkipJsonSchema[str] = ""
+    fivo_line: SkipJsonSchema[str] = ""
+    turn_id: SkipJsonSchema[str] = ""
 
     @field_validator("text")
     @classmethod
@@ -54,9 +57,10 @@ class ForgetArgs(BaseModel):
 
 
 ASK_EVERY_CHAT = (
-    "Not kept yet: the note this changes holds in every chat. Ask, in the words "
-    '"every chat", whether to change it in every chat or only in this one; then call '
-    "remember again with their answer. Don't say anything was kept."
+    "Not kept yet: the note this changes holds in every chat. Ask one yes-or-no "
+    'question naming every chat, like "Should I change it in every chat too?"; then '
+    "call remember again with their answer (every_chat true on a yes). Don't say "
+    "anything was kept."
 )
 
 
@@ -75,9 +79,21 @@ async def remember(
                 "ok": False,
                 "error": f"No kept fact has the id {args.replaces!r}. Check KEPT IN MIND.",
             }
-        if replaces.session_id is None and not args.every_chat and not args.asked:
-            # "Salary is 80k, not 70k" may be meant for every chat. Only
-            # the user's words may say so: ask before keeping anything.
+    every_chat = False
+    changes_every_chat = replaces is not None and replaces.session_id is None
+    if args.every_chat or changes_every_chat:
+        # Only the user's own words may make a note hold in every chat.
+        scope = await note_scope.judge(
+            args.said, args.fivo_line, user_id=str(user_id), turn_id=args.turn_id
+        )
+        every_chat = scope == "every_chat"
+        if (
+            changes_every_chat
+            and scope not in ("every_chat", "this_chat")
+            and not fact_service.asked_every_chat(args.fivo_line)
+        ):
+            # "Salary is 80k, not 70k" may be meant for every chat: ask
+            # before keeping anything. Asked already: it stays in this chat.
             return {"ok": False, "asks_every_chat": True, "error": ASK_EVERY_CHAT}
     fact = await fact_service.add(
         session,
@@ -86,7 +102,7 @@ async def remember(
         kind=args.kind,
         text=args.text,
         source="tool",
-        every_chat=args.every_chat,
+        every_chat=every_chat,
         replaces=replaces,
     )
     where = "every chat" if fact.session_id is None else "this chat"

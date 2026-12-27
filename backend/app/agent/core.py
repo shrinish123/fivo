@@ -48,7 +48,6 @@ from app.agent.tool_schemas import tool_definitions
 from app.core import llm_usage
 from app.guardrails import Verdict, classifier, identity, note_claims, policy, rules, write_safety
 from app.models.user import User
-from app.services import fact_service
 from trustdates import lex
 from trustdates.read import Line
 
@@ -545,7 +544,7 @@ async def run_turn(db: AsyncSession, surface: Surface, turn: Turn) -> AsyncGener
                 # One after another: the tools share one database session,
                 # which can't run two statements at once.
                 results = [
-                    await _run_tool(name, args, tool_names, db, turn, surface)
+                    await _run_tool(name, args, tool_names, db, turn, surface, turn_id)
                     for name, args in parsed
                 ]
                 saved_now = False
@@ -775,6 +774,7 @@ async def _run_tool(
     db: AsyncSession,
     turn: Turn,
     surface: Surface,
+    turn_id: str = "",
 ) -> dict[str, Any]:
     if args is None:
         return {"ok": False, "error": "Arguments were not a JSON object. Call the tool again."}
@@ -788,20 +788,14 @@ async def _run_tool(
             "ok": True,
             "added": [{"name": n, "summary": tool_registry.REGISTRY[n].summary} for n in added],
         }
-    if (
-        name == "remember"
-        and args.get("every_chat")
-        and not fact_service.says_every_chat(turn.text, _last_reply(turn.history))
-    ):
-        # Only the user's own words make a note hold in every chat.
-        args = {**args, "every_chat": False}
     if name == "remember":
-        # The user has said where a change holds: in this message ("just
-        # this chat"), or answering Fivo's question about every chat.
-        settled = fact_service.says_this_chat_only(turn.text) or fact_service.asked_every_chat(
-            _last_reply(turn.history)
-        )
-        args = {**args, "asked": settled}
+        # remember checks where a note holds against the user's own words.
+        args = {
+            **args,
+            "said": turn.text,
+            "fivo_line": _last_reply(turn.history),
+            "turn_id": turn_id,
+        }
     return await tool_registry.dispatch(
         name,
         args,
