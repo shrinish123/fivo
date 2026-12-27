@@ -633,3 +633,118 @@ async def test_a_note_turn_that_claims_more_twice_says_the_note_is_kept(
     _, events = await _turn(client, "keep food under 4000")
     shown = "".join(d["delta"] for n, d in events if n == "text.delta")
     assert shown == write_safety.NOTE_SAFE_REPLY
+
+
+async def _salary_note_for_every_chat(client: Any, monkeypatch: Any) -> tuple[str, dict]:
+    _script_rounds(
+        monkeypatch,
+        [
+            [_call("remember", {"text": "salary is 70k", "kind": "plan", "every_chat": True})],
+            [("text", "Noted for every chat.")],
+        ],
+    )
+    sid, _ = await _turn(client, "always remember my salary is 70k")
+    old = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()[0]
+    return sid, old
+
+
+@pytest.mark.asyncio
+async def test_a_correction_of_a_note_for_every_chat_updates_it_everywhere(
+    auth_client, monkeypatch
+) -> None:
+    """The user's call, 27 Dec 2026: "salary is 80k, not 70k" said in one
+    chat fixes the note in every chat, without "always"."""
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    _, old = await _salary_note_for_every_chat(client, monkeypatch)
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _call(
+                    "remember",
+                    {
+                        "text": "salary is 80k, not 70k",
+                        "kind": "correction",
+                        "replaces": old["id"][:8],
+                    },
+                )
+            ],
+            [("text", "Updated.")],
+        ],
+    )
+    other, events = await _turn(client, "actually my salary is 80k, not 70k")
+    results = [d for n, d in events if n == "tool.result"]
+    assert any("Kept in mind for every chat" in json.dumps(d) for d in results)
+    sent = _script_rounds(monkeypatch, [[("text", "Hi.")]])
+    fresh, _ = await _turn(client, "hello there")
+    prompt = sent[0]["messages"][0]["content"]
+    assert "salary is 80k, not 70k" in prompt and "salary is 70k\n" not in prompt
+    for sid in (other, fresh):
+        facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
+        assert [(f["text"], f["every_chat"]) for f in facts] == [("salary is 80k, not 70k", True)]
+
+
+@pytest.mark.asyncio
+async def test_the_fact_check_corrects_a_note_for_every_chat_everywhere(
+    auth_client, monkeypatch
+) -> None:
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    _, old = await _salary_note_for_every_chat(client, monkeypatch)
+    _no_check(
+        monkeypatch,
+        fact_check.Found("correction", "salary is 80k, not 70k", old["id"][:8], False),
+    )
+    _script_rounds(monkeypatch, [[("text", "Got it, 80k.")]])
+    await _turn(client, "my salary is 80k now, not 70k")
+    _no_check(monkeypatch)
+    _script_rounds(monkeypatch, [[("text", "Hi.")]])
+    fresh, _ = await _turn(client, "hello there")
+    facts = (await client.get(f"/api/v1/agent/sessions/{fresh}/facts")).json()
+    assert [(f["text"], f["every_chat"]) for f in facts] == [("salary is 80k, not 70k", True)]
+
+
+@pytest.mark.asyncio
+async def test_the_model_cannot_keep_a_correction_to_one_chat_by_itself(
+    auth_client, monkeypatch
+) -> None:
+    """only_here comes from the user's words; a model that sets it is
+    overruled, and the schema it reads never shows it."""
+    client, _ = auth_client
+    _no_check(monkeypatch)
+    _, old = await _salary_note_for_every_chat(client, monkeypatch)
+    _script_rounds(
+        monkeypatch,
+        [
+            [
+                _call(
+                    "remember",
+                    {
+                        "text": "salary is 80k",
+                        "kind": "correction",
+                        "replaces": old["id"][:8],
+                        "only_here": True,
+                    },
+                )
+            ],
+            [("text", "Updated.")],
+        ],
+    )
+    sid, _ = await _turn(client, "my salary is 80k now")
+    facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
+    assert [(f["text"], f["every_chat"]) for f in facts] == [("salary is 80k", True)]
+    from app.agent.tools.facts import RememberArgs
+
+    assert "only_here" not in json.dumps(RememberArgs.model_json_schema())
+
+
+def test_this_chat_only_reads_the_users_words() -> None:
+    only = fact_service.says_this_chat_only
+    assert only("for this chat count the rent")
+    assert only("just in this conversation, salary is 80k")
+    assert only("only here, use 80k")
+    assert only("is chat ke liye 80k maan lo")
+    assert only("इस चैट के लिए 80k")
+    assert not only("my salary is 80k, not 70k")
+    assert not only("keep it for every chat, not just this chat")
