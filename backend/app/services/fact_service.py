@@ -37,17 +37,27 @@ _YES = re.compile(
 
 
 _THIS_CHAT_ONLY = re.compile(
-    r"\b(just|only)\s+(for\s+|in\s+)?this\s+(chat|conversation)\b|\bsirf\s+is\s+chat\b",
+    r"\b(just|only)\s+((for|in)\s+)?this\s+(chat|conversation)\b"
+    r"|\b(for|in)\s+this\s+(chat|conversation)\b|\b(just|only)\s+here\b"
+    r"|\bhere\s+only\b|\bsirf\s+is\s+chat\b|\bis\s+chat\s+(ke\s+liye|mein|me)\b"
+    r"|(सिर्फ\s*)?इस\s*चैट\s*(के\s*लिए|में)",
     re.IGNORECASE,
 )
+
+
+def says_this_chat_only(user_text: str) -> bool:
+    """The user's message keeps something to this chat ("just for this
+    chat", "is chat ke liye"), but not "every chat, not just this chat"."""
+    only = _THIS_CHAT_ONLY.search(user_text)
+    return bool(only) and not re.search(
+        r"\bnot\s*$", user_text[: only.start()] if only else "", re.IGNORECASE
+    )
 
 
 def says_every_chat(user_text: str, agent_line: str = "") -> bool:
     """The user's message says a note holds beyond this chat, or answers
     yes when Fivo's last line asked that."""
-    only = _THIS_CHAT_ONLY.search(user_text)
-    # ...but not "every chat, not just this chat".
-    if only and not re.search(r"\bnot\s*$", user_text[: only.start()], re.IGNORECASE):
+    if says_this_chat_only(user_text):
         return False
     if _EVERY_CHAT.search(user_text):
         return True
@@ -143,11 +153,22 @@ async def add(
     source: str,
     every_chat: bool = False,
     replaces: ChatFact | None = None,
+    only_here: bool = False,
 ) -> ChatFact:
-    """Keep ``text``. A fact it replaces stops being in force."""
+    """Keep ``text``. A fact it replaces stops being in force. A correction
+    of a note for every chat updates it in every chat, unless the user
+    keeps the change to this chat (``only_here``)."""
     if kind not in KINDS:
         kind = "plan"
     text = " ".join(text.split())[:300]
+    if replaces is not None and replaces.session_id is None and not every_chat:
+        if only_here:
+            # A change for this chat only: the note for every chat still
+            # holds in the others, and this newer one wins here.
+            replaces = None
+        else:
+            # "Salary is 80k, not 70k": the old figure is wrong everywhere.
+            every_chat = True
     if replaces is None:
         # The same note again (a retry after a nudge): keep the one there is.
         same = (
@@ -168,10 +189,6 @@ async def add(
         )
         if same is not None:
             return same
-    if replaces is not None and replaces.session_id is None and not every_chat:
-        # A change for this chat only: the note for every chat still holds
-        # in the others, and this newer one wins here.
-        replaces = None
     fact = ChatFact(
         user_id=user_id,
         session_id=None if every_chat else session_id,

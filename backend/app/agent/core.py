@@ -795,6 +795,8 @@ async def _run_tool(
     ):
         # Only the user's own words make a note hold in every chat.
         args = {**args, "every_chat": False}
+    if name == "remember":
+        args = {**args, "only_here": fact_service.says_this_chat_only(turn.text)}
     return await tool_registry.dispatch(
         name,
         args,
