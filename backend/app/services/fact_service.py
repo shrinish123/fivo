@@ -56,14 +56,33 @@ def says_every_chat(user_text: str, agent_line: str = "") -> bool:
     yes when Fivo's last line asked that."""
     if says_this_chat_only(user_text):
         return False
-    if _EVERY_CHAT.search(user_text):
+    if any(
+        not re.search(r"\b(not|no)\s*$", user_text[: m.start()], re.IGNORECASE)
+        for m in _EVERY_CHAT.finditer(user_text)
+    ):
+        # ...but not "not everywhere".
         return True
-    return bool(_YES.search(user_text)) and asked_every_chat(agent_line)
+    return (
+        bool(_YES.search(user_text))
+        and not _BUT_NOT.search(user_text)
+        and asked_every_chat(agent_line)
+    )
+
+
+# Fivo asking about every chat names it: "always" in a question ("do you
+# always get paid on the 1st?") is not that question.
+_ALL_CHATS = re.compile(
+    r"\bevery\s*(chat|conversation)s?\b|\ball\s+(of\s+)?(my\s+|your\s+|the\s+)?(chats|conversations)\b"
+    r"|\beverywhere\b|\bhar\s+chat\b|हर\s*चैट",
+    re.IGNORECASE,
+)
+# "Ok, only this one" opens like a yes.
+_BUT_NOT = re.compile(r"\b(only|just|sirf|bas|not|no|nahi|mat)\b|नहीं|सिर्फ", re.IGNORECASE)
 
 
 def asked_every_chat(agent_line: str) -> bool:
     """Fivo's last line asked whether something holds in every chat."""
-    return "?" in agent_line and bool(_EVERY_CHAT.search(agent_line))
+    return "?" in agent_line and bool(_ALL_CHATS.search(agent_line))
 
 
 KINDS = ("correction", "plan", "rule")
