@@ -795,6 +795,13 @@ async def _run_tool(
     ):
         # Only the user's own words make a note hold in every chat.
         args = {**args, "every_chat": False}
+    if name == "remember":
+        # The user has said where a change holds: in this message ("just
+        # this chat"), or answering Fivo's question about every chat.
+        settled = fact_service.says_this_chat_only(turn.text) or fact_service.asked_every_chat(
+            _last_reply(turn.history)
+        )
+        args = {**args, "asked": settled}
     return await tool_registry.dispatch(
         name,
         args,

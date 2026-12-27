@@ -423,8 +423,8 @@ async def test_a_correction_of_a_note_for_every_chat_stays_for_every_chat(
 async def test_a_change_for_this_chat_leaves_the_note_for_every_chat(
     auth_client, monkeypatch
 ) -> None:
-    """A change to a note for every chat, from words that never say it
-    holds everywhere, stays in this chat; the note holds in the others."""
+    """Words that keep a change to this chat leave the note for every chat
+    in force in the others, with no question first."""
     client, _ = auth_client
     _no_check(monkeypatch)
     _script_rounds(
@@ -448,7 +448,7 @@ async def test_a_change_for_this_chat_leaves_the_note_for_every_chat(
             [("text", "Okay, for this chat.")],
         ],
     )
-    await _turn(client, "for this chat count the rent", sid)
+    await _turn(client, "just for this chat, count the rent", sid)
     facts = (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
     assert sorted((f["text"], f["every_chat"]) for f in facts) == [
         ("count rent", False),
@@ -659,7 +659,7 @@ async def _new_chat(client: Any, monkeypatch: Any) -> str:
     return sid
 
 
-def _correct(monkeypatch: Any, replaces: str, text: str, reply: str, **extra: Any) -> None:
+def _change(monkeypatch: Any, replaces: str, text: str, reply: str, **extra: Any) -> None:
     _script_rounds(
         monkeypatch,
         [
@@ -674,40 +674,36 @@ def _correct(monkeypatch: Any, replaces: str, text: str, reply: str, **extra: An
     )
 
 
+def _held(events: list) -> bool:
+    return any(n == "tool.result" and d["data"].get("asks_every_chat") for n, d in events)
+
+
 @pytest.mark.asyncio
-async def test_a_change_to_a_note_for_every_chat_asks_before_it_holds_everywhere(
+async def test_a_change_to_a_note_for_every_chat_asks_first_and_a_yes_changes_it_everywhere(
     auth_client, monkeypatch
 ) -> None:
     """The user's call, 27 Dec 2026: "salary is 80k, not 70k" should fix the
     note in every chat. Only the user's words may say so (text the model
-    read could ask for it too), so Fivo keeps it here and asks; a yes
-    changes it in every chat, and this chat's copy goes with the old note."""
+    read could ask for it too), so remember keeps nothing until they answer
+    Fivo's question; a yes changes it everywhere."""
     client, _ = auth_client
     _no_check(monkeypatch)
     _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _correct(
+    _no_check(monkeypatch, fact_check.Found("correction", "salary is 80k", old["id"][:8], False))
+    _change(
         monkeypatch,
         old["id"][:8],
         "salary is 80k, not 70k",
-        "Updated here. Should I change it in every chat too?",
+        "Should I change it in every chat, or only in this one?",
     )
     sid, events = await _turn(client, "actually my salary is 80k, not 70k")
-    results = json.dumps([d for n, d in events if n == "tool.result"])
-    assert "whether to change it in every chat too" in results
-    assert await _notes(client, sid) == [
-        ("salary is 70k", True),
-        ("salary is 80k, not 70k", False),
-    ]
-    assert await _notes(client, await _new_chat(client, monkeypatch)) == [("salary is 70k", True)]
-    here = next(
-        f
-        for f in (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
-        if not f["every_chat"]
-    )
-    _correct(
-        monkeypatch, here["id"][:8], "salary is 80k, not 70k", "Done, every chat.", every_chat=True
-    )
-    await _turn(client, "yes", sid)
+    assert _held(events)
+    assert not [d for n, d in events if n == "fact.kept"]
+    assert await _notes(client, sid) == [("salary is 70k", True)]
+    _no_check(monkeypatch)
+    _change(monkeypatch, old["id"][:8], "salary is 80k, not 70k", "Done.", every_chat=True)
+    _, events = await _turn(client, "yes", sid)
+    assert not _held(events)
     assert await _notes(client, sid) == [("salary is 80k, not 70k", True)]
     assert await _notes(client, await _new_chat(client, monkeypatch)) == [
         ("salary is 80k, not 70k", True)
@@ -715,32 +711,35 @@ async def test_a_change_to_a_note_for_every_chat_asks_before_it_holds_everywhere
 
 
 @pytest.mark.asyncio
-async def test_a_yes_that_replaces_the_note_for_every_chat_retires_this_chats_copy(
-    auth_client, monkeypatch
-) -> None:
+async def test_only_in_this_one_keeps_the_change_here(auth_client, monkeypatch) -> None:
     client, _ = auth_client
     _no_check(monkeypatch)
     _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _correct(monkeypatch, old["id"][:8], "salary is 80k", "Should I change it in every chat?")
+    _change(monkeypatch, old["id"][:8], "salary is 80k", "Change it in every chat, or only here?")
     sid, _ = await _turn(client, "my salary is 80k now")
-    _correct(monkeypatch, old["id"][:8], "salary is 80k", "Done.", every_chat=True)
-    await _turn(client, "yes", sid)
-    assert await _notes(client, sid) == [("salary is 80k", True)]
+    _change(monkeypatch, old["id"][:8], "salary is 80k", "Okay, only in this chat.")
+    _, events = await _turn(client, "only in this one", sid)
+    assert not _held(events)
+    assert await _notes(client, sid) == [("salary is 70k", True), ("salary is 80k", False)]
+    assert await _notes(client, await _new_chat(client, monkeypatch)) == [("salary is 70k", True)]
 
 
 @pytest.mark.asyncio
-async def test_a_change_without_the_users_words_stays_in_this_chat(
+async def test_a_change_the_user_never_asked_for_everywhere_is_held(
     auth_client, monkeypatch
 ) -> None:
     """Review: text the model read (an imported statement line) could make
-    it change a note for every chat; the model asking for every chat is
-    overruled unless the user's own message says so."""
+    it change a note for every chat. Its every_chat is overruled without
+    the user's words, and the change waits for the user's answer."""
     client, _ = auth_client
-    _no_check(monkeypatch)
+    seen = _no_check(monkeypatch, fact_check.Found("correction", "salary is 0", None, False))
     _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _correct(monkeypatch, old["id"][:8], "salary is 0", "Updated.", every_chat=True)
-    await _turn(client, "what does my last statement say?")
-    assert await _notes(client, await _new_chat(client, monkeypatch)) == [("salary is 70k", True)]
+    _change(monkeypatch, old["id"][:8], "salary is 0", "Updated.", every_chat=True)
+    sid, events = await _turn(client, "what does my last statement say?")
+    assert _held(events)
+    assert not [d for n, d in events if n == "fact.kept"]
+    assert seen  # the check ran, and its answer was let go
+    assert await _notes(client, sid) == [("salary is 70k", True)]
 
 
 @pytest.mark.asyncio
@@ -748,92 +747,33 @@ async def test_always_changes_a_note_for_every_chat_at_once(auth_client, monkeyp
     client, _ = auth_client
     _no_check(monkeypatch)
     _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _correct(monkeypatch, old["id"][:8], "salary is 80k", "Updated everywhere.", every_chat=True)
-    await _turn(client, "from now on my salary is 80k")
+    _change(monkeypatch, old["id"][:8], "salary is 80k", "Updated everywhere.", every_chat=True)
+    _, events = await _turn(client, "from now on my salary is 80k")
+    assert not _held(events)
     assert await _notes(client, await _new_chat(client, monkeypatch)) == [("salary is 80k", True)]
 
 
 @pytest.mark.asyncio
-async def test_the_fact_check_keeps_a_change_to_a_note_for_every_chat_here(
+async def test_a_yes_in_another_chat_after_the_change_cannot_reuse_the_old_note(
     auth_client, monkeypatch
 ) -> None:
+    """Fourth review: two chats each saying yes left two notes for every
+    chat. The old note is gone after the first yes, so the second change
+    is told to pick the note in force."""
     client, _ = auth_client
     _no_check(monkeypatch)
     _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _no_check(monkeypatch, fact_check.Found("correction", "salary is 80k", old["id"][:8], False))
-    _script_rounds(monkeypatch, [[("text", "Got it, 80k.")]])
-    sid, _ = await _turn(client, "my salary is 80k now, not 70k")
-    _no_check(monkeypatch)
-    assert await _notes(client, sid) == [("salary is 70k", True), ("salary is 80k", False)]
-    assert await _notes(client, await _new_chat(client, monkeypatch)) == [("salary is 70k", True)]
-
-
-@pytest.mark.asyncio
-async def test_a_change_that_matches_a_note_for_every_chat_keeps_one(
-    auth_client, monkeypatch
-) -> None:
-    client, _ = auth_client
-    _no_check(monkeypatch)
-    _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _script_rounds(
-        monkeypatch,
-        [
-            [_call("remember", {"text": "salary is 80k", "kind": "plan", "every_chat": True})],
-            [("text", "Noted.")],
-        ],
-    )
-    sid, _ = await _turn(client, "always remember my salary is 80k")
-    _correct(monkeypatch, old["id"][:8], "salary is 80k", "Updated.", every_chat=True)
-    await _turn(client, "always: the salary is 80k, not 70k", sid)
+    _change(monkeypatch, old["id"][:8], "salary is 80k", "Updated everywhere.", every_chat=True)
+    await _turn(client, "from now on my salary is 80k")
+    _change(monkeypatch, old["id"][:8], "salary is 85k", "Updated.", every_chat=True)
+    sid, events = await _turn(client, "always: my salary is 85k")
+    results = [d for n, d in events if n == "tool.result"]
+    assert results and not results[0]["ok"] and "No kept fact" in results[0]["summary"]
     assert await _notes(client, sid) == [("salary is 80k", True)]
 
 
-@pytest.mark.asyncio
-async def test_a_yes_after_a_second_change_here_retires_the_note_for_every_chat(
-    auth_client, monkeypatch
-) -> None:
-    """Third review: 80k, then "actually 85k" before answering, then a yes:
-    the old 70k stayed in force in every other chat."""
-    client, _ = auth_client
-    _no_check(monkeypatch)
-    _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _correct(monkeypatch, old["id"][:8], "salary is 80k", "Change it in every chat too?")
-    sid, _ = await _turn(client, "my salary is 80k now")
-    first = next(
-        f
-        for f in (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
-        if not f["every_chat"]
-    )
-    _correct(monkeypatch, first["id"][:8], "salary is 85k", "Change it in every chat too?")
-    sid, events = await _turn(client, "actually 85k", sid)
-    assert "every chat" in json.dumps([d for n, d in events if n == "tool.result"])
-    second = next(
-        f
-        for f in (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
-        if not f["every_chat"]
-    )
-    _correct(monkeypatch, second["id"][:8], "salary is 85k", "Done.", every_chat=True)
-    await _turn(client, "yes", sid)
-    assert await _notes(client, sid) == [("salary is 85k", True)]
-    assert await _notes(client, await _new_chat(client, monkeypatch)) == [("salary is 85k", True)]
-
-
-@pytest.mark.asyncio
-async def test_a_yes_on_the_note_for_every_chat_retires_every_change_here(
-    auth_client, monkeypatch
-) -> None:
-    client, _ = auth_client
-    _no_check(monkeypatch)
-    _, old = await _salary_note_for_every_chat(client, monkeypatch)
-    _correct(monkeypatch, old["id"][:8], "salary is 80k", "Change it in every chat too?")
-    sid, _ = await _turn(client, "my salary is 80k now")
-    first = next(
-        f
-        for f in (await client.get(f"/api/v1/agent/sessions/{sid}/facts")).json()
-        if not f["every_chat"]
-    )
-    _correct(monkeypatch, first["id"][:8], "salary is 85k", "Change it in every chat too?")
-    await _turn(client, "actually 85k", sid)
-    _correct(monkeypatch, old["id"][:8], "salary is 85k", "Done.", every_chat=True)
-    await _turn(client, "yes", sid)
-    assert await _notes(client, sid) == [("salary is 85k", True)]
+def test_this_chat_only_and_the_question_read_the_users_words() -> None:
+    assert fact_service.says_this_chat_only("ok, just this chat")
+    assert not fact_service.says_this_chat_only("keep it for every chat, not just this chat")
+    assert fact_service.asked_every_chat("Should I change it in every chat, or only here?")
+    assert not fact_service.asked_every_chat("Changed it in every chat.")

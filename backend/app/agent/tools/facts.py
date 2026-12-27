@@ -7,6 +7,7 @@ import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import fact_service
@@ -36,11 +37,11 @@ class RememberArgs(BaseModel):
     )
     replaces: str | None = Field(
         default=None,
-        description=(
-            "The id of a KEPT IN MIND fact this one corrects or updates. A change to a note "
-            "for every chat stays in this chat unless they say it holds in every chat."
-        ),
+        description="The id of a KEPT IN MIND fact this one corrects or updates.",
     )
+    # Set by Fivo, never by the model: its last line asked the user whether
+    # a change holds in every chat.
+    asked: SkipJsonSchema[bool] = False
 
     @field_validator("text")
     @classmethod
@@ -50,6 +51,13 @@ class RememberArgs(BaseModel):
 
 class ForgetArgs(BaseModel):
     fact_id: str = Field(..., description="The id of the KEPT IN MIND fact to drop.")
+
+
+ASK_EVERY_CHAT = (
+    "Not kept yet: the note this changes holds in every chat. Ask, in the words "
+    '"every chat", whether to change it in every chat or only in this one; then call '
+    "remember again with their answer. Don't say anything was kept."
+)
 
 
 async def remember(
@@ -67,6 +75,10 @@ async def remember(
                 "ok": False,
                 "error": f"No kept fact has the id {args.replaces!r}. Check KEPT IN MIND.",
             }
+        if replaces.session_id is None and not args.every_chat and not args.asked:
+            # "Salary is 80k, not 70k" may be meant for every chat. Only
+            # the user's words may say so: ask before keeping anything.
+            return {"ok": False, "asks_every_chat": True, "error": ASK_EVERY_CHAT}
     fact = await fact_service.add(
         session,
         user_id,
@@ -78,22 +90,11 @@ async def remember(
         replaces=replaces,
     )
     where = "every chat" if fact.session_id is None else "this chat"
-    out: dict[str, Any] = {
+    return {
         "summary": f"Kept in mind for {where}: {fact.text}",
         "fact_id": fact_service.short_id(fact),
         **({"replaced": args.replaces} if replaces is not None else {}),
     }
-    shadowed = (
-        await fact_service.stands_in_for(session, user_id, session_id, fact)
-        if fact.session_id is not None
-        else None
-    )
-    if shadowed is not None and shadowed.active:
-        out["ask"] = (
-            "The note this changes holds in every chat and still does in the others. "
-            'Ask, in the words "every chat", whether to change it in every chat too.'
-        )
-    return out
 
 
 async def forget(
