@@ -27,14 +27,20 @@ async def _list(client: Any, **params: Any) -> list[dict[str, Any]]:
 @pytest.fixture(autouse=True)
 def _no_titles_or_facts(monkeypatch: Any) -> None:
     """No background title writer or fact check in these tests (the title
-    tests below put their own in)."""
+    tests below put their own in), and no model reading where a note holds:
+    "always" means every chat."""
     from app.agent import fact_check, titles
+    from app.guardrails import note_scope
 
     async def nothing(*_a: Any, **_k: Any) -> None:
         return None
 
+    async def scope(user_text: str, *_a: Any, **_k: Any) -> str:
+        return "every_chat" if "always" in user_text.lower() else "unclear"
+
     monkeypatch.setattr(fact_check, "check", nothing)
     monkeypatch.setattr(titles, "start", lambda *_a: None)
+    monkeypatch.setattr(note_scope, "judge", scope)
 
 
 @pytest.mark.asyncio

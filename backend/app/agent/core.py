@@ -746,12 +746,29 @@ def _last_reply(history: list[dict[str, Any]]) -> str:
     )
 
 
+def _last_turn(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fivo's side of the turn before this one: after its user message."""
+    before = history[:-1]
+    start = max((k for k, m in enumerate(before) if m.get("role") == "user"), default=-1)
+    return before[start + 1 :]
+
+
+def _last_turn_reply(history: list[dict[str, Any]]) -> str:
+    """What Fivo wrote in the turn before this one, or "" (never an older line)."""
+    return next(
+        (
+            str(m.get("content") or "")
+            for m in reversed(_last_turn(history))
+            if m.get("role") == "assistant" and m.get("content")
+        ),
+        "",
+    )
+
+
 def _held_for_every_chat(history: list[dict[str, Any]]) -> bool:
     """Fivo's last turn held a change to a note for every chat to ask where
     it holds: read from that turn's remember results, not from its words."""
-    before = history[:-1]
-    start = max((k for k, m in enumerate(before) if m.get("role") == "user"), default=-1)
-    last_turn = before[start + 1 :]
+    last_turn = _last_turn(history)
     ids = {
         c.get("id")
         for m in last_turn
@@ -822,7 +839,7 @@ async def _run_tool(
             **args,
             "said": turn.text,
             "asked": asked,
-            "fivo_line": _last_reply(turn.history) if asked else "",
+            "fivo_line": _last_turn_reply(turn.history) if asked else "",
             "turn_id": turn_id,
         }
     return await tool_registry.dispatch(
