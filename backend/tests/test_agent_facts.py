@@ -774,7 +774,7 @@ async def test_a_change_the_user_never_asked_for_everywhere_is_held(
     assert _scope[-1] == ("what does my last statement say?", "")
     assert _held(events)
     assert not [d for n, d in events if n == "fact.kept"]
-    assert seen  # the check ran, and its answer was let go
+    assert seen[-1] == "what does my last statement say?"  # it ran; its answer was let go
     assert await _notes(client, sid) == [("salary is 70k", True)]
 
 
@@ -835,6 +835,32 @@ def test_fivo_asked_only_when_remember_held_the_change() -> None:
         {"role": "user", "content": "yes"},
     ]
     assert not _held_for_every_chat(echoed)
+    # Another tool's result with the same key is not remember's.
+    other = turn({"ok": False, "asks_every_chat": True})
+    other[1]["tool_calls"][0]["function"]["name"] = "list_transactions"
+    assert not _held_for_every_chat(other)
+    # Held two turns ago: the user has moved on.
+    later = [
+        *turn({"ok": False, "asks_every_chat": True})[:-1],
+        {"role": "user", "content": "show my food spend"},
+        {"role": "assistant", "content": "₹4,200 so far."},
+        {"role": "user", "content": "yes"},
+    ]
+    assert not _held_for_every_chat(later)
+
+
+def test_the_question_is_the_held_turns_own_line() -> None:
+    from app.agent.core import _last_turn_reply
+
+    history = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "Older line, every chat?"},
+        {"role": "user", "content": "actually 80k"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "h1_0"}]},
+        {"role": "tool", "tool_call_id": "h1_0", "content": "{}"},
+        {"role": "user", "content": "yes"},
+    ]
+    assert _last_turn_reply(history) == ""
 
 
 @pytest.mark.asyncio
