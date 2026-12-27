@@ -169,6 +169,9 @@ async def add(
     if replaces is not None:
         where.append(ChatFact.id != replaces.id)
     same = (await db.execute(select(ChatFact).where(*where))).scalars().first()
+    if same is not None and shadows is not None and same.replaces_id is None:
+        # This chat's note now stands in for the note for every chat.
+        same.replaces_id = shadows.id
     if same is None:
         before = replaces or shadows
         same = ChatFact(
@@ -188,6 +191,23 @@ async def add(
     return same
 
 
+async def stands_in_for(
+    db: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID | None, fact: ChatFact
+) -> ChatFact | None:
+    """The note for every chat that ``fact``, a note for this chat, stands
+    in for here, followed back through this chat's later changes to it."""
+    cur: ChatFact | None = fact
+    seen: set[uuid.UUID] = set()
+    while cur is not None and cur.session_id is not None:
+        if cur.session_id != session_id or cur.replaces_id is None or cur.replaces_id in seen:
+            return None
+        seen.add(cur.replaces_id)
+        cur = await db.get(ChatFact, cur.replaces_id)
+        if cur is None or cur.user_id != user_id:
+            return None
+    return cur if cur is not fact else None
+
+
 async def _retire_copies(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -197,22 +217,29 @@ async def _retire_copies(
     keep: ChatFact,
 ) -> None:
     """A change now holds in every chat: the note for every chat that
-    ``replaced`` stood in for here, or this chat's own copies of
-    ``replaced``, stop being in force too."""
-    ids = [replaced.id] + ([replaced.replaces_id] if replaced.replaces_id else [])
-    rows = (
+    ``replaced`` stood in for here, and this chat's own changes to that
+    note, stop being in force too. Other chats' changes stay theirs."""
+    root = (
+        replaced
+        if replaced.session_id is None
+        else await stands_in_for(db, user_id, session_id, replaced)
+    )
+    if root is None:
+        return
+    if root is not keep:
+        root.active = False
+    here = (
         await db.execute(
             select(ChatFact).where(
                 ChatFact.user_id == user_id,
                 ChatFact.active.is_(True),
-                ChatFact.id != keep.id,
-                (ChatFact.id.in_(ids) & ChatFact.session_id.is_(None))
-                | (ChatFact.replaces_id.in_(ids) & (ChatFact.session_id == session_id)),
+                ChatFact.session_id == session_id,
             )
         )
     ).scalars()
-    for row in rows:
-        row.active = False
+    for row in list(here):
+        if row is not keep and await stands_in_for(db, user_id, session_id, row) is root:
+            row.active = False
 
 
 async def drop(db: AsyncSession, fact: ChatFact) -> None:

@@ -83,10 +83,15 @@ async def remember(
         "fact_id": fact_service.short_id(fact),
         **({"replaced": args.replaces} if replaces is not None else {}),
     }
-    if replaces is not None and replaces.session_id is None and fact.session_id is not None:
+    shadowed = (
+        await fact_service.stands_in_for(session, user_id, session_id, fact)
+        if fact.session_id is not None
+        else None
+    )
+    if shadowed is not None and shadowed.active:
         out["ask"] = (
             "The note this changes holds in every chat and still does in the others. "
-            "Ask whether to change it in every chat too."
+            'Ask, in the words "every chat", whether to change it in every chat too.'
         )
     return out
 
